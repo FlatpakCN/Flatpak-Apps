@@ -1,0 +1,267 @@
+/**
+ * 公共 API 服务模块
+ * 覆盖所有 /api/v2 端点，统一处理 prefix、错误、响应解包
+ *
+ * 使用示例：
+ *   import { fetchAppstream, fetchSearch, fetchDailyPick } from '../services/api.js';
+ *   const apps = await fetchCollection('popular');
+ *   const detail = await fetchAppstream('org.gimp.GIMP', 'zh');
+ *   const results = await fetchSearch({ keyword: 'gimp', page: 1 });
+ *   const daily = await fetchDailyPick();
+ */
+
+import config from './config.js';
+
+// ---------------------------------------------------------------------------
+// 底层请求工具
+// ---------------------------------------------------------------------------
+
+/**
+ * 基础 fetch 封装，自动拼接 /api/v2 前缀
+ * @param {string} path  - 以 / 开头的路径（如 /appstream）
+ * @param {object} [options] - fetch 选项
+ * @returns {Promise<any>}  JSON 响应 body
+ */
+async function apiFetch(path, options = {}) {
+  const base = config.apiBase.replace(/\/+$/, '');
+  const prefix = base.endsWith('/api/v2') ? '' : '/api/v2';
+  const url = `${base}${prefix}${path}`;
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json', ...options.headers },
+    ...options,
+  });
+  if (!res.ok) {
+    throw new Error(`API ${res.status}: ${res.statusText}`);
+  }
+  return res.json();
+}
+
+/**
+ * 根据响应外层 code 判断成功（0 = 成功），自动解包 data
+ * @param {object} body  - apiFetch 返回的原始 JSON
+ * @param {string} [dataPath] - data 内部的深层路径，如 'data.hits'
+ * @param {*} [fallback] - 解包失败 / data 不存在时的兜底值
+ * @returns {*}
+ */
+function unwrap(body, dataPath, fallback = null) {
+  if (!body || body.code !== 0) {
+    return fallback;
+  }
+  if (!dataPath) return body.data;
+  // 支持点号路径：'data.hits' → body.data.hits
+  const parts = dataPath.split('.');
+  let val = body;
+  for (const k of parts) {
+    if (val == null) return fallback;
+    val = val[k];
+  }
+  return val ?? fallback;
+}
+
+// ---------------------------------------------------------------------------
+// 1. 应用列表  -  GET /api/v2/appstream
+// ---------------------------------------------------------------------------
+
+/**
+ * 获取应用 ID 列表（分页）
+ * @param {object} [params]
+ * @param {string} [params.filter='apps']  - 应用类型过滤
+ * @param {string} [params.sort='name']    - 排序方式: name / created-at / last-updated-at
+ * @param {number} [params.page=1]
+ * @param {number} [params.pageSize=100]   - 上限 500
+ * @param {boolean|number} [params.detail] - 传入 true/1 时返回完整应用对象，而非仅 app_id
+ * @returns {Promise<{ list: (string[]|object[]), total: number, page: number, pageSize: number }>}
+ */
+export async function fetchAppList(params = {}) {
+  const qs = new URLSearchParams();
+  if (params.filter) qs.set('filter', params.filter);
+  if (params.sort) qs.set('sort', params.sort);
+  if (params.page) qs.set('page', params.page);
+  if (params.pageSize) qs.set('pageSize', params.pageSize);
+  if (params.detail) qs.set('detail', String(params.detail));
+  const data = await apiFetch(`/appstream${qs.toString() ? '?' + qs : ''}`);
+  return unwrap(data, null, { list: [], total: 0, page: 1, pageSize: 100 });
+}
+
+// ---------------------------------------------------------------------------
+// 2. 应用详情  -  GET /api/v2/appstream/:appId
+// ---------------------------------------------------------------------------
+
+/**
+ * 获取单个应用的完整详情
+ * @param {string} appId       - 应用 ID，如 org.gimp.GIMP
+ * @param {string} [locale]    - 语言代码，如 zh / en
+ * @returns {Promise<object|null>}
+ */
+export async function fetchAppstream(appId, locale = 'en') {
+  const qs = locale ? `?locale=${encodeURIComponent(locale)}` : '';
+  const data = await apiFetch(`/appstream/${encodeURIComponent(appId)}${qs}`);
+  return unwrap(data, null, null);
+}
+
+// ---------------------------------------------------------------------------
+// 3. 应用搜索  -  GET /api/v2/search
+// ---------------------------------------------------------------------------
+
+/**
+ * 多条件搜索应用
+ * @param {object} [params]
+ * @param {string} [params.keyword]      - 关键词（中英文模糊匹配）
+ * @param {string} [params.category]     - 分类筛选
+ * @param {string} [params.keyword_tag]  - 关键词标签
+ * @param {string} [params.developer]    - 开发者
+ * @param {string} [params.type]         - 应用类型：desktop-application / console-application / addon
+ * @param {string} [params.license]      - 许可证筛选
+ * @param {string|boolean} [params.mobile]  - 移动端适配: 'true' / 'false'
+ * @param {string|boolean} [params.free]    - 自由许可: 'true' / 'false'
+ * @param {string|boolean} [params.eol]     - 停止维护: 'true' / 'false'
+ * @param {number} [params.page=1]
+ * @param {number} [params.pageSize=24]     - 上限 500
+ * @param {string} [params.sort='name']     - name / created / updated
+ * @returns {Promise<{ list: object[], total: number, page: number, pageSize: number }>}
+ */
+export async function fetchSearch(params = {}) {
+  const qs = new URLSearchParams();
+  if (params.keyword) qs.set('keyword', params.keyword);
+  if (params.category) qs.set('category', params.category);
+  if (params.keyword_tag) qs.set('keyword_tag', params.keyword_tag);
+  if (params.developer) qs.set('developer', params.developer);
+  if (params.type) qs.set('type', params.type);
+  if (params.license) qs.set('license', params.license);
+  if (params.mobile !== undefined) qs.set('mobile', String(params.mobile));
+  if (params.free !== undefined) qs.set('free', String(params.free));
+  if (params.eol !== undefined) qs.set('eol', String(params.eol));
+  if (params.page) qs.set('page', params.page);
+  qs.set('pageSize', String(params.pageSize ?? 24));
+  if (params.sort) qs.set('sort', params.sort);
+  const data = await apiFetch(`/search${qs.toString() ? '?' + qs : ''}`);
+  return unwrap(data, null, { list: [], total: 0, page: params.page || 1, pageSize: parseInt(qs.get('pageSize')) });
+}
+
+// ---------------------------------------------------------------------------
+// 4. 分类列表  -  GET /api/v2/collection/category
+// ---------------------------------------------------------------------------
+
+/**
+ * 获取所有应用分类（来自 Flathub 同步缓存）
+ * @returns {Promise<string[]>}
+ */
+export async function fetchCategories() {
+  const data = await apiFetch('/collection/category');
+  return unwrap(data, null, []);
+}
+
+// ---------------------------------------------------------------------------
+// 5. 分类应用  -  GET /api/v2/collection/category/:category
+// ---------------------------------------------------------------------------
+
+/**
+ * 按分类查询应用列表
+ * @param {string} category  - 分类名称，如 Game / Graphics（不区分大小写）
+ * @param {number} [page=1]
+ * @param {number} [hitsPerPage=24]  - 上限 500
+ * @returns {Promise<{ hits: object[], query: string, page: number, totalPages: number, totalHits: number, hitsPerPage: number }>}
+ */
+export async function fetchCategoryApps(category, page = 1, hitsPerPage = 24) {
+  const qs = new URLSearchParams();
+  qs.set('page', String(page));
+  qs.set('hitsPerPage', String(hitsPerPage));
+  const data = await apiFetch(`/collection/category/${encodeURIComponent(category)}?${qs}`);
+  return unwrap(data, null, { hits: [], query: '', page, totalPages: 0, totalHits: 0, hitsPerPage });
+}
+
+// ---------------------------------------------------------------------------
+// 6. 收藏集  -  GET /api/v2/collection/:type
+// ---------------------------------------------------------------------------
+
+/**
+ * 获取缓存的 Flathub 收藏集数据（自动注入本地化信息）
+ *
+ * 支持的 type：
+ *   popular / trending / recently-added / recently-updated / mobile
+ *
+ * 响应格式不固定，可能为数组或 { hits: [...] } 或 { apps: [...] }
+ * 根据文档，此函数统一返回数组
+ *
+ * @param {string} type      - 收藏集类型
+ * @param {number} [page=1]
+ * @param {number} [pageSize=24]  - 上限 500
+ * @returns {Promise<object[]>}
+ */
+export async function fetchCollection(type, page = 1, pageSize = 24) {
+  const qs = new URLSearchParams();
+  qs.set('page', String(page));
+  qs.set('pageSize', String(pageSize));
+  const data = await apiFetch(`/collection/${encodeURIComponent(type)}?${qs}`);
+  const raw = unwrap(data, null, null);
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  if (raw.hits) return raw.hits;
+  if (raw.apps) return raw.apps;
+  return [];
+}
+
+// ---------------------------------------------------------------------------
+// 7. 每日精选  -  GET /api/v2/app-picks/app-of-the-day[/:date]
+// ---------------------------------------------------------------------------
+
+/**
+ * 获取每日精选应用
+ * @param {string} [date]  - 日期（可选，当前版本忽略，返回最新）
+ * @returns {Promise<object|null>}  { app_id, name, summary, description, icon, screenshots, _localized }
+ */
+export async function fetchDailyPick(date) {
+  const path = date
+    ? `/app-picks/app-of-the-day/${encodeURIComponent(date)}`
+    : '/app-picks/app-of-the-day';
+  const data = await apiFetch(path);
+  return unwrap(data, null, null);
+}
+
+// ---------------------------------------------------------------------------
+// 8. 每周精选  -  GET /api/v2/app-picks/app-of-the-week[/:date]
+//                GET /api/v2/app-picks/apps-of-the-week[/:date]
+// ---------------------------------------------------------------------------
+
+/**
+ * 获取每周精选应用列表（单数路径 app-of-the-week）
+ * @param {string} [date]  - 日期（可选）
+ * @returns {Promise<object[]>}
+ */
+export async function fetchAppOfTheWeek(date) {
+  const now = date || _thisMondayStr();
+  const data = await apiFetch(`/app-picks/app-of-the-week/${encodeURIComponent(now)}`);
+  const raw = unwrap(data, null, null);
+  if (!raw) return [];
+  return raw.apps ?? [];
+}
+
+/**
+ * 获取每周精选应用列表（复数路径 apps-of-the-week）
+ * @param {string} [date]  - 日期（可选）
+ * @returns {Promise<{ apps: object[], title?: string, subtitle?: string, description?: string, _localized?: boolean }>}
+ */
+export async function fetchAppsOfTheWeek(date) {
+  const now = date || _thisMondayStr();
+  const data = await apiFetch(`/app-picks/apps-of-the-week/${encodeURIComponent(now)}`);
+  return unwrap(data, null, { apps: [] });
+}
+
+// ---------------------------------------------------------------------------
+// 工具函数（不直接调用 API）
+// ---------------------------------------------------------------------------
+
+/** 计算本周一的日期字符串 yyyy-mm-dd */
+function _thisMondayStr() {
+  const now = new Date();
+  const day = now.getDay();
+  const diff = now.getDate() - day + (day === 0 ? -6 : 1);
+  const monday = new Date(now);
+  monday.setDate(diff);
+  return monday.toISOString().split('T')[0];
+}
+
+// ---------------------------------------------------------------------------
+// 导出 config（兼容旧导入）
+// ---------------------------------------------------------------------------
+export { config };

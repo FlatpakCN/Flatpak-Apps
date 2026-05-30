@@ -1,0 +1,775 @@
+<script setup>
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { useRouter, useRoute } from 'vue-router';
+import '@mdui/icons/arrow-back.js';
+import '@mdui/icons/content-copy.js';
+import { setColorScheme } from 'mdui/functions/setColorScheme.js';
+import { snackbar } from 'mdui/functions/snackbar.js';
+import { alert } from 'mdui/functions/alert.js';
+import { useAppstream } from '../composables/useApi.js';
+import { resolveUrl } from '../services/config.js';
+import { getIconColor } from '../services/iconColorCache.js';
+
+const router = useRouter();
+const route = useRoute();
+const {
+  data: app, loading, error, fetchDetail
+} = useAppstream();
+const activeScreenshot = ref(0);
+const iconColor = ref('');
+const commandDialogOpen = ref(false);
+
+const appId = computed(() => route.params.appId);
+
+const installCommand = computed(() => `flatpak install flathub ${appId.value}`);
+const runCommand = computed(() => `flatpak run ${appId.value}`);
+
+async function loadApp() {
+  iconColor.value = '';
+  await fetchDetail(appId.value, 'zh');
+  if (!error.value && app.value) {
+    await extractIconColor();
+    // 设置页面标题：应用名称 + 摘要
+    const appTitle = app.value.name || '';
+    const appSummary = app.value.summary || '';
+    if (appTitle) {
+      document.title = `${appTitle}${appSummary ? ` - ${appSummary}` : ''} | Flatpak Apps`;
+    }
+  }
+  // DOM 渲染后再应用颜色到整个页面（含导航栏）
+  if (iconColor.value) {
+    await nextTick();
+    setColorScheme(iconColor.value);
+  }
+}
+
+async function extractIconColor() {
+  const iconUrl = resolvedIcon.value;
+  if (!iconUrl || (!iconUrl.startsWith('http') && !iconUrl.startsWith('/'))) return;
+  const color = await getIconColor(iconUrl);
+  if (color) {
+    iconColor.value = color;
+  }
+}
+
+// 离开详情页时清除主题色
+function resetColorScheme() {
+  const html = document.documentElement;
+  const classes = Array.from(html.classList).filter(c => c.startsWith('mdui-custom-color-scheme-'));
+  classes.forEach(c => {
+    html.classList.remove(c);
+    document.getElementById(c)?.remove();
+  });
+}
+
+onMounted(loadApp);
+watch(appId, loadApp);
+onUnmounted(resetColorScheme);
+
+const resolvedIcon = computed(() => resolveUrl(app.value?.icon || ''));
+
+const screenshots = computed(() => {
+  if (!app.value?.screenshots) return [];
+  return app.value.screenshots.map(s => ({
+    src: resolveUrl(s.sizes?.[0]?.src || ''),
+    caption: s.caption || '',
+    isDefault: s.default || false,
+  })).filter(s => s.src);
+});
+
+const defaultScreenshot = computed(() => {
+  const def = screenshots.value.find(s => s.isDefault);
+  return def || screenshots.value[0] || null;
+});
+
+const releases = computed(() => {
+  if (!app.value?.releases) return [];
+  return app.value.releases.slice(0, 5).map(r => ({
+    version: r.version,
+    date: r.timestamp ? new Date(r.timestamp * 1000).toLocaleDateString('zh-CN') : '',
+    description: r.description || '',
+    type: r.type || 'stable',
+  }));
+});
+
+const urls = computed(() => app.value?.urls || {});
+
+// 解析许可证名称
+const licenseName = computed(() => {
+  if (!app.value?.project_license) return '';
+  const license = app.value.project_license;
+  // LicenseRef-proprietary 显示为"私有许可证"（可能带有 =url 后缀）
+  if (license === 'LicenseRef-proprietary' || license.startsWith('LicenseRef-proprietary=')) {
+    return '私有许可证';
+  }
+  return license;
+});
+
+// 构建许可证链接
+const licenseLink = computed(() => {
+  if (!app.value?.project_license) return null;
+  const license = app.value.project_license;
+  // LicenseRef-proprietary 从字符串中提取链接（格式: LicenseRef-proprietary=https://...）
+  if (license.startsWith('LicenseRef-proprietary=')) {
+    const url = license.slice('LicenseRef-proprietary='.length);
+    return url || null;
+  }
+  return app.value.urls?.license || null;
+});
+
+function goBack() {
+  router.back();
+}
+
+function copyToClipboard(text) {
+  navigator.clipboard.writeText(text).then(() => {
+    snackbar({ message: '已复制到剪贴板', placement: 'bottom' });
+  });
+}
+
+function onInstallClick() {
+  // TODO: 检查 flatpak 依赖是否已安装
+  const hasFlatpak = false;
+  if (!hasFlatpak) {
+    alert({
+      headline: '未安装依赖',
+      description: '系统中未检测到 Flatpak 运行时，请先安装 Flatpak 后再试。',
+      confirmText: '知道了',
+    });
+    return;
+  }
+  // TODO: 调用 flatpak install 命令
+}
+
+function onCopyCommandClick() {
+  commandDialogOpen.value = true;
+}
+
+function onFieldFocus(e) {
+  const field = e.target;
+  const input = field.shadowRoot?.querySelector('input');
+  if (input) {
+    requestAnimationFrame(() => input.select());
+  }
+}
+</script>
+
+<template>
+  <div class="app-detail">
+    <!-- 顶部返回栏 -->
+    <div class="detail-header">
+      <mdui-button-icon @click="goBack">
+        <mdui-icon-arrow-back></mdui-icon-arrow-back>
+      </mdui-button-icon>
+      <span class="header-title">应用详情</span>
+    </div>
+
+    <!-- 加载中 -->
+    <div v-if="loading" class="skeleton-wrapper">
+      <div class="skeleton-card">
+        <div class="skeleton-info-row">
+          <div class="skeleton-icon skeleton-shimmer"></div>
+          <div class="skeleton-info-body">
+            <div class="skeleton-line skeleton-shimmer" style="width: 50%; height: 20px;"></div>
+            <div class="skeleton-line skeleton-shimmer" style="width: 80%; height: 14px;"></div>
+            <div class="skeleton-meta">
+              <div class="skeleton-tag skeleton-shimmer"></div>
+              <div class="skeleton-tag skeleton-shimmer"></div>
+              <div class="skeleton-tag skeleton-shimmer"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="skeleton-section">
+        <div class="skeleton-line skeleton-shimmer" style="width: 40%; height: 18px; margin-bottom: 8px;"></div>
+        <div class="skeleton-screenshot skeleton-shimmer"></div>
+      </div>
+      <div class="skeleton-section">
+        <div class="skeleton-line skeleton-shimmer" style="width: 30%; height: 18px; margin-bottom: 8px;"></div>
+        <div class="skeleton-line skeleton-shimmer" style="width: 100%; height: 14px;"></div>
+        <div class="skeleton-line skeleton-shimmer" style="width: 90%; height: 14px; margin-top: 6px;"></div>
+        <div class="skeleton-line skeleton-shimmer" style="width: 75%; height: 14px; margin-top: 6px;"></div>
+      </div>
+    </div>
+
+    <!-- 错误 -->
+    <div v-else-if="error" class="empty-state">
+      <p>{{ error }}</p>
+      <mdui-button variant="tonal" @click="loadApp">重试</mdui-button>
+    </div>
+
+    <!-- 内容 -->
+    <template v-else-if="app">
+      <!-- 应用信息卡 -->
+      <mdui-card variant="elevated" class="info-card">
+        <div class="info-row">
+          <div class="info-icon">
+            <img v-if="resolvedIcon && (resolvedIcon.startsWith('http') || resolvedIcon.startsWith('/'))" :src="resolvedIcon" alt="" class="icon-img" />
+            <mdui-icon v-else name="apps" class="icon-fallback"></mdui-icon>
+          </div>
+          <div class="info-body">
+            <h1 class="app-name">{{ app.name }}</h1>
+            <p class="app-summary">{{ app.summary }}</p>
+            <div class="info-meta">
+              <span v-if="app.developer_name" class="meta-tag">{{ app.developer_name }}</span>
+              <span v-if="app.project_license" class="meta-tag license-meta">
+                <a v-if="licenseLink" :href="licenseLink" target="_blank" rel="noopener">{{ licenseName }}</a>
+                <span v-else>{{ licenseName }}</span>
+              </span>
+              <span v-if="app.is_free_license" class="meta-tag free-tag">免费开源</span>
+              <span v-if="app.isMobileFriendly" class="meta-tag mobile-tag">移动端友好</span>
+            </div>
+          </div>
+        </div>
+        <mdui-dropdown class="install-btn">
+          <mdui-button slot="trigger" variant="filled">安装</mdui-button>
+          <mdui-menu>
+            <mdui-menu-item @click="onInstallClick">立即安装</mdui-menu-item>
+            <mdui-menu-item @click="onCopyCommandClick">手动安装</mdui-menu-item>
+          </mdui-menu>
+        </mdui-dropdown>
+      </mdui-card>
+
+      <!-- 复制命令对话框 -->
+      <mdui-dialog
+        :open="commandDialogOpen"
+        headline="手动安装"
+        close-on-overlay-click
+        close-on-esc
+        @close="commandDialogOpen = false"
+      >
+        <p class="dialog-desc">在安装之前，请确保按照 Linux 发行版的设置指南进行操作</p>
+        <div class="command-fields">
+          <mdui-text-field
+            ref="installInputRef"
+            :value="installCommand"
+            label="安装"
+            readonly
+            variant="outlined"
+            autocomplete="off"
+            @focus="onFieldFocus($event)"
+          >
+            <mdui-button-icon slot="end-icon" @click.stop="copyToClipboard(installCommand)">
+              <mdui-icon-content-copy></mdui-icon-content-copy>
+            </mdui-button-icon>
+          </mdui-text-field>
+          <mdui-text-field
+            ref="runInputRef"
+            :value="runCommand"
+            label="运行"
+            readonly
+            variant="outlined"
+            autocomplete="off"
+            @focus="onFieldFocus($event)"
+          >
+            <mdui-button-icon slot="end-icon" @click="copyToClipboard(runCommand)">
+              <mdui-icon-content-copy></mdui-icon-content-copy>
+            </mdui-button-icon>
+          </mdui-text-field>
+        </div>
+        <mdui-button slot="action" variant="text" @click="commandDialogOpen = false">关闭</mdui-button>
+      </mdui-dialog>
+
+      <!-- 截图 -->
+      <div v-if="screenshots.length > 0" class="screenshots-section">
+        <h2 class="section-title">截图</h2>
+        <div class="screenshot-main">
+          <img
+            :src="screenshots[activeScreenshot]?.src"
+            :alt="screenshots[activeScreenshot]?.caption"
+            class="screenshot-img"
+          />
+        </div>
+        <div v-if="screenshots.length > 1" class="screenshot-thumbs">
+          <div
+            v-for="(shot, i) in screenshots"
+            :key="i"
+            class="screenshot-thumb"
+            :class="{ active: i === activeScreenshot }"
+            @click="activeScreenshot = i"
+          >
+            <img :src="shot.src" :alt="shot.caption" />
+          </div>
+        </div>
+      </div>
+
+      <!-- 描述 -->
+      <div v-if="app.description" class="section">
+        <h2 class="section-title">描述</h2>
+        <div class="description-content" v-html="app.description"></div>
+      </div>
+
+      <!-- 链接 -->
+      <div v-if="Object.values(urls).some(v => v) || licenseLink" class="section">
+        <h2 class="section-title">链接</h2>
+        <div class="link-list">
+          <a v-if="licenseLink" :href="licenseLink" target="_blank" rel="noopener" class="link-item">
+            <mdui-icon-assignment></mdui-icon-assignment> 许可证
+          </a>
+          <a v-if="urls.homepage" :href="urls.homepage" target="_blank" rel="noopener" class="link-item">
+            <mdui-icon-language></mdui-icon-language> 主页
+          </a>
+          <a v-if="urls.help" :href="urls.help" target="_blank" rel="noopener" class="link-item">
+            <mdui-icon-help-outline></mdui-icon-help-outline> 帮助
+          </a>
+          <a v-if="urls.bugtracker" :href="urls.bugtracker" target="_blank" rel="noopener" class="link-item">
+            <mdui-icon-bug-report></mdui-icon-bug-report> 问题反馈
+          </a>
+          <a v-if="urls.donation" :href="urls.donation" target="_blank" rel="noopener" class="link-item">
+            <mdui-icon-favorite></mdui-icon-favorite> 捐赠
+          </a>
+          <a v-if="urls.vcs_browser" :href="urls.vcs_browser" target="_blank" rel="noopener" class="link-item">
+            <mdui-icon-code></mdui-icon-code> 源码
+          </a>
+          <a v-if="urls.translate" :href="urls.translate" target="_blank" rel="noopener" class="link-item">
+            <mdui-icon-translate></mdui-icon-translate> 翻译
+          </a>
+        </div>
+      </div>
+
+      <!-- 版本历史 -->
+      <div v-if="releases.length > 0" class="section">
+        <h2 class="section-title">版本历史</h2>
+        <div class="release-list">
+          <div v-for="rel in releases" :key="rel.version" class="release-item">
+            <div class="release-header">
+              <span class="release-version">{{ rel.version }}</span>
+              <span v-if="rel.type === 'development'" class="release-badge dev">开发版</span>
+              <span v-if="rel.date" class="release-date">{{ rel.date }}</span>
+            </div>
+            <div v-if="rel.description" class="release-desc" v-html="rel.description"></div>
+          </div>
+        </div>
+      </div>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.app-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1200px;
+  margin-left: auto;
+  margin-right: auto;
+  min-height: 100vh;
+}
+
+.detail-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.header-title {
+  font-size: 1.25rem;
+  font-weight: 500;
+}
+
+.loading-state {
+  display: flex;
+  justify-content: center;
+  padding: 48px 0;
+}
+
+/* 骨架屏 */
+.skeleton-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  animation: skeleton-fade-in 0.3s ease;
+}
+
+@keyframes skeleton-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.skeleton-card {
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--mdui-color-surface-container, #f3edf7);
+  padding: 20px;
+}
+
+.skeleton-info-row {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.skeleton-icon {
+  flex-shrink: 0;
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+}
+
+.skeleton-info-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.skeleton-line {
+  border-radius: 4px;
+}
+
+.skeleton-meta {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.skeleton-tag {
+  width: 48px;
+  height: 20px;
+  border-radius: 4px;
+}
+
+.skeleton-section {
+  display: flex;
+  flex-direction: column;
+}
+
+.skeleton-screenshot {
+  width: 100%;
+  height: 200px;
+  border-radius: 12px;
+}
+
+@media (min-width: 768px) {
+  .skeleton-screenshot {
+    height: 360px;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--mdui-color-surface-container-highest, #e6e0e9) 25%,
+    var(--mdui-color-surface-container, #f3edf7) 37%,
+    var(--mdui-color-surface-container-highest, #e6e0e9) 63%
+  );
+  background-size: 400% 100%;
+  animation: shimmer 1.4s ease infinite;
+}
+
+@keyframes shimmer {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 48px 0;
+  color: var(--mdui-color-on-surface-variant, #49454f);
+}
+
+.info-card {
+  border-radius: 16px;
+  overflow: hidden;
+  background: rgb(var(--mdui-color-primary-container, 245 237 247));
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+}
+
+.info-row {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+
+.install-btn {
+  flex-shrink: 0;
+}
+
+@media (max-width: 600px) {
+  .info-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .install-btn {
+    width: 100%;
+  }
+  .screenshot-main {
+    height: 50vw;
+  }
+  .screenshot-img {
+    width: 100%;
+    height: 100%;
+  }
+}
+
+/* 命令对话框 */
+.dialog-desc {
+  margin: 0 0 16px;
+  font-size: 0.875rem;
+  color: var(--mdui-color-on-surface-variant, #49454f);
+  line-height: 1.5;
+}
+
+.command-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.command-fields mdui-text-field {
+  width: 100%;
+  font-family: 'Fira Code', 'Cascadia Code', 'JetBrains Mono', monospace;
+}
+
+.info-icon {
+  flex-shrink: 0;
+  width: 64px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(var(--mdui-color-on-primary-container, 28 27 31), 0.08);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.icon-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.icon-fallback {
+  font-size: 32px;
+  color: rgb(var(--mdui-color-on-primary-container, var(--mdui-color-primary, #1976d2)));
+}
+
+.info-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.app-name {
+  margin: 0 0 4px 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: rgb(var(--mdui-color-on-primary-container, 28 27 31));
+}
+
+.app-summary {
+  margin: 0 0 8px 0;
+  font-size: 0.875rem;
+  color: rgb(var(--mdui-color-on-primary-container, 28 27 31));
+  line-height: 1.4;
+  opacity: 0.8;
+}
+
+.info-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.meta-tag {
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(128, 128, 128, 0.1);
+}
+
+.meta-tag a {
+  color: var(--mdui-color-primary, #1976d2);
+  text-decoration: none;
+}
+
+.meta-tag a:hover {
+  text-decoration: underline;
+}
+
+.free-tag {
+  background: rgba(76, 175, 80, 0.12);
+  color: #2e7d32;
+}
+
+.mobile-tag {
+  background: rgba(33, 150, 243, 0.12);
+  color: #1565c0;
+}
+
+.section-title {
+  margin: 0 0 8px 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--mdui-color-on-surface, #1c1b1f);
+}
+
+/* 截图 */
+.screenshots-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.screenshot-main {
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(128, 128, 128, 0.05);
+  height: 360px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.screenshot-img {
+  height: 100%;
+  width: auto;
+  display: block;
+  object-fit: contain;
+}
+
+.screenshot-thumbs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 0;
+}
+
+.screenshot-thumb {
+  flex-shrink: 0;
+  width: 80px;
+  height: 45px;
+  border-radius: 8px;
+  overflow: hidden;
+  cursor: pointer;
+  border: 2px solid transparent;
+  opacity: 0.6;
+  transition: all 0.2s;
+}
+
+.screenshot-thumb.active {
+  border-color: rgb(var(--mdui-color-primary, 25 118 210));
+  opacity: 1;
+}
+
+.screenshot-thumb:hover {
+  opacity: 0.85;
+}
+
+.screenshot-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 描述 */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.description-content {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--mdui-color-on-surface-variant, #49454f);
+}
+
+.description-content :deep(p) {
+  margin: 0 0 8px 0;
+}
+
+.description-content :deep(ul) {
+  margin: 0 0 8px 0;
+  padding-left: 20px;
+}
+
+.description-content :deep(li) {
+  margin-bottom: 4px;
+}
+
+/* 链接 */
+.link-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.link-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgba(128, 128, 128, 0.08);
+  color: var(--mdui-color-primary, #1976d2);
+  text-decoration: none;
+  font-size: 0.875rem;
+  transition: background 0.2s;
+}
+
+.link-item:hover {
+  background: rgba(128, 128, 128, 0.15);
+}
+
+/* 版本历史 */
+.release-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.release-item {
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(128, 128, 128, 0.05);
+}
+
+.release-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.release-version {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.release-badge {
+  font-size: 0.7rem;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.release-badge.dev {
+  background: rgba(255, 152, 0, 0.15);
+  color: #e65100;
+}
+
+.release-date {
+  font-size: 0.8rem;
+  color: var(--mdui-color-on-surface-variant, #49454f);
+}
+
+.release-desc {
+  font-size: 0.8rem;
+  color: var(--mdui-color-on-surface-variant, #49454f);
+  line-height: 1.5;
+}
+
+.release-desc :deep(ul) {
+  margin: 4px 0 0 0;
+  padding-left: 16px;
+}
+</style>
