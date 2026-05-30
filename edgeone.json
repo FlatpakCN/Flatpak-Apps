@@ -1,0 +1,7 @@
+{
+  "routes": {
+    "/*": {
+      "serve": "/index.html"
+    }
+  }
+}
