@@ -204,6 +204,7 @@ function goToPage(page) {
   } else {
     router.push({ path: '/search', query: { keyword: keyword.value.trim(), page } });
   }
+  window.scrollTo(0, 0);
 }
 
 // 点击应用
@@ -267,7 +268,7 @@ function openApp(appId) {
 
       <!-- 分页 -->
       <Pagination
-        v-if="catTotalPages > 1"
+        v-if="catTotalPages > 1 && !(catResultLoading || appListLoading || catIconLoading)"
         :page="catPage"
         :total-pages="catTotalPages"
         @update:page="goToPage"
@@ -327,7 +328,7 @@ function openApp(appId) {
 
       <!-- 分页 -->
       <Pagination
-        v-if="searchTotalPages > 1"
+        v-if="searchTotalPages > 1 && !(searchLoading || searchIconLoading)"
         :page="searchPage"
         :total-pages="searchTotalPages"
         @update:page="goToPage"

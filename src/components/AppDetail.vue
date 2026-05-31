@@ -119,6 +119,7 @@ const licenseLink = computed(() => {
 
 function goBack() {
   router.back();
+  window.scrollTo(0, 0);
 }
 
 function copyToClipboard(text) {
