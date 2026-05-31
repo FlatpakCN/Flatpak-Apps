@@ -45,6 +45,31 @@ const {
   data: appListData, loading: appListLoading, fetchAppList: loadAppList
 } = useAppList();
 
+// 图标预加载状态
+const catIconLoading = ref(false);
+const searchIconLoading = ref(false);
+
+/** 预加载图标图片，确保图片下载完再展示 */
+function preloadIcons(list) {
+  const urls = list
+    .map((app) => app.icon)
+    .filter((icon) => icon && (icon.startsWith('http://') || icon.startsWith('https://')));
+
+  if (urls.length === 0) return;
+
+  return Promise.allSettled(
+    urls.map(
+      (url) =>
+        new Promise((resolve) => {
+          const img = new Image();
+          img.onload = resolve;
+          img.onerror = resolve; // 加载失败也不阻塞
+          img.src = url;
+        }),
+    ),
+  );
+}
+
 // 分类浏览
 const selectedCategory = ref(ALL_CATEGORY);
 const catResults = ref([]);
@@ -116,18 +141,25 @@ function selectCategory(cat) {
 // 按分类浏览
 async function doCategoryBrowse(page = 1, cat) {
   const c = cat || selectedCategory.value || ALL_CATEGORY;
-  if (c === ALL_CATEGORY) {
-    await loadAppList({ page, pageSize: 24, detail: 1 });
-    catResults.value = appListData.value.list || [];
-    catTotalHits.value = appListData.value.total || 0;
-    catTotalPages.value = Math.ceil(appListData.value.total / (appListData.value.pageSize || 24)) || 0;
-    catPage.value = appListData.value.page || page;
-  } else {
-    await loadCategoryApps(c, page);
-    catResults.value = catResult.value.hits || [];
-    catTotalPages.value = catResult.value.totalPages || 0;
-    catTotalHits.value = catResult.value.totalHits || 0;
-    catPage.value = catResult.value.page || page;
+  catIconLoading.value = true;
+  try {
+    if (c === ALL_CATEGORY) {
+      await loadAppList({ page, pageSize: 24, detail: 1 });
+      catResults.value = appListData.value.list || [];
+      catTotalHits.value = appListData.value.total || 0;
+      catTotalPages.value = Math.ceil(appListData.value.total / (appListData.value.pageSize || 24)) || 0;
+      catPage.value = appListData.value.page || page;
+    } else {
+      await loadCategoryApps(c, page);
+      catResults.value = catResult.value.hits || [];
+      catTotalPages.value = catResult.value.totalPages || 0;
+      catTotalHits.value = catResult.value.totalHits || 0;
+      catPage.value = catResult.value.page || page;
+    }
+    // 等待所有图标下载完再展示
+    await preloadIcons(catResults.value);
+  } finally {
+    catIconLoading.value = false;
   }
 }
 
@@ -139,11 +171,18 @@ async function doSearch(page = 1, q) {
     searchTotal.value = 0;
     return;
   }
-  await loadSearch({ keyword: kw, page, pageSize: 20 });
-  searchResults.value = searchData.value.list || [];
-  searchTotal.value = searchData.value.total || 0;
-  searchPage.value = searchData.value.page || page;
-  searchPageSize.value = searchData.value.pageSize || 20;
+  searchIconLoading.value = true;
+  try {
+    await loadSearch({ keyword: kw, page, pageSize: 20 });
+    searchResults.value = searchData.value.list || [];
+    searchTotal.value = searchData.value.total || 0;
+    searchPage.value = searchData.value.page || page;
+    searchPageSize.value = searchData.value.pageSize || 20;
+    // 等待所有图标下载完再展示
+    await preloadIcons(searchResults.value);
+  } finally {
+    searchIconLoading.value = false;
+  }
 }
 
 // 搜索分页
@@ -203,7 +242,7 @@ function openApp(appId) {
       </div>
 
       <!-- 加载（catResultLoading 用于非全部应用，appListLoading 用于全部应用） -->
-      <div v-if="catResultLoading || appListLoading" class="loading-state">
+      <div v-if="catResultLoading || appListLoading || catIconLoading" class="loading-state">
         <mdui-circular-progress></mdui-circular-progress>
       </div>
 
@@ -257,7 +296,7 @@ function openApp(appId) {
       </div>
 
       <!-- 加载 -->
-      <div v-if="searchLoading" class="loading-state">
+      <div v-if="searchLoading || searchIconLoading" class="loading-state">
         <mdui-circular-progress></mdui-circular-progress>
       </div>
 

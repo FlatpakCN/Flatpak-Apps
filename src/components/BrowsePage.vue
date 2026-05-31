@@ -29,6 +29,27 @@ function hasMore() {
   return apps.value.length % PAGE_SIZE === 0 && apps.value.length > 0;
 }
 
+/** 预加载图标图片，确保图片下载完再展示 */
+function preloadIcons(list) {
+  const urls = list
+    .map((app) => app.icon)
+    .filter((icon) => icon && (icon.startsWith('http://') || icon.startsWith('https://')));
+
+  if (urls.length === 0) return;
+
+  return Promise.allSettled(
+    urls.map(
+      (url) =>
+        new Promise((resolve) => {
+          const img = new Image();
+          img.onload = resolve;
+          img.onerror = resolve; // 加载失败也不阻塞
+          img.src = url;
+        }),
+    ),
+  );
+}
+
 async function loadApps(page, append = false) {
   if (page === 1) {
     loading.value = true;
@@ -37,6 +58,12 @@ async function loadApps(page, append = false) {
   }
   try {
     const list = await fetchCollection(TYPE_MAP[activeTab.value], page, PAGE_SIZE);
+
+    // 等待新加载的图标全部下载完再渲染
+    if (list.length > 0) {
+      await preloadIcons(list);
+    }
+
     if (append) {
       apps.value = [...apps.value, ...list];
     } else {

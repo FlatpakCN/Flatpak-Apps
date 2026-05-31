@@ -38,8 +38,8 @@ const emit = defineEmits(['click']);
   >
     <div class="app-card__inner">
       <div class="app-card__icon">
-        <img v-if="isImageUrl" :src="resolvedIcon" alt="" class="app-card__img" />
-        <mdui-icon v-else :name="icon || 'apps'"></mdui-icon>
+        <img v-if="resolvedIcon && isImageUrl" :src="resolvedIcon" alt="" class="app-card__img" />
+        <div v-else class="app-card__icon-placeholder"></div>
       </div>
       <div class="app-card__body">
         <div class="app-card__title">{{ title }}</div>
@@ -76,15 +76,17 @@ const emit = defineEmits(['click']);
   border-radius: 12px;
 }
 
-.app-card__icon mdui-icon {
-  font-size: 24px;
-  color: var(--mdui-color-primary, #1976d2);
-}
-
 .app-card__img {
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+.app-card__icon-placeholder {
+  width: 100%;
+  height: 100%;
+  background: rgba(128, 128, 128, 0.08);
+  border-radius: 12px;
 }
 
 .app-card__body {
