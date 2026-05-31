@@ -15,6 +15,7 @@ const TYPE_MAP = {
   new: 'recently-added',
   update: 'recently-updated',
   mobile: 'mobile',
+  domestic: 'domestic',
 };
 
 const PAGE_SIZE = 24;
@@ -125,6 +126,7 @@ onMounted(() => {
         <mdui-tab value="new" @click="switchTab('new')">最新发布</mdui-tab>
         <mdui-tab value="update" @click="switchTab('update')">最近更新</mdui-tab>
         <mdui-tab value="mobile" @click="switchTab('mobile')">移动应用</mdui-tab>
+        <mdui-tab value="domestic" @click="switchTab('domestic')">国产应用</mdui-tab>
     </mdui-tabs>
 
     <div v-if="loading" class="loading-spinner">

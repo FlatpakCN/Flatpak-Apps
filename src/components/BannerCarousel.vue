@@ -102,7 +102,7 @@ async function loadAppOfTheWeek() {
     const apps = await fetchAppOfTheWeek();
     if (apps && apps.length > 0) {
       carouselSlides.value = await Promise.all(
-        apps.slice(0, 5).map(app => buildSlide(app))
+        apps.map(app => buildSlide(app))
       );
     } else {
       carouselSlides.value = fallbackSlides.value;
