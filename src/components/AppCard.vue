@@ -1,7 +1,6 @@
 <script setup>
 import { computed } from 'vue';
 import { resolveUrl } from '../services/config.js';
-import config from '../services/config.js';
 
 const props = defineProps({
   icon: { type: String, default: '' },
@@ -11,13 +10,9 @@ const props = defineProps({
   appId: { type: String, default: '' },
 });
 
-// 解析图标：优先用传入的 icon，否则根据 appId 拼接
+// 解析图标：优先用传入的 icon
 const resolvedIcon = computed(() => {
   if (props.icon) return resolveUrl(props.icon);
-  if (props.appId) {
-    const base = config.apiBase.replace(/\/+$/, '');
-    return `${base}/uploads/apps/${props.appId}/logo/icon.png`;
-  }
   return '';
 });
 
