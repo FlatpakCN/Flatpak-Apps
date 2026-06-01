@@ -233,3 +233,80 @@ export async function modifyRemote(params) {
     }),
   });
 }
+
+// ===========================================================================
+// 更新管理
+// ===========================================================================
+
+/**
+ * 获取有更新的应用列表
+ * GET /api/updates
+ * @returns {Promise<Array<{app_id: string}>>}
+ */
+export async function fetchUpdates() {
+  return runtimeFetch('/api/updates', { method: 'GET' });
+}
+
+// ===========================================================================
+// 异步任务 API（返回 task_id，后台执行）
+// ===========================================================================
+
+/**
+ * 提交安装任务
+ * POST /api/tasks/install
+ * @param {object} params
+ * @param {string} params.remote
+ * @param {string} params.app_id
+ * @param {boolean} [params.non_interactive]
+ */
+export async function submitInstallTask(params) {
+  return runtimeFetch('/api/tasks/install', {
+    method: 'POST',
+    body: JSON.stringify({
+      remote: params.remote,
+      app_id: params.app_id,
+      non_interactive: params.non_interactive ?? true,
+    }),
+  });
+}
+
+/**
+ * 提交卸载任务
+ * POST /api/tasks/remove
+ * @param {string} appId
+ * @param {boolean} [force]
+ */
+export async function submitRemoveTask(appId, force = false) {
+  return runtimeFetch('/api/tasks/remove', {
+    method: 'POST',
+    body: JSON.stringify({
+      app_id: appId,
+      non_interactive: true,
+      force_remove: force,
+    }),
+  });
+}
+
+/**
+ * 提交更新任务
+ * POST /api/tasks/update
+ * @param {string[]} appIds - 空数组表示更新全部
+ */
+export async function submitUpdateTask(appIds = []) {
+  return runtimeFetch('/api/tasks/update', {
+    method: 'POST',
+    body: JSON.stringify({
+      app_ids: appIds,
+      non_interactive: true,
+    }),
+  });
+}
+
+/**
+ * 获取任务详情
+ * GET /api/tasks/:id
+ * @param {string} taskId
+ */
+export async function fetchTaskDetail(taskId) {
+  return runtimeFetch(`/api/tasks/${encodeURIComponent(taskId)}`, { method: 'GET' });
+}
