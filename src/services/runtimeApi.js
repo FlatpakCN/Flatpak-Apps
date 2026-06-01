@@ -169,9 +169,11 @@ export async function runApp(appId, args = []) {
 
 /**
  * 列出远程仓库
+ * @param {string} [scope] - "user" | "system" | undefined(默认)
  */
-export async function fetchRemotes() {
-  return runtimeFetch('/api/remotes', { method: 'GET' });
+export async function fetchRemotes(scope) {
+  const qs = scope ? `?scope=${scope}` : '';
+  return runtimeFetch(`/api/remotes${qs}`, { method: 'GET' });
 }
 
 /**
@@ -182,6 +184,7 @@ export async function fetchRemotes() {
  * @param {boolean} [params.no_gpg_verify]
  * @param {boolean} [params.if_not_exists]
  * @param {string} [params.title]
+ * @param {string} [params.scope] - "user" | "system" | undefined(默认)
  */
 export async function addRemote(params) {
   return runtimeFetch('/api/remotes/add', {
@@ -192,6 +195,7 @@ export async function addRemote(params) {
       no_gpg_verify: params.no_gpg_verify ?? false,
       if_not_exists: params.if_not_exists ?? false,
       title: params.title ?? null,
+      scope: params.scope ?? null,
     }),
   });
 }
@@ -199,10 +203,33 @@ export async function addRemote(params) {
 /**
  * 删除远程仓库
  * @param {string} name
+ * @param {string} [scope] - "user" | "system" | undefined(默认)
  */
-export async function deleteRemote(name) {
+export async function deleteRemote(name, scope) {
   return runtimeFetch('/api/remotes/delete', {
     method: 'POST',
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, scope: scope ?? null }),
+  });
+}
+
+/**
+ * 修改远程仓库
+ * @param {object} params
+ * @param {string} params.name - 仓库名称（必填）
+ * @param {string} [params.url] - 新 URL
+ * @param {boolean} [params.no_gpg_verify] - 是否跳过 GPG 验证
+ * @param {string} [params.title] - 新标题
+ * @param {string} [params.scope] - "user" | "system" | undefined(默认)
+ */
+export async function modifyRemote(params) {
+  return runtimeFetch('/api/remotes/modify', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: params.name,
+      url: params.url ?? null,
+      no_gpg_verify: params.no_gpg_verify ?? null,
+      title: params.title ?? null,
+      scope: params.scope ?? null,
+    }),
   });
 }

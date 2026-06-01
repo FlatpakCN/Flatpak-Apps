@@ -4,8 +4,10 @@ import '@mdui/icons/link.js';
 import '@mdui/icons/link-off.js';
 import '@mdui/icons/add.js';
 import '@mdui/icons/delete.js';
+import '@mdui/icons/edit.js';
+import '@mdui/icons/check.js';
 import '@mdui/icons/refresh.js';
-import { fetchRemotes, addRemote, deleteRemote } from '../services/runtimeApi.js';
+import { fetchRemotes, addRemote, deleteRemote, modifyRemote } from '../services/runtimeApi.js';
 
 const remotes = ref([]);
 const loading = ref(false);
@@ -16,11 +18,21 @@ const addDialog = ref(false);
 const newName = ref('');
 const newUrl = ref('');
 const noGpgVerify = ref(false);
+const newScope = ref('');  // ''=默认, 'user', 'system'
 const adding = ref(false);
 
 // 删除确认
 const confirmDelete = ref(null);
 const deleting = ref(false);
+
+// 编辑仓库
+const editDialog = ref(false);
+const editTarget = ref(null);
+const editName = ref('');
+const editUrl = ref('');
+const editNoGpgVerify = ref(false);
+const editScope = ref('');  // ''=默认, 'user', 'system'
+const editing = ref(false);
 
 async function loadRemotes() {
   loading.value = true;
@@ -42,6 +54,7 @@ function openAddDialog() {
   newName.value = '';
   newUrl.value = '';
   noGpgVerify.value = false;
+  newScope.value = '';  // 默认
   addDialog.value = true;
 }
 
@@ -54,6 +67,7 @@ async function doAdd() {
       name: newName.value.trim(),
       url: newUrl.value.trim(),
       no_gpg_verify: noGpgVerify.value,
+      scope: newScope.value || undefined,
     });
     await loadRemotes();
     addDialog.value = false;
@@ -72,11 +86,46 @@ function cancelDelete() {
   confirmDelete.value = null;
 }
 
+function openEditDialog(remote) {
+  editTarget.value = remote;
+  editName.value = remote.name || '';
+  editUrl.value = remote.url || '';
+  editNoGpgVerify.value = false;
+  editScope.value = '';  // 默认
+  editDialog.value = true;
+}
+
+async function doEdit() {
+  if (!editName.value.trim() || !editUrl.value.trim()) return;
+  editing.value = true;
+  error.value = '';
+  const oldName = editTarget.value.name;
+  try {
+    // 使用后端 modify 端点直接修改
+    await modifyRemote({
+      name: oldName,
+      url: editName.value !== oldName ? editUrl.value.trim() : editUrl.value.trim(),
+      no_gpg_verify: editNoGpgVerify.value,
+      scope: editScope.value || undefined,
+    });
+    await loadRemotes();
+    editDialog.value = false;
+    editTarget.value = null;
+  } catch (e) {
+    error.value = e.message || '编辑远程仓库失败';
+  } finally {
+    editing.value = false;
+  }
+}
+
 async function doDelete(name) {
   deleting.value = true;
   error.value = '';
+  // 从目标仓库对象获取安装范围
+  const target = remotes.value.find(r => r.name === name);
+  const scope = target?.options?.includes('system') ? 'system' : target?.options?.includes('user') ? 'user' : undefined;
   try {
-    await deleteRemote(name);
+    await deleteRemote(name, scope);
     await loadRemotes();
     confirmDelete.value = null;
   } catch (e) {
@@ -128,6 +177,7 @@ async function doDelete(name) {
         :key="remote.name"
         variant="elevated"
         class="remote-card"
+        clickable
       >
         <div class="remote-card-content">
           <div class="remote-info">
@@ -137,8 +187,14 @@ async function doDelete(name) {
             </div>
             <div class="remote-url">{{ remote.url }}</div>
             <div class="remote-meta">
+              <template v-if="remote.options.includes('system')">
+                <span class="meta-tag scope-system">system</span>
+              </template>
+              <template v-else-if="remote.options.includes('user')">
+                <span class="meta-tag scope-user">user</span>
+              </template>
               <span v-if="remote.collection_id" class="meta-tag">{{ remote.collection_id }}</span>
-              <span class="meta-tag">{{ remote.options }}</span>
+              <span class="meta-tag">{{ remote.options.replace(/system|user/g, '').trim() }}</span>
             </div>
           </div>
           <div class="remote-actions">
@@ -154,6 +210,13 @@ async function doDelete(name) {
               </mdui-button>
             </template>
             <template v-else>
+              <mdui-button
+                variant="text"
+                @click="openEditDialog(remote)"
+              >
+                <mdui-icon-edit slot="icon"></mdui-icon-edit>
+                编辑
+              </mdui-button>
               <mdui-button
                 variant="text"
                 color="error"
@@ -189,6 +252,14 @@ async function doDelete(name) {
         <mdui-checkbox v-model="noGpgVerify">
           跳过 GPG 验证 (no-gpg-verify)
         </mdui-checkbox>
+        <div class="scope-selector">
+          <label class="scope-label">安装范围</label>
+          <mdui-radio-group v-model="newScope">
+            <mdui-radio value="">默认</mdui-radio>
+            <mdui-radio value="user">用户级 (--user)</mdui-radio>
+            <mdui-radio value="system">系统级 (--system)</mdui-radio>
+          </mdui-radio-group>
+        </div>
       </div>
       <div class="dialog-actions">
         <mdui-button @click="addDialog = false">取消</mdui-button>
@@ -199,6 +270,49 @@ async function doDelete(name) {
           @click="doAdd"
         >
           添加
+        </mdui-button>
+      </div>
+    </mdui-dialog>
+
+    <!-- 编辑仓库对话框 -->
+    <mdui-dialog v-if="editDialog" open @close="editDialog = false; editTarget = null">
+      <div class="dialog-content">
+        <h3>编辑远程仓库</h3>
+        <mdui-text-field
+          v-model="editName"
+          variant="filled"
+          label="仓库名称"
+          placeholder="例如：flathub"
+          class="dialog-field"
+        ></mdui-text-field>
+        <mdui-text-field
+          v-model="editUrl"
+          variant="filled"
+          label="仓库 URL"
+          placeholder="例如：https://dl.flathub.org/repo/"
+          class="dialog-field"
+        ></mdui-text-field>
+        <mdui-checkbox v-model="editNoGpgVerify">
+          跳过 GPG 验证 (no-gpg-verify)
+        </mdui-checkbox>
+        <div class="scope-selector">
+          <label class="scope-label">安装范围</label>
+          <mdui-radio-group v-model="editScope">
+            <mdui-radio value="">不修改</mdui-radio>
+            <mdui-radio value="user">用户级 (--user)</mdui-radio>
+            <mdui-radio value="system">系统级 (--system)</mdui-radio>
+          </mdui-radio-group>
+        </div>
+      </div>
+      <div class="dialog-actions">
+        <mdui-button @click="editDialog = false; editTarget = null">取消</mdui-button>
+        <mdui-button
+          variant="tonal"
+          :loading="editing"
+          :disabled="!editName.trim() || !editUrl.trim()"
+          @click="doEdit"
+        >
+          保存
         </mdui-button>
       </div>
     </mdui-dialog>
@@ -317,6 +431,28 @@ async function doDelete(name) {
   padding: 2px 8px;
   border-radius: 4px;
   background: var(--mdui-color-surface-container-high, #ece6f0);
+  color: var(--mdui-color-on-surface-variant, #49454f);
+}
+
+.scope-system {
+  background: #e8f5e9;
+  color: #2e7d32;
+}
+
+.scope-user {
+  background: #e3f2fd;
+  color: #1565c0;
+}
+
+.scope-selector {
+  margin-top: 12px;
+}
+
+.scope-label {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 500;
+  margin-bottom: 4px;
   color: var(--mdui-color-on-surface-variant, #49454f);
 }
 

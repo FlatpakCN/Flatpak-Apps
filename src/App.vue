@@ -3,8 +3,27 @@ import '@mdui/icons/explore.js';
 import '@mdui/icons/filter-alt.js';
 import '@mdui/icons/manage-accounts.js';
 import '@mdui/icons/search.js';
+import '@mdui/icons/sync.js';
+import '@mdui/icons/check-circle.js';
+import '@mdui/icons/wifi-off.js';
+import '@mdui/icons/close.js';
+import '@mdui/icons/refresh.js';
+import '@mdui/icons/download.js';
+import '@mdui/icons/delete.js';
+import '@mdui/icons/update.js';
+import '@mdui/icons/link.js';
+import '@mdui/icons/link-off.js';
+import '@mdui/icons/play-arrow.js';
+import '@mdui/icons/tune.js';
+import '@mdui/icons/folder-open.js';
+import '@mdui/icons/build.js';
+import '@mdui/icons/archive.js';
+import '@mdui/icons/schedule.js';
+import '@mdui/icons/error.js';
+import '@mdui/icons/cancel.js';
+import '@mdui/icons/visibility.js';
 import { useRouter, useRoute } from 'vue-router';
-import { ref, onMounted, onUnmounted, computed } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 
 const router = useRouter();
 const route = useRoute();
@@ -20,7 +39,6 @@ const activeNav = computed(() => {
 function onNavChange(e) {
   const val = e.target.value;
   if (!val) return;
-  // 仅在切换到不同导航项时才跳转，避免初始化时重复触发导致重置路由
   const currentNav = activeNav.value;
   if (val === currentNav) return;
   if (val === 'filter') {
@@ -38,7 +56,6 @@ const showLoading = ref(false);
 const loadingTimer = ref(null);
 
 function startLoading() {
-  // 200ms 延迟后才显示加载动画，避免快速切换闪烁
   loadingTimer.value = setTimeout(() => {
     showLoading.value = true;
   }, 200);
@@ -67,6 +84,266 @@ onMounted(() => {
 onUnmounted(() => {
   stopLoading();
 });
+
+// ===== 运行时状态（所有页面可见） =====
+const connectionStatus = ref({ checking: true, ok: false, version: '' });
+let healthTimer = null;
+
+function getApiBase() {
+  return localStorage.getItem('runtime_api_base') || 'http://127.0.0.1:8080';
+}
+
+async function checkConnection() {
+  try {
+    const base = getApiBase();
+    const res = await fetch(`${base}/api/health`);
+    const body = await res.json();
+    if (body.success) {
+      connectionStatus.value.ok = true;
+      try {
+        const verRes = await fetch(`${base}/api/version`);
+        const verBody = await verRes.json();
+        if (verBody.success) {
+          connectionStatus.value.version = verBody.data.version || '';
+        }
+      } catch {}
+    } else {
+      connectionStatus.value.ok = false;
+    }
+  } catch {
+    connectionStatus.value.ok = false;
+  }
+  connectionStatus.value.checking = false;
+}
+
+const fabClass = computed(() => {
+  if (connectionStatus.value.checking) return 'status-fab checking';
+  if (connectionStatus.value.ok) return 'status-fab ok';
+  return 'status-fab fail';
+});
+
+// ===== 任务队列 =====
+const statusDialog = ref(false);
+const tasks = ref([]);
+const tasksLoading = ref(false);
+let tasksPoller = null;
+
+async function fetchTasks() {
+  if (!connectionStatus.value.ok) return;
+  tasksLoading.value = true;
+  try {
+    const res = await fetch(`${getApiBase()}/api/tasks?limit=50`);
+    const body = await res.json();
+    if (body.success) {
+      tasks.value = body.data || [];
+    }
+  } catch {
+    // 静默
+  } finally {
+    tasksLoading.value = false;
+  }
+}
+
+function openStatusDialog() {
+  statusDialog.value = true;
+  if (connectionStatus.value.ok) {
+    fetchTasks();
+    tasksPoller = setInterval(fetchTasks, 3000);
+  }
+}
+
+function closeStatusDialog() {
+  statusDialog.value = false;
+  if (tasksPoller) {
+    clearInterval(tasksPoller);
+    tasksPoller = null;
+  }
+}
+
+function taskTypeLabel(type) {
+  const map = {
+    install: '安装',
+    remove: '卸载',
+    update: '更新',
+    'remote-add': '添加仓库',
+    'remote-delete': '删除仓库',
+    run: '运行',
+    override: '权限覆盖',
+    'build-init': '初始化构建',
+    build: '构建',
+    'build-bundle': '打包',
+  };
+  return map[type] || type;
+}
+
+function taskStatusLabel(status) {
+  const map = {
+    pending: '等待中',
+    running: '运行中',
+    completed: '已完成',
+    failed: '失败',
+    cancelled: '已取消',
+  };
+  return map[status] || status;
+}
+
+function taskAppName(task) {
+  if (task.request && task.request.app_id) {
+    const parts = task.request.app_id.split('.');
+    return parts[parts.length - 1];
+  }
+  return task.task_type;
+}
+
+function taskTypeIconName(type) {
+  const map = {
+    install: 'mdui-icon-download',
+    remove: 'mdui-icon-delete',
+    update: 'mdui-icon-update',
+    'remote-add': 'mdui-icon-link',
+    'remote-delete': 'mdui-icon-link-off',
+    run: 'mdui-icon-play-arrow',
+    override: 'mdui-icon-tune',
+    'build-init': 'mdui-icon-folder-open',
+    build: 'mdui-icon-build',
+    'build-bundle': 'mdui-icon-archive',
+  };
+  return map[type] || '';
+}
+
+function taskStatusIconName(status) {
+  const map = {
+    pending: 'mdui-icon-schedule',
+    running: 'mdui-icon-sync',
+    completed: 'mdui-icon-check-circle',
+    failed: 'mdui-icon-error',
+    cancelled: 'mdui-icon-cancel',
+  };
+  return map[status] || '';
+}
+
+// ===== 实时终端日志 =====
+const terminalOpen = ref(false);
+const selectedTask = ref(null);
+const taskLogLines = ref([]);
+const terminalEl = ref(null);
+let taskWs = null;
+let terminalAutoScroll = true;
+
+function onTerminalScroll(e) {
+  const el = e.target;
+  // 当用户手动向上滚时暂停自动滚动；滚到底部时恢复
+  terminalAutoScroll = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+}
+
+function appendLog(text) {
+  taskLogLines.value.push(text);
+  // 限制行数，避免内存无限增长
+  if (taskLogLines.value.length > 2000) {
+    taskLogLines.value.splice(0, taskLogLines.value.length - 2000);
+  }
+}
+
+function openTaskTerminal(task) {
+  if (taskWs) {
+    taskWs.close();
+    taskWs = null;
+  }
+  selectedTask.value = task;
+  taskLogLines.value = [];
+  terminalAutoScroll = true;
+  terminalOpen.value = true;
+
+  // 只有 pending / running 状态才连 WebSocket
+  if (task.status !== 'pending' && task.status !== 'running') {
+    if (task.stdout) appendLog(task.stdout);
+    if (task.stderr) appendLog(task.stderr);
+    return;
+  }
+
+  const base = getApiBase().replace(/^http/, 'ws');
+  const wsUrl = `${base}/api/tasks/${encodeURIComponent(task.id)}/ws`;
+  try {
+    const ws = new WebSocket(wsUrl);
+    taskWs = ws;
+
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'task_state') {
+          appendLog(`[状态] ${taskStatusLabel(msg.data.status)} (${msg.data.progress || 0}%)`);
+        } else if (msg.type === 'task_update') {
+          if (msg.data.message) appendLog(msg.data.message);
+          if (msg.data.progress !== undefined) {
+            // 更新进度条
+            const progress = Math.min(msg.data.progress, 100);
+            appendLog(`[进度] ${progress}%`);
+          }
+        } else if (msg.type === 'task_final') {
+          if (msg.data.stdout) appendLog(msg.data.stdout);
+          if (msg.data.stderr) appendLog(msg.data.stderr);
+          const statusLabel = taskStatusLabel(msg.data.status);
+          const exitInfo = msg.data.exit_code !== null ? ` (exit=${msg.data.exit_code})` : '';
+          appendLog(`[完成] ${statusLabel}${exitInfo}`);
+          // 任务结束后自动关闭 WebSocket
+          setTimeout(() => {
+            if (taskWs === ws) {
+              ws.close();
+              taskWs = null;
+              // 刷新任务列表
+              fetchTasks();
+            }
+          }, 1000);
+        }
+      } catch (e) {
+        appendLog(`[解析错误] ${e.message}`);
+      }
+    };
+
+    ws.onerror = () => {
+      appendLog('[错误] WebSocket 连接失败');
+    };
+
+    ws.onclose = () => {
+      if (taskWs === ws) taskWs = null;
+    };
+  } catch (e) {
+    appendLog(`[错误] 连接失败: ${e.message}`);
+  }
+}
+
+function closeTerminal() {
+  terminalOpen.value = false;
+  if (taskWs) {
+    taskWs.close();
+    taskWs = null;
+  }
+  // 延迟清除日志，方便再次打开时重新加载
+  setTimeout(() => {
+    if (!terminalOpen.value) {
+      taskLogLines.value = [];
+      selectedTask.value = null;
+    }
+  }, 500);
+}
+
+// 新日志行时自动滚动到底部
+watch(taskLogLines, async () => {
+  if (terminalAutoScroll && terminalEl.value) {
+    await nextTick();
+    terminalEl.value.scrollTop = terminalEl.value.scrollHeight;
+  }
+}, { flush: 'post' });
+
+onMounted(() => {
+  checkConnection();
+  healthTimer = setInterval(checkConnection, 30000);
+});
+
+onUnmounted(() => {
+  if (healthTimer) clearInterval(healthTimer);
+  if (tasksPoller) clearInterval(tasksPoller);
+});
 </script>
 
 <template>
@@ -74,6 +351,169 @@ onUnmounted(() => {
     <main class="main-content">
       <router-view />
     </main>
+
+    <!-- 浮动操作按钮：运行时状态（所有页面可见） -->
+    <mdui-fab
+      :class="fabClass"
+      @click="openStatusDialog"
+    >
+      <mdui-icon-sync v-if="connectionStatus.checking" slot="icon" class="spinning"></mdui-icon-sync>
+      <mdui-icon-check-circle v-else-if="connectionStatus.ok" slot="icon"></mdui-icon-check-circle>
+      <mdui-icon-wifi-off v-else slot="icon"></mdui-icon-wifi-off>
+    </mdui-fab>
+
+    <!-- 运行时状态对话框 -->
+    <mdui-dialog
+      v-if="statusDialog"
+      open
+      class="status-dialog"
+      @close="closeStatusDialog"
+      closeOnEsc
+      closeOnOverlayClick
+    >
+      <mdui-icon-sync slot="icon"></mdui-icon-sync>
+      <span slot="headline">运行时状态</span>
+
+      <!-- 连接状态 -->
+      <div class="connection-section">
+        <div
+          class="connection-row"
+          :class="connectionStatus.checking ? 'state-checking' : connectionStatus.ok ? 'state-ok' : 'state-fail'"
+        >
+          <mdui-icon-sync
+            v-if="connectionStatus.checking"
+            class="connection-icon spinning"
+          ></mdui-icon-sync>
+          <mdui-icon-check-circle
+            v-else-if="connectionStatus.ok"
+            class="connection-icon"
+          ></mdui-icon-check-circle>
+          <mdui-icon-wifi-off
+            v-else
+            class="connection-icon"
+          ></mdui-icon-wifi-off>
+          <div class="connection-info">
+            <span class="connection-label">
+              <template v-if="connectionStatus.checking">正在连接运行时服务...</template>
+              <template v-else-if="connectionStatus.ok">运行时服务已连接</template>
+              <template v-else>运行时服务未连接</template>
+            </span>
+            <span v-if="connectionStatus.ok && connectionStatus.version" class="connection-version">
+              v{{ connectionStatus.version }}
+            </span>
+            <span v-if="!connectionStatus.checking && !connectionStatus.ok" class="connection-hint">
+              请确保已启动 FlatpakCN 运行时
+            </span>
+          </div>
+          <mdui-button
+            v-if="!connectionStatus.checking"
+            variant="text"
+            size="small"
+            @click="checkConnection"
+          >
+            <mdui-icon-refresh slot="icon"></mdui-icon-refresh>
+            刷新
+          </mdui-button>
+        </div>
+      </div>
+
+      <!-- 任务列表 -->
+      <div v-if="connectionStatus.ok" class="tasks-section">
+        <div class="tasks-header">
+          <span class="tasks-title">任务队列</span>
+          <span class="tasks-count" v-if="tasks.length">共 {{ tasks.length }} 个</span>
+          <mdui-button-icon v-if="tasksLoading" size="small">
+            <mdui-icon-sync class="spinning" slot="icon"></mdui-icon-sync>
+          </mdui-button-icon>
+        </div>
+
+        <div v-if="tasks.length === 0 && !tasksLoading" class="tasks-empty">
+          暂无任务
+        </div>
+
+        <div v-for="task in tasks" :key="task.id" class="task-item">
+          <component :is="taskTypeIconName(task.task_type)" class="task-type-icon"></component>
+          <div class="task-body">
+            <div class="task-top">
+              <span class="task-name">{{ taskAppName(task) }}</span>
+              <span class="task-type">{{ taskTypeLabel(task.task_type) }}</span>
+              <span class="task-status" :class="'status-' + task.status">
+                <component
+                  :is="taskStatusIconName(task.status)"
+                  class="status-icon"
+                  :class="{ spinning: task.status === 'running' }"
+                ></component>
+                {{ taskStatusLabel(task.status) }}
+              </span>
+            </div>
+            <div v-if="task.status === 'running'" class="task-progress-track">
+              <div
+                class="task-progress-fill"
+                :style="{ width: Math.min(task.progress || 0, 100) + '%' }"
+              ></div>
+            </div>
+            <div class="task-bottom">
+              <span class="task-id" :title="task.id">#{{ task.id.slice(0, 8) }}</span>
+              <span class="task-time">{{ new Date(task.created_at).toLocaleString('zh-CN') }}</span>
+              <mdui-button
+                v-if="task.status === 'running' || task.status === 'completed' || task.status === 'failed'"
+                variant="text"
+                size="small"
+                class="view-log-btn"
+                @click="openTaskTerminal(task)"
+              >
+                <mdui-icon-visibility slot="icon"></mdui-icon-visibility>
+                日志
+              </mdui-button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 未连接时提示 -->
+      <div v-else class="offline-tip">
+        <p>连接运行时服务后可查看任务进度</p>
+      </div>
+
+      <!-- 底部操作按钮 -->
+      <mdui-button slot="action" @click="closeStatusDialog">关闭</mdui-button>
+    </mdui-dialog>
+
+    <!-- 实时终端日志对话框 -->
+    <mdui-dialog
+      v-if="terminalOpen"
+      open
+      class="terminal-dialog"
+      @close="closeTerminal"
+      closeOnEsc
+      closeOnOverlayClick
+    >
+      <mdui-icon-visibility slot="icon"></mdui-icon-visibility>
+      <span slot="headline">
+        任务日志
+        <span v-if="selectedTask" class="terminal-task-id">
+          #{{ selectedTask.id?.slice(0, 8) || '' }} {{ taskAppName(selectedTask) }}
+        </span>
+      </span>
+
+      <div
+        class="terminal-view"
+        @scroll="onTerminalScroll"
+        ref="terminalEl"
+      >
+        <div
+          v-for="(line, idx) in taskLogLines"
+          :key="idx"
+          class="terminal-line"
+        >
+          <span class="line-number">{{ idx + 1 }}</span>
+          <span class="line-text">{{ line }}</span>
+        </div>
+        <div v-if="taskLogLines.length === 0" class="terminal-empty">等待日志...</div>
+      </div>
+
+      <mdui-button slot="action" @click="closeTerminal">关闭</mdui-button>
+    </mdui-dialog>
 
     <!-- 页面切换加载动画 -->
     <Transition name="loading-fade">
@@ -124,6 +564,254 @@ onUnmounted(() => {
   padding: 24px;
 }
 
+/* 浮动操作按钮 */
+.status-fab {
+  position: fixed;
+  right: 24px;
+  bottom: 124px;
+  z-index: 100;
+}
+
+.status-fab.ok {
+  --mdui-fab-color: #4caf50;
+}
+
+.status-fab.fail {
+  --mdui-fab-color: var(--mdui-color-error, #b3261e);
+}
+
+.status-fab.checking {
+  --mdui-fab-color: var(--mdui-color-secondary, #625b71);
+  animation: fab-pulse 1.5s infinite;
+}
+
+@keyframes fab-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(98, 91, 113, 0.4); }
+  50% { box-shadow: 0 0 0 12px rgba(98, 91, 113, 0); }
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.spinning {
+  animation: spin 1s linear infinite;
+}
+
+/* 对话框 */
+.status-dialog {
+  --mdui-dialog-width: min(520px, calc(100vw - 32px));
+  --mdui-dialog-max-height: 80vh;
+}
+
+/* 连接状态区域 */
+.connection-section {
+  padding: 12px 24px;
+}
+
+.connection-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 8px;
+}
+
+.connection-row {
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+.connection-row.state-ok {
+  background: var(--mdui-color-primary-container, #e7e0ec);
+  color: var(--mdui-color-on-primary-container, #4a4458);
+}
+
+.connection-row.state-fail {
+  background: var(--mdui-color-error-container, #f9dedc);
+  color: var(--mdui-color-on-error-container, #410e0b);
+}
+
+.connection-row.state-checking {
+  background: var(--mdui-color-surface-variant, #e7e0ec);
+  color: var(--mdui-color-on-surface-variant, #49454f);
+}
+
+.connection-icon {
+  font-size: 24px;
+  flex-shrink: 0;
+}
+
+.connection-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.connection-label {
+  font-weight: 500;
+}
+
+.connection-icon,
+.connection-label,
+.connection-version,
+.connection-hint {
+  transition: opacity 0.2s ease;
+}
+
+.connection-version {
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+
+.connection-hint {
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+
+/* 任务列表 */
+.tasks-section {
+  padding: 0 24px 16px;
+  max-height: 420px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.tasks-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--mdui-color-outline-variant, #cac4d0);
+}
+
+.tasks-title {
+  font-weight: 500;
+}
+
+.tasks-count {
+  font-size: 0.8rem;
+  opacity: 0.6;
+}
+
+.tasks-empty {
+  text-align: center;
+  padding: 32px 0;
+  opacity: 0.5;
+}
+
+.task-item {
+  display: flex;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--mdui-color-outline-variant, #cac4d0);
+}
+
+.task-item:last-child {
+  border-bottom: none;
+}
+
+.task-type-icon {
+  font-size: 20px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+
+.task-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.task-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.task-name {
+  font-weight: 500;
+  font-size: 0.95rem;
+}
+
+.task-type {
+  font-size: 0.8rem;
+  opacity: 0.6;
+}
+
+.task-status {
+  font-size: 0.8rem;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.status-icon {
+  font-size: 16px;
+}
+
+.task-status.status-running {
+  color: var(--mdui-color-primary, #6750a4);
+}
+
+.task-status.status-completed {
+  color: #4caf50;
+}
+
+.task-status.status-failed {
+  color: var(--mdui-color-error, #b3261e);
+}
+
+.task-status.status-pending {
+  color: var(--mdui-color-on-surface-variant, #49454f);
+}
+
+.task-status.status-cancelled {
+  color: var(--mdui-color-on-surface-variant, #49454f);
+}
+
+/* 进度条 */
+.task-progress-track {
+  height: 4px;
+  background: var(--mdui-color-surface-variant, #e7e0ec);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.task-progress-fill {
+  height: 100%;
+  background: var(--mdui-color-primary, #6750a4);
+  border-radius: 2px;
+  transition: width 0.3s ease;
+}
+
+.task-bottom {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.75rem;
+  opacity: 0.5;
+}
+
+.task-id {
+  font-family: monospace;
+}
+
+/* 离线提示 */
+.offline-tip {
+  padding: 32px 24px;
+  text-align: center;
+  opacity: 0.6;
+}
+
 /* 页面切换加载动画 */
 .loading-overlay {
   position: fixed;
@@ -143,5 +831,68 @@ onUnmounted(() => {
 .loading-fade-enter-from,
 .loading-fade-leave-to {
   opacity: 0;
+}
+
+/* 查看日志按钮 */
+.view-log-btn {
+  --mdui-button-text-color: var(--mdui-color-primary, #6750a4);
+  font-size: 0.8rem;
+  margin-left: auto;
+}
+
+/* 终端日志对话框 */
+.terminal-dialog {
+  --mdui-dialog-width: min(640px, calc(100vw - 32px));
+  --mdui-dialog-max-height: 80vh;
+}
+
+.terminal-task-id {
+  font-size: 0.8rem;
+  opacity: 0.6;
+  font-weight: normal;
+  margin-left: 8px;
+}
+
+.terminal-view {
+  background: #1e1e1e;
+  color: #d4d4d4;
+  font-family: 'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', monospace;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  padding: 12px 16px;
+  border-radius: 8px;
+  max-height: 400px;
+  min-height: 200px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  overscroll-behavior: contain;
+}
+
+.terminal-line {
+  display: flex;
+  gap: 12px;
+  min-height: 1.6em;
+}
+
+.line-number {
+  color: #858585;
+  user-select: none;
+  text-align: right;
+  min-width: 36px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.line-text {
+  flex: 1;
+  word-break: break-all;
+}
+
+.terminal-empty {
+  text-align: center;
+  padding: 48px 0;
+  opacity: 0.4;
+  font-style: italic;
 }
 </style>

@@ -1,27 +1,72 @@
 <script setup>
 import { ref, onMounted } from 'vue';
+import { useRouter } from 'vue-router';
+import { snackbar } from 'mdui/functions/snackbar.js';
 import '@mdui/icons/update.js';
 import '@mdui/icons/update-disabled.js';
-import { fetchInstalledList, updateApps } from '../services/runtimeApi.js';
+import { fetchInstalledList, fetchUpdates, submitUpdateTask } from '../services/runtimeApi.js';
+import { fetchAppstreamBatch } from '../composables/useApi.js';
+import { resolveUrl } from '../services/config.js';
 
-const installedApps = ref([]);
+const router = useRouter();
+
+const updatableApps = ref([]);
+const appstreamMap = ref({});
+const loading = ref(false);
+const error = ref('');
 const updatingAll = ref(false);
 const updatingIds = ref(new Set());
 const logDialog = ref(false);
 const logTitle = ref('');
 const logContent = ref('');
-const error = ref('');
 
 async function loadApps() {
+  loading.value = true;
+  error.value = '';
   try {
+    // 1. 获取有更新的应用 ID 列表
+    const updates = await fetchUpdates();
+    const updatableIds = new Set(updates.map(u => u.app_id));
+
+    // 2. 获取已安装应用详情
     const data = await fetchInstalledList({ app: true });
-    installedApps.value = data.apps ?? [];
+    const allInstalled = data.apps ?? [];
+
+    // 3. 只保留有更新的应用
+    updatableApps.value = allInstalled.filter(app => updatableIds.has(app.app_id));
+
+    // 4. 批量获取 appstream 详情（图标、简介等）
+    const appIds = updatableApps.value.map(a => a.app_id).filter(Boolean);
+    if (appIds.length > 0) {
+      const batch = await fetchAppstreamBatch(appIds, 'zh');
+      const map = {};
+      batch.forEach(item => {
+        if (item) {
+          const key = item.app_id || item.id;
+          if (key) map[key] = item;
+        }
+      });
+      appstreamMap.value = map;
+    }
   } catch (e) {
-    error.value = e.message || '加载应用列表失败';
+    error.value = e.message || '检查更新失败';
+    updatableApps.value = [];
+  } finally {
+    loading.value = false;
   }
 }
 
 onMounted(loadApps);
+
+function appIcon(appId) {
+  const icon = appstreamMap.value[appId]?.icon;
+  if (!icon) return '';
+  return resolveUrl(icon);
+}
+
+function goToDetail(appId) {
+  router.push({ name: 'app-detail', params: { appId } });
+}
 
 function showLog(title, content) {
   logTitle.value = title;
@@ -37,11 +82,15 @@ async function doUpdateAll() {
   updatingAll.value = true;
   error.value = '';
   try {
-    const result = await updateApps([]);
-    showLog('更新全部', result.stdout || '所有应用已更新');
+    const result = await submitUpdateTask([]);
+    snackbar({
+      message: `已提交全部更新任务：${result.task_id?.slice(0, 8) || ''}`,
+      placement: 'bottom',
+    });
+    // 立即刷新列表（任务异步执行）
     await loadApps();
   } catch (e) {
-    error.value = e.message || '更新失败';
+    error.value = e.message || '提交更新任务失败';
   } finally {
     updatingAll.value = false;
   }
@@ -51,11 +100,14 @@ async function doUpdateOne(appId) {
   updatingIds.value.add(appId);
   error.value = '';
   try {
-    const result = await updateApps([appId]);
-    showLog(`更新 ${appId}`, result.stdout || '更新完成');
+    const result = await submitUpdateTask([appId]);
+    snackbar({
+      message: `已提交更新任务：${result.task_id?.slice(0, 8) || ''}`,
+      placement: 'bottom',
+    });
     await loadApps();
   } catch (e) {
-    error.value = e.message || `更新 ${appId} 失败`;
+    error.value = e.message || `提交更新 ${appId} 任务失败`;
   } finally {
     updatingIds.value.delete(appId);
   }
@@ -66,11 +118,11 @@ async function doUpdateOne(appId) {
   <div class="manage-updates">
     <!-- 操作栏 -->
     <div class="updates-header">
-      <h2>应用更新</h2>
+      <h2>待更新应用 ({{ updatableApps.length }})</h2>
       <mdui-button
         variant="tonal"
         :loading="updatingAll"
-        :disabled="installedApps.length === 0"
+        :disabled="updatableApps.length === 0"
         @click="doUpdateAll"
       >
         <mdui-icon-update slot="icon"></mdui-icon-update>
@@ -83,32 +135,52 @@ async function doUpdateOne(appId) {
       <p>{{ error }}</p>
     </mdui-card>
 
-    <!-- 空状态 -->
-    <div v-if="installedApps.length === 0" class="empty-state">
-      <mdui-icon-update-disabled class="empty-icon"></mdui-icon-update-disabled>
-      <p>暂无已安装的应用</p>
-      <p class="empty-hint">安装应用后可在此处检查更新</p>
+    <!-- 加载中 -->
+    <div v-if="loading" class="loading-state">
+      <mdui-linear-progress></mdui-linear-progress>
     </div>
 
-    <!-- 已安装应用列表（可逐个更新） -->
+    <!-- 空状态 — 无待更新应用 -->
+    <div v-else-if="updatableApps.length === 0" class="empty-state">
+      <mdui-icon-update-disabled class="empty-icon"></mdui-icon-update-disabled>
+      <p>所有应用已是最新</p>
+      <p class="empty-hint">暂无待更新的应用</p>
+    </div>
+
+    <!-- 待更新应用列表 -->
     <div v-else class="app-list">
       <div class="list-info">
-        已安装 {{ installedApps.length }} 个应用，点击单个应用可单独更新
+        有 {{ updatableApps.length }} 个应用可以更新，点击单个应用可单独更新
       </div>
       <mdui-card
-        v-for="app in installedApps"
+        v-for="app in updatableApps"
         :key="app.app_id"
         variant="elevated"
         class="app-card"
+        clickable
       >
         <div class="app-card-content">
+          <div class="app-icon-wrapper" @click="goToDetail(app.app_id)" style="cursor: pointer">
+            <img
+              v-if="appIcon(app.app_id)"
+              :src="appIcon(app.app_id)"
+              :alt="app.name || app.app_id"
+              class="app-icon"
+              loading="lazy"
+              referrerpolicy="no-referrer"
+              @error="$event.target.style.display = 'none'"
+            />
+            <div v-else class="app-icon-placeholder"></div>
+          </div>
           <div class="app-info">
-            <div class="app-name">{{ app.name || app.app_id }}</div>
+            <div class="app-name">{{ app.name || app.app_id }}<span v-if="appstreamMap[app.app_id]?.name && appstreamMap[app.app_id]?.name !== (app.name || app.app_id)" class="localized-name">（{{ appstreamMap[app.app_id].name }}）</span></div>
             <div class="app-id-text">{{ app.app_id }}</div>
+            <div v-if="appstreamMap[app.app_id]?.summary" class="app-desc">{{ appstreamMap[app.app_id].summary }}</div>
             <div class="app-meta">
               <span v-if="app.version" class="meta-tag">v{{ app.version }}</span>
               <span v-if="app.branch" class="meta-tag">{{ app.branch }}</span>
               <span v-if="app.origin" class="meta-tag">{{ app.origin }}</span>
+              <span v-if="app.installation" class="meta-tag">{{ app.installation }}</span>
             </div>
           </div>
           <mdui-button
@@ -170,6 +242,10 @@ async function doUpdateOne(appId) {
   color: var(--mdui-color-on-error-container, #410e0b);
 }
 
+.loading-state {
+  padding: 8px 0;
+}
+
 .empty-state {
   display: flex;
   flex-direction: column;
@@ -201,9 +277,31 @@ async function doUpdateOne(appId) {
 
 .app-card-content {
   display: flex;
-  justify-content: space-between;
   align-items: center;
   gap: 12px;
+}
+
+.app-icon-wrapper {
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-icon {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  border-radius: 12px;
+}
+
+.app-icon-placeholder {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: var(--mdui-color-surface-container-high, #ece6f0);
 }
 
 .app-info {
@@ -217,12 +315,30 @@ async function doUpdateOne(appId) {
 .app-name {
   font-size: 1rem;
   font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.localized-name {
+  font-weight: 400;
+  font-size: 0.85rem;
+  color: var(--mdui-color-on-surface-variant, #49454f);
+  margin-left: 2px;
 }
 
 .app-id-text {
   font-size: 0.75rem;
   color: var(--mdui-color-on-surface-variant, #49454f);
   font-family: monospace;
+}
+
+.app-desc {
+  font-size: 0.8rem;
+  color: var(--mdui-color-on-surface-variant, #49454f);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .app-meta {

@@ -3,13 +3,17 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import '@mdui/icons/arrow-back.js';
 import '@mdui/icons/content-copy.js';
+import '@mdui/icons/delete.js';
+import '@mdui/icons/play-arrow.js';
+import '@mdui/icons/wifi-off.js';
 import { setColorScheme } from 'mdui/functions/setColorScheme.js';
 import { snackbar } from 'mdui/functions/snackbar.js';
 import { alert } from 'mdui/functions/alert.js';
 import { useAppstream } from '../composables/useApi.js';
 import { resolveUrl } from '../services/config.js';
 import { getIconColor } from '../services/iconColorCache.js';
-import { installApp } from '../services/runtimeApi.js';
+import { fetchHealth, fetchInstalledList, runApp } from '../services/runtimeApi.js';
+import { useTaskMonitor } from '../composables/useTaskMonitor.js';
 
 const router = useRouter();
 const route = useRoute();
@@ -19,9 +23,15 @@ const {
 const activeScreenshot = ref(0);
 const iconColor = ref('');
 const commandDialogOpen = ref(false);
+const installDropdownRef = ref(null);
 
 const appId = computed(() => route.params.appId);
-const installing = ref(false);
+const connectionOk = ref(false);
+const isInstalled = ref(false);
+
+// 全局任务监视器（模块级状态，切换页面不丢失）
+const { getReactiveState, startInstall, startRemove } = useTaskMonitor();
+const taskState = computed(() => getReactiveState(appId.value));
 
 const installCommand = computed(() => `flatpak install flathub ${appId.value}`);
 const runCommand = computed(() => `flatpak run ${appId.value}`);
@@ -42,6 +52,32 @@ async function loadApp() {
   if (iconColor.value) {
     await nextTick();
     setColorScheme(iconColor.value);
+  }
+
+  // 检查运行时连接和安装状态
+  await checkConnectionAndInstallStatus();
+}
+
+async function checkConnectionAndInstallStatus() {
+  connectionOk.value = false;
+  isInstalled.value = false;
+  try {
+    await fetchHealth();
+    connectionOk.value = true;
+  } catch {
+    connectionOk.value = false;
+    return;
+  }
+  // 连接正常，检查当前应用是否已安装
+  try {
+    const data = await fetchInstalledList({ app: true });
+    const list = data.apps ?? [];
+    const found = Array.isArray(list)
+      ? list.some(item => item.app_id === appId.value || item.name === appId.value)
+      : false;
+    isInstalled.value = found;
+  } catch {
+    isInstalled.value = false;
   }
 }
 
@@ -131,31 +167,72 @@ function copyToClipboard(text) {
 }
 
 async function onInstallClick() {
-  if (installing.value) return;
-  installing.value = true;
+  // 关闭下拉菜单
+  closeDropdown();
+  // 未连接运行时时，直接打开手动安装对话框
+  if (!connectionOk.value) {
+    commandDialogOpen.value = true;
+    return;
+  }
+  if (taskState.value.running) return;
+
+  // 已安装 → 执行卸载（等待完成并验证）
+  if (isInstalled.value) {
+    try {
+      const installed = await startRemove(appId.value);
+      isInstalled.value = installed;
+      snackbar({
+        message: installed ? '卸载未生效，请重试' : `已卸载：${appId.value}`,
+        placement: 'bottom',
+      });
+    } catch (e) {
+      snackbar({
+        message: `卸载失败：${e.message || ''}`,
+        placement: 'bottom',
+      });
+    }
+    return;
+  }
+
+  // 未安装 → 执行安装（等待完成并验证）
   try {
-    const result = await installApp({
-      remote: 'flathub',
-      app_id: appId.value,
-      non_interactive: true,
-    });
+    const installed = await startInstall(appId.value);
+    isInstalled.value = installed;
     snackbar({
-      message: `${app.value?.name || appId.value} 安装成功`,
+      message: installed ? `已安装：${appId.value}` : '安装未生效，请重试',
       placement: 'bottom',
     });
   } catch (e) {
     alert({
       headline: '安装失败',
-      description: e.message || '安装过程中出现错误，请重试。',
+      description: e.message || '请检查运行时服务是否正常运行。',
       confirmText: '知道了',
     });
-  } finally {
-    installing.value = false;
   }
 }
 
+function closeDropdown() {
+  installDropdownRef.value?.close?.();
+}
+
 function onCopyCommandClick() {
+  closeDropdown();
   commandDialogOpen.value = true;
+}
+
+async function onRunClick() {
+  try {
+    await runApp(appId.value);
+    snackbar({
+      message: `已启动：${appId.value}`,
+      placement: 'bottom',
+    });
+  } catch (e) {
+    snackbar({
+      message: `启动失败：${e.message || ''}`,
+      placement: 'bottom',
+    });
+  }
 }
 
 function onFieldFocus(e) {
@@ -234,15 +311,51 @@ function onFieldFocus(e) {
             </div>
           </div>
         </div>
-        <mdui-dropdown class="install-btn" :disabled="installing">
-          <mdui-button slot="trigger" variant="filled" :loading="installing" :disabled="installing">
-            {{ installing ? '安装中...' : '安装' }}
+        <div class="action-row">
+          <!-- 已安装：直接显示启动 + 卸载按钮，无下拉 -->
+          <template v-if="connectionOk && isInstalled">
+            <mdui-button
+              variant="tonal"
+              class="run-btn"
+              :loading="taskState.loading"
+              :disabled="taskState.running"
+              @click="onRunClick"
+            >
+              <mdui-icon-play-arrow slot="icon"></mdui-icon-play-arrow>
+              启动
+            </mdui-button>
+            <mdui-button
+              variant="filled"
+              class="uninstall-btn"
+              :loading="taskState.loading"
+              :disabled="taskState.running"
+              @click="onInstallClick"
+            >
+              卸载
+            </mdui-button>
+          </template>
+          <!-- 其他情况：下拉菜单 -->
+          <mdui-dropdown v-else class="install-btn" :disabled="taskState.running" ref="installDropdownRef">
+          <mdui-button
+            slot="trigger"
+            variant="filled"
+            :loading="taskState.loading"
+            :disabled="taskState.running"
+          >
+            <template v-if="!connectionOk">手动安装</template>
+            <template v-else>安装</template>
           </mdui-button>
           <mdui-menu>
-            <mdui-menu-item :disabled="installing" @click="onInstallClick">立即安装</mdui-menu-item>
-            <mdui-menu-item @click="onCopyCommandClick">手动安装</mdui-menu-item>
+            <template v-if="!connectionOk">
+              <mdui-menu-item @click="onCopyCommandClick">打开手动安装对话框</mdui-menu-item>
+            </template>
+            <template v-else>
+              <mdui-menu-item :disabled="taskState.running" @click="onInstallClick">立即安装</mdui-menu-item>
+              <mdui-menu-item @click="onCopyCommandClick">手动安装</mdui-menu-item>
+            </template>
           </mdui-menu>
         </mdui-dropdown>
+      </div>
       </mdui-card>
 
       <!-- 复制命令对话框 -->
@@ -507,6 +620,21 @@ function onFieldFocus(e) {
 }
 
 .install-btn {
+  flex-shrink: 0;
+}
+
+.action-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.run-btn {
+  flex-shrink: 0;
+}
+
+.uninstall-btn {
   flex-shrink: 0;
 }
 

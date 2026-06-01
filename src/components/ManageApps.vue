@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
+import { snackbar } from 'mdui/functions/snackbar.js';
 import '@mdui/icons/play-arrow.js';
 import '@mdui/icons/delete.js';
 import '@mdui/icons/info.js';
@@ -8,14 +9,18 @@ import '@mdui/icons/refresh.js';
 import {
   fetchInstalledList,
   removeApp,
+  submitRemoveTask,
   runApp,
   fetchAppInfo,
 } from '../services/runtimeApi.js';
+import { fetchAppstreamBatch } from '../composables/useApi.js';
+import { resolveUrl } from '../services/config.js';
 
 const router = useRouter();
 
 // 已安装应用列表
 const installedApps = ref([]);
+const appstreamMap = ref({}); // app_id -> appstream 详情（含 icon, summary）
 const loading = ref(false);
 const error = ref('');
 
@@ -44,12 +49,33 @@ async function loadApps() {
   try {
     const data = await fetchInstalledList({ app: true });
     installedApps.value = data.apps ?? [];
+    // 批量获取已安装应用的 appstream 详情（图标、简介等）
+    const appIds = installedApps.value.map(a => a.app_id).filter(Boolean);
+    if (appIds.length > 0) {
+      const batch = await fetchAppstreamBatch(appIds, 'zh');
+      const map = {};
+      batch.forEach(item => {
+        if (item) {
+          const key = item.app_id || item.id;
+          if (key) map[key] = item;
+        }
+      });
+      appstreamMap.value = map;
+    }
   } catch (e) {
     error.value = e.message || '加载应用列表失败';
     installedApps.value = [];
   } finally {
     loading.value = false;
   }
+}
+
+// ============ 图标解析（参考 AppCard 模式） ============
+
+function appIcon(appId) {
+  const icon = appstreamMap.value[appId]?.icon;
+  if (!icon) return '';
+  return resolveUrl(icon);
 }
 
 onMounted(loadApps);
@@ -69,18 +95,21 @@ async function doRemove(appId) {
   operatingAppId.value = appId;
   error.value = '';
   try {
-    const result = await removeApp(appId);
-    await loadApps();
-    showLog('卸载完成', result.stdout || '卸载成功');
+    const result = await submitRemoveTask(appId);
+    confirmRemove.value = null;
+    snackbar({
+      message: `已提交卸载任务：${result.task_id?.slice(0, 8) || ''}`,
+      placement: 'bottom',
+    });
+    // 1秒后刷新列表（让任务有时间被提交）
+    setTimeout(() => loadApps(), 1000);
   } catch (e) {
-    error.value = e.message || '卸载失败';
+    error.value = e.message || '提交卸载任务失败';
   } finally {
     operating.value = false;
     operatingAppId.value = '';
-    confirmRemove.value = null;
   }
 }
-
 // ============ 运行应用 ============
 
 async function doRun(appId) {
@@ -97,6 +126,10 @@ async function doRun(appId) {
 }
 
 // ============ 查看信息 ============
+
+function goToDetail(appId) {
+  router.push({ name: 'app-detail', params: { appId } });
+}
 
 async function showInfo(appId) {
   infoLoading.value = true;
@@ -165,11 +198,25 @@ function closeLog() {
         :key="app.app_id"
         variant="elevated"
         class="app-card"
+        clickable
       >
         <div class="app-card-content">
+          <div class="app-icon-wrapper" @click="goToDetail(app.app_id)" style="cursor: pointer">
+            <img
+              v-if="appIcon(app.app_id)"
+              :src="appIcon(app.app_id)"
+              :alt="app.name || app.app_id"
+              class="app-icon"
+              loading="lazy"
+              referrerpolicy="no-referrer"
+              @error="$event.target.style.display = 'none'"
+            />
+            <div v-else class="app-icon-placeholder"></div>
+          </div>
           <div class="app-info">
-            <div class="app-name">{{ app.name || app.app_id }}</div>
+            <div class="app-name">{{ app.name || app.app_id }}<span v-if="appstreamMap[app.app_id]?.name && appstreamMap[app.app_id]?.name !== (app.name || app.app_id)" class="localized-name">（{{ appstreamMap[app.app_id].name }}）</span></div>
             <div class="app-id-text">{{ app.app_id }}</div>
+            <div v-if="appstreamMap[app.app_id]?.summary" class="app-desc">{{ appstreamMap[app.app_id].summary }}</div>
             <div class="app-meta">
               <span v-if="app.version" class="meta-tag">v{{ app.version }}</span>
               <span v-if="app.branch" class="meta-tag">{{ app.branch }}</span>
@@ -322,15 +369,36 @@ function closeLog() {
 
 .app-card-content {
   display: flex;
-  justify-content: space-between;
   align-items: flex-start;
   gap: 12px;
+}
+
+.app-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  object-fit: contain;
+  background: var(--mdui-color-surface-container-high, #ece6f0);
+}
+
+.app-icon-wrapper {
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+}
+
+.app-icon-placeholder {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  background: var(--mdui-color-surface-container-high, #ece6f0);
 }
 
 .app-info {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   flex: 1;
   min-width: 0;
 }
@@ -340,10 +408,27 @@ function closeLog() {
   font-weight: 500;
 }
 
+.localized-name {
+  font-size: 0.8125rem;
+  color: var(--mdui-color-on-surface-variant, #49454f);
+  font-weight: 400;
+}
+
 .app-id-text {
   font-size: 0.75rem;
   color: var(--mdui-color-on-surface-variant, #49454f);
   font-family: monospace;
+}
+
+.app-desc {
+  font-size: 0.8125rem;
+  color: var(--mdui-color-on-surface-variant, #49454f);
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 2px;
 }
 
 .app-meta {
