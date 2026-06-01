@@ -12,7 +12,7 @@ import { alert } from 'mdui/functions/alert.js';
 import { useAppstream } from '../composables/useApi.js';
 import { resolveUrl } from '../services/config.js';
 import { getIconColor } from '../services/iconColorCache.js';
-import { fetchHealth, fetchInstalledList, runApp } from '../services/runtimeApi.js';
+import { fetchHealth, fetchInstalledList, fetchRemotes, runApp } from '../services/runtimeApi.js';
 import { useTaskMonitor } from '../composables/useTaskMonitor.js';
 
 const router = useRouter();
@@ -23,11 +23,12 @@ const {
 const activeScreenshot = ref(0);
 const iconColor = ref('');
 const commandDialogOpen = ref(false);
-const installDropdownRef = ref(null);
 
 const appId = computed(() => route.params.appId);
 const connectionOk = ref(false);
 const isInstalled = ref(false);
+const remotes = ref([]);
+const selectedRemote = ref('flathub');
 
 // 全局任务监视器（模块级状态，切换页面不丢失）
 const { getReactiveState, startInstall, startRemove } = useTaskMonitor();
@@ -78,6 +79,17 @@ async function checkConnectionAndInstallStatus() {
     isInstalled.value = found;
   } catch {
     isInstalled.value = false;
+  }
+  // 连接正常，获取远程仓库列表
+  try {
+    const remoteData = await fetchRemotes();
+    remotes.value = remoteData.data?.remotes ?? [];
+    // 如果当前选中的仓库不在列表中，切换到第一个可用仓库
+    if (remotes.value.length > 0 && !remotes.value.some(r => r.name === selectedRemote.value)) {
+      selectedRemote.value = remotes.value[0].name;
+    }
+  } catch {
+    remotes.value = [];
   }
 }
 
@@ -167,8 +179,6 @@ function copyToClipboard(text) {
 }
 
 async function onInstallClick() {
-  // 关闭下拉菜单
-  closeDropdown();
   // 未连接运行时时，直接打开手动安装对话框
   if (!connectionOk.value) {
     commandDialogOpen.value = true;
@@ -196,7 +206,7 @@ async function onInstallClick() {
 
   // 未安装 → 执行安装（等待完成并验证）
   try {
-    const installed = await startInstall(appId.value);
+    const installed = await startInstall(appId.value, selectedRemote.value);
     isInstalled.value = installed;
     snackbar({
       message: installed ? `已安装：${appId.value}` : '安装未生效，请重试',
@@ -209,15 +219,6 @@ async function onInstallClick() {
       confirmText: '知道了',
     });
   }
-}
-
-function closeDropdown() {
-  installDropdownRef.value?.close?.();
-}
-
-function onCopyCommandClick() {
-  closeDropdown();
-  commandDialogOpen.value = true;
 }
 
 async function onRunClick() {
@@ -334,27 +335,42 @@ function onFieldFocus(e) {
               卸载
             </mdui-button>
           </template>
-          <!-- 其他情况：下拉菜单 -->
-          <mdui-dropdown v-else class="install-btn" :disabled="taskState.running" ref="installDropdownRef">
+          <!-- 已连接但未安装：远程仓库选择 + 安装按钮 -->
+          <template v-else-if="connectionOk">
+            <div class="remote-select-row">
+              <select
+                v-model="selectedRemote"
+                class="remote-select"
+                :disabled="taskState.running || remotes.length < 1"
+              >
+                <option
+                  v-for="r in remotes"
+                  :key="r.name"
+                  :value="r.name"
+                >{{ r.name }}</option>
+              </select>
+              <mdui-button
+                variant="filled"
+                class="install-btn"
+                :loading="taskState.loading"
+                :disabled="taskState.running"
+                @click="onInstallClick"
+              >
+                安装
+              </mdui-button>
+            </div>
+          </template>
+          <!-- 离线：直接按钮，点击打开手动安装对话框 -->
           <mdui-button
-            slot="trigger"
+            v-else
             variant="filled"
+            class="install-btn"
             :loading="taskState.loading"
             :disabled="taskState.running"
+            @click="onInstallClick"
           >
-            <template v-if="!connectionOk">手动安装</template>
-            <template v-else>安装</template>
+            手动安装
           </mdui-button>
-          <mdui-menu>
-            <template v-if="!connectionOk">
-              <mdui-menu-item @click="onCopyCommandClick">打开手动安装对话框</mdui-menu-item>
-            </template>
-            <template v-else>
-              <mdui-menu-item :disabled="taskState.running" @click="onInstallClick">立即安装</mdui-menu-item>
-              <mdui-menu-item @click="onCopyCommandClick">手动安装</mdui-menu-item>
-            </template>
-          </mdui-menu>
-        </mdui-dropdown>
       </div>
       </mdui-card>
 
@@ -630,6 +646,31 @@ function onFieldFocus(e) {
   margin-top: 4px;
 }
 
+.remote-select-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.remote-select {
+  padding: 6px 10px;
+  border: 1px solid var(--mdui-color-outline, #79747e);
+  border-radius: 6px;
+  background: var(--mdui-color-surface-container-high, #ece6f0);
+  color: var(--mdui-color-on-surface, #1d1b20);
+  font-size: 0.875rem;
+  cursor: pointer;
+  outline: none;
+}
+.remote-select:focus-visible {
+  border-color: var(--mdui-color-primary, #6750a4);
+  box-shadow: 0 0 0 1px var(--mdui-color-primary, #6750a4);
+}
+.remote-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .run-btn {
   flex-shrink: 0;
 }
@@ -644,6 +685,13 @@ function onFieldFocus(e) {
     align-items: stretch;
   }
   .install-btn {
+    width: 100%;
+  }
+  .remote-select-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .remote-select-row .remote-select {
     width: 100%;
   }
   .screenshot-main {

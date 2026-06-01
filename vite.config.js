@@ -16,6 +16,9 @@ export default defineConfig({
     'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV || 'production'),
   },
   clearScreen: false,
+  build: {
+    chunkSizeWarningLimit: 600,
+  },
   server: {
     port: 5273,
     strictPort: true,
