@@ -1,13 +1,23 @@
 <script setup>
 import { ref, watch } from 'vue';
 import '@mdui/icons/link.js';
+import '@mdui/icons/settings-ethernet.js';
 import config, { setApiBase, setTheme, setColorScheme } from '../services/config.js';
+import { setRuntimeBase } from '../services/runtimeApi.js';
 
 const apiUrl = ref(config.apiBase);
+
+// 运行时 API 地址
+const runtimeApiUrl = ref(localStorage.getItem('runtime_api_base') || 'http://127.0.0.1:8080');
 
 // API 地址自动保存
 watch(apiUrl, (val) => {
   setApiBase(val);
+});
+
+// 运行时 API 地址自动保存
+watch(runtimeApiUrl, (val) => {
+  setRuntimeBase(val);
 });
 
 // 主题模式选项
@@ -54,6 +64,8 @@ function resetAll() {
   resetConfirm.value = false;
   apiUrl.value = 'http://localhost:3000';
   setApiBase(apiUrl.value);
+  runtimeApiUrl.value = 'http://127.0.0.1:8080';
+  setRuntimeBase(runtimeApiUrl.value);
   setTheme('auto');
   setColorScheme('#3F51B5');
 }
@@ -106,13 +118,30 @@ function resetAll() {
 
       <mdui-text-field
         v-model="apiUrl"
-        label="API Base URL"
-        placeholder="http://localhost:3000"
+        label="Flathub API Base URL"
+        placeholder="https://api.flatpak.cn"
         variant="outlined"
         autocomplete="off"
         style="width: 100%"
       >
         <mdui-icon-link slot="icon"></mdui-icon-link>
+      </mdui-text-field>
+    </mdui-card>
+
+    <!-- 运行时 API 地址设置 -->
+    <mdui-card variant="elevated" class="settings-card">
+      <h2 class="settings-title">运行时地址</h2>
+      <p class="settings-desc">设置 FlatpakCN 运行时的连接地址，用于管理本地 Flatpak 安装。</p>
+
+      <mdui-text-field
+        v-model="runtimeApiUrl"
+        label="Runtime API URL"
+        placeholder="http://127.0.0.1:8080"
+        variant="outlined"
+        autocomplete="off"
+        style="width: 100%"
+      >
+        <mdui-icon-settings-ethernet slot="icon"></mdui-icon-settings-ethernet>
       </mdui-text-field>
     </mdui-card>
 

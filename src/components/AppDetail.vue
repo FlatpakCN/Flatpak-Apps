@@ -9,6 +9,7 @@ import { alert } from 'mdui/functions/alert.js';
 import { useAppstream } from '../composables/useApi.js';
 import { resolveUrl } from '../services/config.js';
 import { getIconColor } from '../services/iconColorCache.js';
+import { installApp } from '../services/runtimeApi.js';
 
 const router = useRouter();
 const route = useRoute();
@@ -20,6 +21,7 @@ const iconColor = ref('');
 const commandDialogOpen = ref(false);
 
 const appId = computed(() => route.params.appId);
+const installing = ref(false);
 
 const installCommand = computed(() => `flatpak install flathub ${appId.value}`);
 const runCommand = computed(() => `flatpak run ${appId.value}`);
@@ -128,18 +130,28 @@ function copyToClipboard(text) {
   });
 }
 
-function onInstallClick() {
-  // TODO: 检查 flatpak 依赖是否已安装
-  const hasFlatpak = false;
-  if (!hasFlatpak) {
+async function onInstallClick() {
+  if (installing.value) return;
+  installing.value = true;
+  try {
+    const result = await installApp({
+      remote: 'flathub',
+      app_id: appId.value,
+      non_interactive: true,
+    });
+    snackbar({
+      message: `${app.value?.name || appId.value} 安装成功`,
+      placement: 'bottom',
+    });
+  } catch (e) {
     alert({
-      headline: '未安装依赖',
-      description: '系统中未检测到 Flatpak 运行时，请先安装 Flatpak 后再试。',
+      headline: '安装失败',
+      description: e.message || '安装过程中出现错误，请重试。',
       confirmText: '知道了',
     });
-    return;
+  } finally {
+    installing.value = false;
   }
-  // TODO: 调用 flatpak install 命令
 }
 
 function onCopyCommandClick() {
@@ -222,10 +234,12 @@ function onFieldFocus(e) {
             </div>
           </div>
         </div>
-        <mdui-dropdown class="install-btn">
-          <mdui-button slot="trigger" variant="filled">安装</mdui-button>
+        <mdui-dropdown class="install-btn" :disabled="installing">
+          <mdui-button slot="trigger" variant="filled" :loading="installing" :disabled="installing">
+            {{ installing ? '安装中...' : '安装' }}
+          </mdui-button>
           <mdui-menu>
-            <mdui-menu-item @click="onInstallClick">立即安装</mdui-menu-item>
+            <mdui-menu-item :disabled="installing" @click="onInstallClick">立即安装</mdui-menu-item>
             <mdui-menu-item @click="onCopyCommandClick">手动安装</mdui-menu-item>
           </mdui-menu>
         </mdui-dropdown>

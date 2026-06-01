@@ -1,0 +1,208 @@
+/**
+ * FlatpakCN 运行时 API 服务模块
+ * 封装与 flatpakcn-runtime 后端的所有通信
+ *
+ * 运行时服务默认地址：http://127.0.0.1:8080
+ * 可在管理页面设置中修改
+ */
+
+import config from './config.js';
+
+/**
+ * 获取运行时服务的 base URL
+ * 优先使用 localStorage 中设置的 runtime API 地址，否则回退到 http://127.0.0.1:8080
+ */
+function getBase() {
+  return localStorage.getItem('runtime_api_base') || 'http://127.0.0.1:8080';
+}
+
+/**
+ * 保存运行时 API 地址
+ */
+export function setRuntimeBase(url) {
+  localStorage.setItem('runtime_api_base', url.replace(/\/+$/, ''));
+}
+
+/**
+ * 统一请求封装
+ */
+async function runtimeFetch(path, options = {}) {
+  const base = getBase().replace(/\/+$/, '');
+  const url = `${base}${path}`;
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json', ...options.headers },
+    ...options,
+  });
+  const body = await res.json();
+  if (!body.success) {
+    const msg = body.error?.message || body.message || `请求失败 (${res.status})`;
+    throw new Error(msg);
+  }
+  return body.data ?? body;
+}
+
+// ===========================================================================
+// 系统信息
+// ===========================================================================
+
+/**
+ * 健康检查
+ */
+export async function fetchHealth() {
+  const body = await runtimeFetch('/api/health', { method: 'GET' });
+  return body;
+}
+
+/**
+ * 获取版本信息
+ */
+export async function fetchVersion() {
+  return runtimeFetch('/api/version', { method: 'GET' });
+}
+
+// ===========================================================================
+// 应用管理
+// ===========================================================================
+
+/**
+ * 列出已安装的应用
+ * @param {object} [params]
+ * @param {boolean} [params.app] - 显示应用
+ * @param {boolean} [params.runtime] - 显示运行时
+ * @param {boolean} [params.all] - 显示全部
+ */
+export async function fetchInstalledList(params = {}) {
+  const qs = new URLSearchParams();
+  if (params.app) qs.set('app', 'true');
+  if (params.runtime) qs.set('runtime', 'true');
+  if (params.all) qs.set('all', 'true');
+  const query = qs.toString();
+  return runtimeFetch(`/api/list${query ? '?' + query : ''}`, { method: 'GET' });
+}
+
+/**
+ * 搜索应用（在远程仓库中搜索）
+ * @param {string} keyword
+ */
+export async function fetchRemoteSearch(keyword) {
+  return runtimeFetch(`/api/search?q=${encodeURIComponent(keyword)}`, { method: 'GET' });
+}
+
+/**
+ * 获取应用详情
+ * @param {string} appId
+ */
+export async function fetchAppInfo(appId) {
+  return runtimeFetch(`/api/info/${encodeURIComponent(appId)}`, { method: 'GET' });
+}
+
+/**
+ * 安装应用
+ * @param {object} params
+ * @param {string} params.remote - 远程仓库名称
+ * @param {string} params.app_id - 应用 ID
+ * @param {boolean} [params.non_interactive] - 非交互模式
+ * @param {string} [params.arch] - 架构
+ * @param {string} [params.branch] - 分支
+ */
+export async function installApp(params) {
+  return runtimeFetch('/api/install', {
+    method: 'POST',
+    body: JSON.stringify({
+      remote: params.remote,
+      app_id: params.app_id,
+      non_interactive: params.non_interactive ?? true,
+      arch: params.arch ?? null,
+      branch: params.branch ?? null,
+      no_deps: params.no_deps ?? false,
+      include_sdk: params.include_sdk ?? false,
+    }),
+  });
+}
+
+/**
+ * 卸载应用
+ * @param {string} appId
+ * @param {boolean} [force]
+ */
+export async function removeApp(appId, force = false) {
+  return runtimeFetch('/api/remove', {
+    method: 'POST',
+    body: JSON.stringify({
+      app_id: appId,
+      non_interactive: true,
+      keep_ref: false,
+      force_remove: force,
+    }),
+  });
+}
+
+/**
+ * 更新应用
+ * @param {string[]} [appIds] - 空数组表示更新全部
+ */
+export async function updateApps(appIds = []) {
+  return runtimeFetch('/api/update', {
+    method: 'POST',
+    body: JSON.stringify({
+      app_ids: appIds,
+      non_interactive: true,
+    }),
+  });
+}
+
+/**
+ * 运行应用
+ * @param {string} appId
+ * @param {string[]} [args]
+ */
+export async function runApp(appId, args = []) {
+  return runtimeFetch('/api/run', {
+    method: 'POST',
+    body: JSON.stringify({ app_id: appId, args }),
+  });
+}
+
+// ===========================================================================
+// 远程仓库管理
+// ===========================================================================
+
+/**
+ * 列出远程仓库
+ */
+export async function fetchRemotes() {
+  return runtimeFetch('/api/remotes', { method: 'GET' });
+}
+
+/**
+ * 添加远程仓库
+ * @param {object} params
+ * @param {string} params.name - 仓库名称
+ * @param {string} params.url - 仓库 URL
+ * @param {boolean} [params.no_gpg_verify]
+ * @param {boolean} [params.if_not_exists]
+ * @param {string} [params.title]
+ */
+export async function addRemote(params) {
+  return runtimeFetch('/api/remotes/add', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: params.name,
+      url: params.url,
+      no_gpg_verify: params.no_gpg_verify ?? false,
+      if_not_exists: params.if_not_exists ?? false,
+      title: params.title ?? null,
+    }),
+  });
+}
+
+/**
+ * 删除远程仓库
+ * @param {string} name
+ */
+export async function deleteRemote(name) {
+  return runtimeFetch('/api/remotes/delete', {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  });
+}
