@@ -36,7 +36,11 @@ async function runtimeFetch(path, options = {}) {
   const body = await res.json();
   if (!body.success) {
     const msg = body.error?.message || body.message || `请求失败 (${res.status})`;
-    throw new Error(msg);
+    // 附上错误码与附加数据（如 409 时的已安装应用列表），便于调用方弹确认框
+    const err = new Error(msg);
+    err.code = body.error?.code ?? res.status;
+    if (body.error?.installed_apps) err.installedApps = body.error.installed_apps;
+    throw err;
   }
   return body.data ?? body;
 }
@@ -204,11 +208,12 @@ export async function addRemote(params) {
  * 删除远程仓库
  * @param {string} name
  * @param {string} [scope] - "user" | "system" | undefined(默认)
+ * @param {boolean} [force=false] - 源下有已安装应用时是否强制删除
  */
-export async function deleteRemote(name, scope) {
+export async function deleteRemote(name, scope, force = false) {
   return runtimeFetch('/api/remotes/delete', {
     method: 'POST',
-    body: JSON.stringify({ name, scope: scope ?? null }),
+    body: JSON.stringify({ name, scope: scope ?? null, force }),
   });
 }
 
@@ -275,14 +280,16 @@ export async function submitInstallTask(params) {
  * POST /api/tasks/remove
  * @param {string} appId
  * @param {boolean} [force]
+ * @param {string} [installation] - "user" | "system"（只卸载该安装范围的那一份）
  */
-export async function submitRemoveTask(appId, force = false) {
+export async function submitRemoveTask(appId, force = false, installation) {
   return runtimeFetch('/api/tasks/remove', {
     method: 'POST',
     body: JSON.stringify({
       app_id: appId,
       non_interactive: true,
       force_remove: force,
+      installation: installation ?? null,
     }),
   });
 }
@@ -309,4 +316,22 @@ export async function submitUpdateTask(appIds = []) {
  */
 export async function fetchTaskDetail(taskId) {
   return runtimeFetch(`/api/tasks/${encodeURIComponent(taskId)}`, { method: 'GET' });
+}
+
+/**
+ * 获取任务列表（含运行中任务，用于刷新页面后恢复安装/卸载状态）
+ * GET /api/tasks?limit=50
+ * @param {number} [limit=50]
+ */
+export async function fetchTasks(limit = 50) {
+  return runtimeFetch(`/api/tasks?limit=${limit}`, { method: 'GET' });
+}
+
+/**
+ * 取消任务（支持排队中/运行中的任务）
+ * POST /api/tasks/:id/cancel
+ * @param {string} taskId
+ */
+export async function cancelTask(taskId) {
+  return runtimeFetch(`/api/tasks/${encodeURIComponent(taskId)}/cancel`, { method: 'POST' });
 }

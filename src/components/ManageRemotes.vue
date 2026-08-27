@@ -25,6 +25,57 @@ const adding = ref(false);
 const confirmDelete = ref(null);
 const deleting = ref(false);
 
+// 强制删除确认（源下有已安装应用时弹出）
+const forceConfirm = ref(null);
+const forceDeleting = ref(false);
+
+/** 获取远程仓库的安装范围 */
+function getScope(name) {
+  const target = remotes.value.find(r => r.name === name);
+  return target?.options?.includes('system') ? 'system' : target?.options?.includes('user') ? 'user' : undefined;
+}
+
+async function doDelete(name) {
+  deleting.value = true;
+  error.value = '';
+  const scope = getScope(name);
+  try {
+    await deleteRemote(name, scope, false);
+    await loadRemotes();
+    confirmDelete.value = null;
+  } catch (e) {
+    // 409：源下有已安装应用，后端要求确认后强制删除 → 弹确认框列出应用
+    if (e.code === 409 && e.installedApps?.length) {
+      forceConfirm.value = { name, scope, apps: e.installedApps };
+      confirmDelete.value = null;
+    } else {
+      error.value = e.message || '删除远程仓库失败';
+    }
+  } finally {
+    deleting.value = false;
+  }
+}
+
+async function doForceDelete() {
+  if (!forceConfirm.value) return;
+  forceDeleting.value = true;
+  error.value = '';
+  const { name, scope } = forceConfirm.value;
+  try {
+    await deleteRemote(name, scope, true);
+    await loadRemotes();
+    forceConfirm.value = null;
+  } catch (e) {
+    error.value = e.message || '删除远程仓库失败';
+  } finally {
+    forceDeleting.value = false;
+  }
+}
+
+function cancelForceDelete() {
+  forceConfirm.value = null;
+}
+
 // 编辑仓库
 const editDialog = ref(false);
 const editTarget = ref(null);
@@ -115,23 +166,6 @@ async function doEdit() {
     error.value = e.message || '编辑远程仓库失败';
   } finally {
     editing.value = false;
-  }
-}
-
-async function doDelete(name) {
-  deleting.value = true;
-  error.value = '';
-  // 从目标仓库对象获取安装范围
-  const target = remotes.value.find(r => r.name === name);
-  const scope = target?.options?.includes('system') ? 'system' : target?.options?.includes('user') ? 'user' : undefined;
-  try {
-    await deleteRemote(name, scope);
-    await loadRemotes();
-    confirmDelete.value = null;
-  } catch (e) {
-    error.value = e.message || '删除远程仓库失败';
-  } finally {
-    deleting.value = false;
   }
 }
 </script>
@@ -313,6 +347,37 @@ async function doDelete(name) {
           @click="doEdit"
         >
           保存
+        </mdui-button>
+      </div>
+    </mdui-dialog>
+
+    <!-- 强制删除确认对话框（源下有已安装应用时弹出） -->
+    <mdui-dialog v-if="forceConfirm" open @close="cancelForceDelete">
+      <div class="dialog-content">
+        <h3>删除远程仓库「{{ forceConfirm.name }}」</h3>
+        <p class="force-delete-warn">
+          该源下有 <strong>{{ forceConfirm.apps.length }}</strong> 个已安装应用，
+          删除源后这些应用将无法从该源更新（应用本身仍可使用）。请确认是否强制删除？
+        </p>
+        <div class="installed-apps-list">
+          <mdui-chip
+            v-for="app in forceConfirm.apps"
+            :key="app"
+            variant="assist"
+          >
+            {{ app }}
+          </mdui-chip>
+        </div>
+      </div>
+      <div class="dialog-actions">
+        <mdui-button @click="cancelForceDelete">取消</mdui-button>
+        <mdui-button
+          variant="filled"
+          color="error"
+          :loading="forceDeleting"
+          @click="doForceDelete"
+        >
+          确认强制删除
         </mdui-button>
       </div>
     </mdui-dialog>

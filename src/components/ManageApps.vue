@@ -29,7 +29,15 @@ const operating = ref(false);
 const operatingAppId = ref('');
 
 // 确认卸载
-const confirmRemove = ref(null); // app_id to confirm
+const confirmRemove = ref(null); // appKey to confirm
+
+/**
+ * 行唯一键：同一应用可能从多个源（origin）安装（如 flathub/fedora 都有 Calculator），
+ * 必须用 app_id + origin + installation 区分，避免不同源的行状态同步显示
+ */
+function appKey(app) {
+  return `${app.app_id}@${app.origin || ''}@${app.installation || ''}`;
+}
 
 // 应用信息对话框
 const infoDialog = ref(null);
@@ -83,19 +91,22 @@ onMounted(loadApps);
 // ============ 卸载应用 ============
 
 function promptRemove(app) {
-  confirmRemove.value = app.app_id;
+  confirmRemove.value = appKey(app);
 }
 
 function cancelRemove() {
   confirmRemove.value = null;
 }
 
-async function doRemove(appId) {
+async function doRemove(app) {
+  const key = appKey(app);
   operating.value = true;
-  operatingAppId.value = appId;
+  operatingAppId.value = key;
   error.value = '';
   try {
-    const result = await submitRemoveTask(appId);
+    // 传入所选行的安装范围（user/system），只卸载该范围的那一份，
+    // 避免同一应用在 system+user 各装一份时 flatpak 交互提示导致失败
+    const result = await submitRemoveTask(app.app_id, false, app.installation);
     confirmRemove.value = null;
     snackbar({
       message: `已提交卸载任务：${result.task_id?.slice(0, 8) || ''}`,
@@ -112,11 +123,12 @@ async function doRemove(appId) {
 }
 // ============ 运行应用 ============
 
-async function doRun(appId) {
+async function doRun(app) {
+  const key = appKey(app);
   operating.value = true;
-  operatingAppId.value = appId;
+  operatingAppId.value = key;
   try {
-    await runApp(appId);
+    await runApp(app.app_id);
   } catch (e) {
     error.value = e.message || '启动应用失败';
   } finally {
@@ -195,7 +207,7 @@ function closeLog() {
     <div v-else class="app-list">
       <mdui-card
         v-for="app in installedApps"
-        :key="app.app_id"
+        :key="appKey(app)"
         variant="elevated"
         class="app-card"
         clickable
@@ -226,7 +238,7 @@ function closeLog() {
           </div>
           <div class="app-actions">
             <!-- 确认卸载状态 -->
-            <template v-if="confirmRemove === app.app_id">
+            <template v-if="confirmRemove === appKey(app)">
               <mdui-button
                 variant="tonal"
                 @click="cancelRemove"
@@ -236,8 +248,8 @@ function closeLog() {
               <mdui-button
                 variant="tonal"
                 color="error"
-                :loading="operating && operatingAppId === app.app_id"
-                @click="doRemove(app.app_id)"
+                :loading="operating && operatingAppId === appKey(app)"
+                @click="doRemove(app)"
               >
                 确认卸载
               </mdui-button>
@@ -247,7 +259,7 @@ function closeLog() {
                 variant="text"
                 title="运行"
                 :disabled="operating"
-                @click="doRun(app.app_id)"
+                @click="doRun(app)"
               >
                 <mdui-icon-play-arrow slot="icon"></mdui-icon-play-arrow>
               </mdui-button>

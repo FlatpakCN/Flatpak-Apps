@@ -31,8 +31,16 @@ const remotes = ref([]);
 const selectedRemote = ref('flathub');
 
 // 全局任务监视器（模块级状态，切换页面不丢失）
-const { getReactiveState, startInstall, startRemove } = useTaskMonitor();
+const { getReactiveState, startInstall, startRemove, resumeRunningTasks } = useTaskMonitor();
 const taskState = computed(() => getReactiveState(appId.value));
+
+// 安装/卸载按钮文案：任务进行中时同步显示状态与进度
+const installLabel = computed(() => {
+  if (!taskState.value.running) return isInstalled.value ? '卸载' : '安装';
+  return isInstalled.value
+    ? `卸载中 ${taskState.value.progress || ''}%`
+    : `安装中 ${taskState.value.progress || ''}%`;
+});
 
 const installCommand = computed(() => `flatpak install flathub ${appId.value}`);
 const runCommand = computed(() => `flatpak run ${appId.value}`);
@@ -82,8 +90,10 @@ async function checkConnectionAndInstallStatus() {
   }
   // 连接正常，获取远程仓库列表
   try {
+    // fetchRemotes() 已通过 runtimeFetch 解包返回 body.data（即 { remotes, count }），
+    // 不要再取 .data?.remotes（会得到 undefined）
     const remoteData = await fetchRemotes();
-    remotes.value = remoteData.data?.remotes ?? [];
+    remotes.value = remoteData.remotes ?? [];
     // 如果当前选中的仓库不在列表中，切换到第一个可用仓库
     if (remotes.value.length > 0 && !remotes.value.some(r => r.name === selectedRemote.value)) {
       selectedRemote.value = remotes.value[0].name;
@@ -91,6 +101,26 @@ async function checkConnectionAndInstallStatus() {
   } catch {
     remotes.value = [];
   }
+
+  // 页面刷新后：从后端恢复该应用的运行中任务（安装中/卸载中），
+  // 任务完成后通过回调实时刷新已安装状态，按钮自动切换为「启动 + 卸载」
+  resumeRunningTasks((taskAppId, taskType, status, installed) => {
+    if (taskAppId !== appId.value) return;
+    if (status === 'completed') {
+      isInstalled.value = installed;
+      snackbar({
+        message: taskType === 'install'
+          ? (installed ? `已安装：${taskAppId}` : '安装未生效，请重试')
+          : (installed ? '卸载未生效，请重试' : `已卸载：${taskAppId}`),
+        placement: 'bottom',
+      });
+    } else {
+      snackbar({
+        message: (taskType === 'install' ? '安装' : '卸载') + '失败，请重试',
+        placement: 'bottom',
+      });
+    }
+  });
 }
 
 async function extractIconColor() {
@@ -332,7 +362,7 @@ function onFieldFocus(e) {
               :disabled="taskState.running"
               @click="onInstallClick"
             >
-              卸载
+              {{ installLabel }}
             </mdui-button>
           </template>
           <!-- 已连接但未安装：远程仓库选择 + 安装按钮 -->
@@ -341,8 +371,10 @@ function onFieldFocus(e) {
               <select
                 v-model="selectedRemote"
                 class="remote-select"
-                :disabled="taskState.running || remotes.length < 1"
+                :disabled="taskState.running"
               >
+                <!-- 仓库列表为空时兜底默认源，保证安装时始终有选源提示 -->
+                <option v-if="remotes.length === 0" value="flathub">flathub（默认源）</option>
                 <option
                   v-for="r in remotes"
                   :key="r.name"
@@ -356,7 +388,7 @@ function onFieldFocus(e) {
                 :disabled="taskState.running"
                 @click="onInstallClick"
               >
-                安装
+                {{ installLabel }}
               </mdui-button>
             </div>
           </template>

@@ -22,8 +22,11 @@ import '@mdui/icons/schedule.js';
 import '@mdui/icons/error.js';
 import '@mdui/icons/cancel.js';
 import '@mdui/icons/visibility.js';
+import '@mdui/icons/delete-sweep.js';
 import { useRouter, useRoute } from 'vue-router';
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { Terminal } from '@xterm/xterm';
+import '@xterm/xterm/css/xterm.css';
 
 const router = useRouter();
 const route = useRoute();
@@ -152,6 +155,51 @@ function openStatusDialog() {
   }
 }
 
+/** 清理已结束的任务（Completed / Failed / Cancelled），保留进行中任务 */
+async function cleanupTasks() {
+  if (!connectionStatus.value.ok) return;
+  try {
+    const res = await fetch(`${getApiBase()}/api/tasks/cleanup`, {
+      method: 'POST',
+    });
+    const body = await res.json();
+    if (body.success) {
+      const cleaned = body.data?.cleaned ?? 0;
+      snackbar({
+        message: cleaned > 0 ? `已清理 ${cleaned} 个已结束任务` : '没有需要清理的任务',
+        placement: 'bottom',
+      });
+    }
+  } catch {
+    snackbar({ message: '清理任务失败', placement: 'bottom' });
+  } finally {
+    fetchTasks();
+  }
+}
+
+/** 取消任务（排队中/运行中均可），成功后刷新列表 */
+async function cancelTaskItem(task) {
+  if (!connectionStatus.value.ok || !task) return;
+  try {
+    const res = await fetch(`${getApiBase()}/api/tasks/${encodeURIComponent(task.id)}/cancel`, {
+      method: 'POST',
+    });
+    const body = await res.json();
+    if (body.success) {
+      snackbar({
+        message: body.data?.status === 'cancelled' ? '任务已取消' : '取消成功',
+        placement: 'bottom',
+      });
+    } else {
+      snackbar({ message: body.error || '取消失败', placement: 'bottom' });
+    }
+  } catch {
+    snackbar({ message: '取消失败：无法连接运行时服务', placement: 'bottom' });
+  } finally {
+    fetchTasks();
+  }
+}
+
 function closeStatusDialog() {
   statusDialog.value = false;
   if (tasksPoller) {
@@ -208,7 +256,8 @@ function taskTypeIconName(type) {
     build: 'mdui-icon-build',
     'build-bundle': 'mdui-icon-archive',
   };
-  return map[type] || '';
+  // 兜底：避免返回空串导致 Vue 创建无效 vnode 的警告
+  return map[type] || 'mdui-icon-circle';
 }
 
 function taskStatusIconName(status) {
@@ -219,45 +268,74 @@ function taskStatusIconName(status) {
     failed: 'mdui-icon-error',
     cancelled: 'mdui-icon-cancel',
   };
-  return map[status] || '';
+  // 兜底：避免返回空串导致 Vue 创建无效 vnode 的警告
+  return map[status] || 'mdui-icon-circle';
 }
 
-// ===== 实时终端日志 =====
+// ===== 实时终端日志（xterm.js 终端模拟器）=====
 const terminalOpen = ref(false);
 const selectedTask = ref(null);
-const taskLogLines = ref([]);
 const terminalEl = ref(null);
 let taskWs = null;
-let terminalAutoScroll = true;
+let xtermInstance = null;
 
-function onTerminalScroll(e) {
-  const el = e.target;
-  // 当用户手动向上滚时暂停自动滚动；滚到底部时恢复
-  terminalAutoScroll = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+/** 创建/重建 xterm 终端实例（打开对话框时调用） */
+async function ensureTerminal() {
+  await nextTick();
+  if (!terminalEl.value) return null;
+  if (xtermInstance) {
+    xtermInstance.dispose();
+    xtermInstance = null;
+  }
+  const term = new Terminal({
+    convertEol: true,          // \n 转 \r\n，避免换行异常
+    scrollback: 5000,          // 保留足够回滚
+    disableStdin: true,        // 只读终端
+    cursorBlink: false,
+    fontSize: 13,
+    theme: { background: '#1e1e1e', foreground: '#d4d4d4' },
+    allowProposedApi: false,
+  });
+  term.open(terminalEl.value);
+  xtermInstance = term;
+  return term;
 }
 
-function appendLog(text) {
-  taskLogLines.value.push(text);
-  // 限制行数，避免内存无限增长
-  if (taskLogLines.value.length > 2000) {
-    taskLogLines.value.splice(0, taskLogLines.value.length - 2000);
+/** 写入终端并自动滚动到底部 */
+function termWrite(text) {
+  if (xtermInstance && text) {
+    xtermInstance.write(text);
+    xtermInstance.scrollToBottom();
   }
 }
 
-function openTaskTerminal(task) {
+async function openTaskTerminal(task) {
   if (taskWs) {
     taskWs.close();
     taskWs = null;
   }
   selectedTask.value = task;
-  taskLogLines.value = [];
-  terminalAutoScroll = true;
   terminalOpen.value = true;
+  await ensureTerminal();
 
-  // 只有 pending / running 状态才连 WebSocket
-  if (task.status !== 'pending' && task.status !== 'running') {
-    if (task.stdout) appendLog(task.stdout);
-    if (task.stderr) appendLog(task.stderr);
+  // 已结束的任务：任务列表接口不含 stdout/stderr，需拉取详情接口获取完整日志
+  // （status 来自后端小写序列化，此处统一转小写再比较，防御性兼容）
+  const st = (task.status || '').toLowerCase();
+  if (st !== 'pending' && st !== 'running') {
+    try {
+      const res = await fetch(`${getApiBase()}/api/tasks/${encodeURIComponent(task.id)}`);
+      const body = await res.json();
+      const detail = body.data || {};
+      const stdout = detail.stdout || '';
+      const stderr = detail.stderr || '';
+      if (stdout) termWrite(stdout);
+      if (stderr) termWrite(`\x1b[31m${stderr}\x1b[0m`); // stderr 红色
+      if (!stdout && !stderr) {
+        termWrite('（该任务没有日志输出）\r\n');
+      }
+    } catch (e) {
+      termWrite(`[错误] 获取日志失败: ${e.message}\r\n`);
+    }
     return;
   }
 
@@ -271,20 +349,23 @@ function openTaskTerminal(task) {
       try {
         const msg = JSON.parse(event.data);
         if (msg.type === 'task_state') {
-          appendLog(`[状态] ${taskStatusLabel(msg.data.status)} (${msg.data.progress || 0}%)`);
+          termWrite(`\x1b[36m[状态] ${taskStatusLabel(msg.data.status)} (${msg.data.progress || 0}%)\x1b[0m\r\n`);
+          // 打开日志时任务可能已运行一段时间：初始消息携带历史 stdout/stderr
+          const initStdout = msg.data.stdout || '';
+          const initStderr = msg.data.stderr || '';
+          if (initStdout) termWrite(initStdout);
+          if (initStderr) termWrite(`\x1b[31m${initStderr}\x1b[0m`);
         } else if (msg.type === 'task_update') {
-          if (msg.data.message) appendLog(msg.data.message);
-          if (msg.data.progress !== undefined) {
-            // 更新进度条
-            const progress = Math.min(msg.data.progress, 100);
-            appendLog(`[进度] ${progress}%`);
-          }
+          // 原始输出流（含 \r 进度条、ANSI），原样写入，xterm 原生渲染
+          if (msg.data.message) termWrite(msg.data.message);
         } else if (msg.type === 'task_final') {
-          if (msg.data.stdout) appendLog(msg.data.stdout);
-          if (msg.data.stderr) appendLog(msg.data.stderr);
+          const finalStdout = msg.data.stdout || '';
+          const finalStderr = msg.data.stderr || '';
+          if (finalStdout) termWrite(finalStdout);
+          if (finalStderr) termWrite(`\x1b[31m${finalStderr}\x1b[0m`);
           const statusLabel = taskStatusLabel(msg.data.status);
           const exitInfo = msg.data.exit_code !== null ? ` (exit=${msg.data.exit_code})` : '';
-          appendLog(`[完成] ${statusLabel}${exitInfo}`);
+          termWrite(`\x1b[36m[完成] ${statusLabel}${exitInfo}\x1b[0m\r\n`);
           // 任务结束后自动关闭 WebSocket
           setTimeout(() => {
             if (taskWs === ws) {
@@ -296,19 +377,27 @@ function openTaskTerminal(task) {
           }, 1000);
         }
       } catch (e) {
-        appendLog(`[解析错误] ${e.message}`);
+        termWrite(`[解析错误] ${e.message}\r\n`);
       }
     };
 
     ws.onerror = () => {
-      appendLog('[错误] WebSocket 连接失败');
+      termWrite('\x1b[31m[错误] WebSocket 连接失败\x1b[0m\r\n');
     };
 
     ws.onclose = () => {
       if (taskWs === ws) taskWs = null;
     };
   } catch (e) {
-    appendLog(`[错误] 连接失败: ${e.message}`);
+    termWrite(`[错误] 连接失败: ${e.message}\r\n`);
+  }
+}
+
+/** 手动停止实时日志（保留已显示内容） */
+function stopRealtimeLog() {
+  if (taskWs) {
+    taskWs.close();
+    taskWs = null;
   }
 }
 
@@ -318,22 +407,17 @@ function closeTerminal() {
     taskWs.close();
     taskWs = null;
   }
-  // 延迟清除日志，方便再次打开时重新加载
+  // 延迟销毁终端实例，避免动画期间报错
   setTimeout(() => {
     if (!terminalOpen.value) {
-      taskLogLines.value = [];
+      if (xtermInstance) {
+        xtermInstance.dispose();
+        xtermInstance = null;
+      }
       selectedTask.value = null;
     }
   }, 500);
 }
-
-// 新日志行时自动滚动到底部
-watch(taskLogLines, async () => {
-  if (terminalAutoScroll && terminalEl.value) {
-    await nextTick();
-    terminalEl.value.scrollTop = terminalEl.value.scrollHeight;
-  }
-}, { flush: 'post' });
 
 onMounted(() => {
   checkConnection();
@@ -425,6 +509,17 @@ onUnmounted(() => {
           <mdui-button-icon v-if="tasksLoading" size="small">
             <mdui-icon-sync class="spinning" slot="icon"></mdui-icon-sync>
           </mdui-button-icon>
+          <mdui-button
+            v-if="tasks.length > 0"
+            class="tasks-clean-btn"
+            variant="text"
+            size="small"
+            color="error"
+            @click="cleanupTasks"
+          >
+            <mdui-icon-delete-sweep slot="icon"></mdui-icon-delete-sweep>
+            清理
+          </mdui-button>
         </div>
 
         <div v-if="tasks.length === 0 && !tasksLoading" class="tasks-empty">
@@ -455,8 +550,18 @@ onUnmounted(() => {
             <div class="task-bottom">
               <span class="task-id" :title="task.id">#{{ task.id.slice(0, 8) }}</span>
               <span class="task-time">{{ new Date(task.created_at).toLocaleString('zh-CN') }}</span>
+              <!-- 取消按钮：仅对排队中/运行中的任务显示 -->
               <mdui-button
-                v-if="task.status === 'running' || task.status === 'completed' || task.status === 'failed'"
+                v-if="task.status === 'pending' || task.status === 'running'"
+                variant="text"
+                size="small"
+                class="cancel-task-btn"
+                @click="cancelTaskItem(task)"
+              >
+                <mdui-icon-cancel slot="icon"></mdui-icon-cancel>
+                取消
+              </mdui-button>
+              <mdui-button
                 variant="text"
                 size="small"
                 class="view-log-btn"
@@ -498,19 +603,8 @@ onUnmounted(() => {
 
       <div
         class="terminal-view"
-        @scroll="onTerminalScroll"
         ref="terminalEl"
-      >
-        <div
-          v-for="(line, idx) in taskLogLines"
-          :key="idx"
-          class="terminal-line"
-        >
-          <span class="line-number">{{ idx + 1 }}</span>
-          <span class="line-text">{{ line }}</span>
-        </div>
-        <div v-if="taskLogLines.length === 0" class="terminal-empty">等待日志...</div>
-      </div>
+      ></div>
 
       <mdui-button slot="action" @click="closeTerminal">关闭</mdui-button>
     </mdui-dialog>
@@ -697,6 +791,11 @@ onUnmounted(() => {
   opacity: 0.6;
 }
 
+/* 清理按钮靠右 */
+.tasks-clean-btn {
+  margin-left: auto;
+}
+
 .tasks-empty {
   text-align: center;
   padding: 32px 0;
@@ -833,6 +932,11 @@ onUnmounted(() => {
   opacity: 0;
 }
 
+/* 取消任务按钮（红色调） */
+.cancel-task-btn {
+  color: var(--mdui-color-error);
+}
+
 /* 查看日志按钮 */
 .view-log-btn {
   --mdui-button-text-color: var(--mdui-color-primary, #6750a4);
@@ -855,44 +959,19 @@ onUnmounted(() => {
 
 .terminal-view {
   background: #1e1e1e;
-  color: #d4d4d4;
-  font-family: 'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', monospace;
-  font-size: 0.85rem;
-  line-height: 1.6;
-  padding: 12px 16px;
   border-radius: 8px;
-  max-height: 400px;
-  min-height: 200px;
-  overflow-y: auto;
-  white-space: pre-wrap;
-  word-break: break-all;
-  overscroll-behavior: contain;
+  /* 固定高度，不随内容变化 */
+  height: 420px;
+  overflow: hidden;
+  padding: 8px;
 }
 
-.terminal-line {
-  display: flex;
-  gap: 12px;
-  min-height: 1.6em;
+/* xterm 终端全宽渲染 */
+.terminal-view .xterm {
+  height: 100%;
 }
 
-.line-number {
-  color: #858585;
-  user-select: none;
-  text-align: right;
-  min-width: 36px;
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.line-text {
-  flex: 1;
-  word-break: break-all;
-}
-
-.terminal-empty {
-  text-align: center;
-  padding: 48px 0;
-  opacity: 0.4;
-  font-style: italic;
+.terminal-view .xterm .xterm-viewport {
+  background: #1e1e1e;
 }
 </style>

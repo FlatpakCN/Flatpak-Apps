@@ -4,6 +4,7 @@ import {
   submitInstallTask,
   submitRemoveTask,
   fetchTaskDetail,
+  fetchTasks,
 } from '../services/runtimeApi.js';
 
 /**
@@ -14,13 +15,20 @@ const taskStates = new Map();
 
 /**
  * 轮询直到任务完成
+ * @param {string} taskId
+ * @param {AbortSignal} signal
+ * @param {object} [state] - 任务状态对象，轮询时同步 progress 供 UI 显示
  */
-async function pollUntilDone(taskId, signal) {
+async function pollUntilDone(taskId, signal, state) {
   for (;;) {
     if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
     await new Promise(r => setTimeout(r, 1500));
     if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
     const detail = await fetchTaskDetail(taskId);
+    // 首次安装/下载 runtime 耗时较长，实时同步进度给前端
+    if (state && typeof detail?.progress === 'number') {
+      state.progress = detail.progress;
+    }
     const status = (detail.status || '').toLowerCase();
     if (status === 'completed' || status === 'succeeded') return 'completed';
     if (status === 'failed' || status === 'cancelled') throw new Error(`任务 ${status}`);
@@ -55,6 +63,7 @@ export function useTaskMonitor() {
       taskStates.set(appId, reactive({
         running: false,   // 是否有任务正在运行
         loading: false,   // 是否处于「等待 + 验证中」的完整流程
+        progress: 0,      // 后端任务进度（0-100）
         taskId: null,
         error: null,
         abortController: null,
@@ -87,8 +96,8 @@ export function useTaskMonitor() {
       const taskId = result.task_id;
       if (taskId) state.taskId = taskId;
 
-      // 2. 轮询直到完成
-      await pollUntilDone(taskId, signal);
+      // 2. 轮询直到完成（实时同步进度）
+      await pollUntilDone(taskId, signal, state);
 
       // 3. 验证 installed list
       const installed = await refreshInstalledStatus(appId);
@@ -100,6 +109,7 @@ export function useTaskMonitor() {
     } finally {
       state.running = false;
       state.loading = false;
+      state.progress = 0;
       state.abortController = null;
     }
   }
@@ -124,8 +134,8 @@ export function useTaskMonitor() {
       const taskId = result.task_id;
       if (taskId) state.taskId = taskId;
 
-      // 2. 轮询直到完成
-      await pollUntilDone(taskId, signal);
+      // 2. 轮询直到完成（实时同步进度）
+      await pollUntilDone(taskId, signal, state);
 
       // 3. 验证 installed list
       const installed = await refreshInstalledStatus(appId);
@@ -137,6 +147,7 @@ export function useTaskMonitor() {
     } finally {
       state.running = false;
       state.loading = false;
+      state.progress = 0;
       state.abortController = null;
     }
   }
@@ -153,5 +164,59 @@ export function useTaskMonitor() {
     }
   }
 
-  return { getReactiveState, startInstall, startRemove, cancel };
+  /**
+   * 页面刷新/重新挂载后，从后端任务列表恢复运行中的安装/卸载任务状态，
+   * 并重新启动轮询，使按钮继续显示「安装中/卸载中」，完成后通过回调通知界面。
+   * @param {(appId: string, taskType: 'install'|'remove', status: 'completed'|'failed', installed: boolean) => void} [onTaskEnd]
+   */
+  async function resumeRunningTasks(onTaskEnd) {
+    let tasks = [];
+    try {
+      const data = await fetchTasks(50);
+      tasks = Array.isArray(data) ? data : (data.tasks ?? []);
+    } catch {
+      return; // 后端不可达时静默，保持原状态
+    }
+
+    for (const t of tasks) {
+      const type = (t.task_type || '').toLowerCase();
+      if (type !== 'install' && type !== 'remove') continue;
+      const status = (t.status || '').toLowerCase();
+      if (status !== 'running' && status !== 'pending') continue;
+
+      const appId = t.request?.app_id;
+      if (!appId) continue;
+
+      const state = getReactiveState(appId);
+      if (state.running) continue; // 已有任务在跟踪，跳过
+
+      // 恢复为「进行中」状态，按钮回到「安装中 x%」
+      state.running = true;
+      state.loading = true;
+      state.progress = t.progress ?? 0;
+      state.taskId = t.id;
+      state.error = null;
+      state.abortController = new AbortController();
+      const signal = state.abortController.signal;
+
+      // 后台重新轮询（不阻塞恢复流程）
+      (async () => {
+        try {
+          await pollUntilDone(t.id, signal, state);
+          const installed = await refreshInstalledStatus(appId);
+          onTaskEnd?.(appId, type, 'completed', installed);
+        } catch (e) {
+          state.error = e.message || (type === 'remove' ? '卸载失败' : '安装失败');
+          onTaskEnd?.(appId, type, 'failed', false);
+        } finally {
+          state.running = false;
+          state.loading = false;
+          state.progress = 0;
+          state.abortController = null;
+        }
+      })();
+    }
+  }
+
+  return { getReactiveState, startInstall, startRemove, cancel, resumeRunningTasks };
 }
