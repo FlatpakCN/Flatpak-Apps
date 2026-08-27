@@ -23,6 +23,8 @@ import '@mdui/icons/error.js';
 import '@mdui/icons/cancel.js';
 import '@mdui/icons/visibility.js';
 import '@mdui/icons/delete-sweep.js';
+import '@mdui/icons/content-copy.js';
+import { snackbar } from 'mdui/functions/snackbar.js';
 import { useRouter, useRoute } from 'vue-router';
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { Terminal } from '@xterm/xterm';
@@ -93,7 +95,7 @@ const connectionStatus = ref({ checking: true, ok: false, version: '' });
 let healthTimer = null;
 
 function getApiBase() {
-  return localStorage.getItem('runtime_api_base') || 'http://127.0.0.1:8080';
+  return localStorage.getItem('runtime_api_base') || 'http://127.0.0.1:52013';
 }
 
 async function checkConnection() {
@@ -124,6 +126,18 @@ const fabClass = computed(() => {
   if (connectionStatus.value.ok) return 'status-fab ok';
   return 'status-fab fail';
 });
+
+// 未安装运行时时展示的一键安装命令
+const installCommand = 'curl -fsSL https://cnb.cool/FlatpakCN/Flatpak-Runtime/-/git/raw/master/scripts/install.sh | sudo sh';
+
+async function copyInstallCommand() {
+  try {
+    await navigator.clipboard.writeText(installCommand);
+    snackbar({ message: '安装命令已复制到剪贴板' });
+  } catch {
+    snackbar({ message: '复制失败，请手动选择命令复制' });
+  }
+}
 
 // ===== 任务队列 =====
 const statusDialog = ref(false);
@@ -501,6 +515,24 @@ onUnmounted(() => {
         </div>
       </div>
 
+      <!-- 未安装运行时时的一键安装提示 -->
+      <div
+        v-if="!connectionStatus.checking && !connectionStatus.ok"
+        class="install-section"
+      >
+        <p class="install-title">尚未安装 FlatpakCN 运行时？</p>
+        <p class="install-desc">在终端执行以下命令即可一键安装并开机自启：</p>
+        <div class="install-cmd">
+          <code class="install-cmd-text">{{ installCommand }}</code>
+          <mdui-button-icon
+            class="install-cmd-copy"
+            @click="copyInstallCommand"
+          >
+            <mdui-icon-content-copy slot="icon"></mdui-icon-content-copy>
+          </mdui-button-icon>
+        </div>
+      </div>
+
       <!-- 任务列表 -->
       <div v-if="connectionStatus.ok" class="tasks-section">
         <div class="tasks-header">
@@ -763,6 +795,47 @@ onUnmounted(() => {
 .connection-hint {
   font-size: 0.8rem;
   opacity: 0.7;
+}
+
+/* 一键安装提示 */
+.install-section {
+  margin-top: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--mdui-color-surface-container-high);
+}
+
+.install-title {
+  margin: 0 0 4px;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.install-desc {
+  margin: 0 0 12px;
+  font-size: 0.8rem;
+  color: var(--mdui-color-on-surface-variant);
+}
+
+.install-cmd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border-radius: 8px;
+  background: var(--mdui-color-surface-container-highest);
+}
+
+.install-cmd-text {
+  flex: 1;
+  font-family: monospace;
+  font-size: 0.78rem;
+  word-break: break-all;
+  user-select: all;
+}
+
+.install-cmd-copy {
+  flex-shrink: 0;
 }
 
 /* 任务列表 */

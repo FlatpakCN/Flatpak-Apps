@@ -2,13 +2,13 @@
 import { ref, watch } from 'vue';
 import '@mdui/icons/link.js';
 import '@mdui/icons/settings-ethernet.js';
-import config, { setApiBase, setTheme, setColorScheme } from '../services/config.js';
+import config, { setApiBase, setTheme } from '../services/config.js';
 import { setRuntimeBase } from '../services/runtimeApi.js';
 
 const apiUrl = ref(config.apiBase);
 
 // 运行时 API 地址
-const runtimeApiUrl = ref(localStorage.getItem('runtime_api_base') || 'http://127.0.0.1:8080');
+const runtimeApiUrl = ref(localStorage.getItem('runtime_api_base') || 'http://127.0.0.1:52013');
 
 // API 地址自动保存
 watch(apiUrl, (val) => {
@@ -27,29 +27,8 @@ const themeOptions = [
   { value: 'auto', label: '跟随系统' },
 ];
 
-// 预设主题色（Material Design 500）
-const presetColors = [
-  { hex: '#9C27B0', lighter: '#E1BEE7', name: 'purple' },
-  { hex: '#673AB7', lighter: '#D1C4E9', name: 'deep-purple' },
-  { hex: '#3F51B5', lighter: '#C5CAE9', name: 'indigo' },
-  { hex: '#2196F3', lighter: '#BBDEFB', name: 'blue' },
-  { hex: '#00BCD4', lighter: '#B2EBF2', name: 'cyan' },
-  { hex: '#009688', lighter: '#B2DFDB', name: 'teal' },
-  { hex: '#4CAF50', lighter: '#C8E6C9', name: 'green' },
-  { hex: '#FF9800', lighter: '#FFE0B2', name: 'orange' },
-  { hex: '#F44336', lighter: '#FFCDD2', name: 'red' },
-  { hex: '#E91E63', lighter: '#F8BBD0', name: 'pink' },
-  { hex: '#FFC107', lighter: '#FFF9C4', name: 'amber' },
-  { hex: '#795548', lighter: '#D7CCC8', name: 'brown' },
-  { hex: '#607D8B', lighter: '#CFD8DC', name: 'blue-grey' },
-];
-
 function onThemeChange(theme) {
   setTheme(theme);
-}
-
-function onColorSelect(hex) {
-  setColorScheme(hex);
 }
 
 // 全局恢复默认
@@ -64,10 +43,9 @@ function resetAll() {
   resetConfirm.value = false;
   apiUrl.value = 'http://localhost:3000';
   setApiBase(apiUrl.value);
-  runtimeApiUrl.value = 'http://127.0.0.1:8080';
+  runtimeApiUrl.value = 'http://127.0.0.1:52013';
   setRuntimeBase(runtimeApiUrl.value);
   setTheme('auto');
-  setColorScheme('#3F51B5');
 }
 </script>
 
@@ -87,27 +65,6 @@ function resetAll() {
         >
           {{ opt.label }}
         </mdui-chip>
-      </div>
-    </mdui-card>
-
-    <!-- 主题色设置 -->
-    <mdui-card variant="elevated" class="settings-card">
-      <h2 class="settings-title">主题色</h2>
-      <p class="settings-desc">选择应用的主题配色方案</p>
-      <div class="color-options">
-        <div
-          v-for="color in presetColors"
-          :key="color.hex"
-          class="color-dot-wrapper"
-          @click="onColorSelect(color.hex)"
-        >
-          <div
-            class="color-dot"
-            :class="{ 'color-dot--active': config.colorScheme === color.hex }"
-            :style="{ backgroundColor: config.colorScheme === color.hex ? color.hex : color.hex, borderColor: config.colorScheme === color.hex ? color.lighter : 'transparent' }"
-          ></div>
-          <span class="color-name" :style="{ color: config.colorScheme === color.hex ? color.hex : '' }">{{ color.name }}</span>
-        </div>
       </div>
     </mdui-card>
 
@@ -136,7 +93,7 @@ function resetAll() {
       <mdui-text-field
         v-model="runtimeApiUrl"
         label="Runtime API URL"
-        placeholder="http://127.0.0.1:8080"
+        placeholder="http://127.0.0.1:52013"
         variant="outlined"
         autocomplete="off"
         style="width: 100%"
@@ -191,39 +148,5 @@ function resetAll() {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.color-options {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 16px 12px;
-}
-
-.color-dot-wrapper {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  cursor: pointer;
-}
-
-.color-dot {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  border: 3px solid transparent;
-  transition: border-color 0.2s, transform 0.15s;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
-  box-sizing: border-box;
-}
-
-
-.color-dot--active {
-  transform: scale(1.1);
-}
-
-.color-name {
-  font-size: 0.7rem;
-  color: var(--mdui-color-on-surface-variant);
 }
 </style>

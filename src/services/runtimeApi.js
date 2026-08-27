@@ -2,7 +2,7 @@
  * FlatpakCN 运行时 API 服务模块
  * 封装与 flatpakcn-runtime 后端的所有通信
  *
- * 运行时服务默认地址：http://127.0.0.1:8080
+ * 运行时服务默认地址：http://127.0.0.1:52013
  * 可在管理页面设置中修改
  */
 
@@ -10,10 +10,10 @@ import config from './config.js';
 
 /**
  * 获取运行时服务的 base URL
- * 优先使用 localStorage 中设置的 runtime API 地址，否则回退到 http://127.0.0.1:8080
+ * 优先使用 localStorage 中设置的 runtime API 地址，否则回退到 http://127.0.0.1:52013
  */
 function getBase() {
-  return localStorage.getItem('runtime_api_base') || 'http://127.0.0.1:8080';
+  return localStorage.getItem('runtime_api_base') || 'http://127.0.0.1:52013';
 }
 
 /**
