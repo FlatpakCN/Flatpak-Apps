@@ -522,15 +522,18 @@ onUnmounted(() => {
       >
         <p class="install-title">尚未安装 FlatpakCN 运行时？</p>
         <p class="install-desc">在终端执行以下命令即可一键安装并开机自启：</p>
-        <div class="install-cmd">
-          <code class="install-cmd-text">{{ installCommand }}</code>
-          <mdui-button-icon
-            class="install-cmd-copy"
-            @click="copyInstallCommand"
-          >
-            <mdui-icon-content-copy slot="icon"></mdui-icon-content-copy>
+        <mdui-text-field
+          class="install-cmd"
+          :value="installCommand"
+          label="安装"
+          readonly
+          variant="outlined"
+          autocomplete="off"
+        >
+          <mdui-button-icon slot="end-icon" @click.stop="copyInstallCommand">
+            <mdui-icon-content-copy></mdui-icon-content-copy>
           </mdui-button-icon>
-        </div>
+        </mdui-text-field>
       </div>
 
       <!-- 任务列表 -->
@@ -818,24 +821,8 @@ onUnmounted(() => {
 }
 
 .install-cmd {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 8px 8px 12px;
-  border-radius: 8px;
-  background: var(--mdui-color-surface-container-highest);
-}
-
-.install-cmd-text {
-  flex: 1;
-  font-family: monospace;
-  font-size: 0.78rem;
-  word-break: break-all;
-  user-select: all;
-}
-
-.install-cmd-copy {
-  flex-shrink: 0;
+  width: 100%;
+  font-family: 'Fira Code', 'Cascadia Code', 'JetBrains Mono', monospace;
 }
 
 /* 任务列表 */

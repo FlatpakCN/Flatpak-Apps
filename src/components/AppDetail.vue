@@ -45,6 +45,9 @@ const installLabel = computed(() => {
 const installCommand = computed(() => `flatpak install flathub ${appId.value}`);
 const runCommand = computed(() => `flatpak run ${appId.value}`);
 
+// 一键安装运行时的命令（未连接运行时时展示）
+const runtimeInstallCommand = 'curl -fsSL https://cnb.cool/FlatpakCN/Flatpak-Runtime/-/git/raw/master/scripts/install.sh | sudo sh';
+
 async function loadApp() {
   iconColor.value = '';
   await fetchDetail(appId.value, 'zh');
@@ -415,6 +418,7 @@ function onFieldFocus(e) {
         @close="commandDialogOpen = false"
       >
         <p class="dialog-desc">在安装之前，请确保按照 Linux 发行版的设置指南进行操作</p>
+
         <div class="command-fields">
           <mdui-text-field
             ref="installInputRef"
@@ -443,6 +447,27 @@ function onFieldFocus(e) {
             </mdui-button-icon>
           </mdui-text-field>
         </div>
+
+        <mdui-divider class="install-divider"></mdui-divider>
+
+        <!-- 未连接运行时时的一键安装提示 -->
+        <div class="install-section">
+          <p class="install-title">尚未安装 FlatpakCN 运行时？</p>
+          <p class="install-desc">在终端执行以下命令即可一键安装并开机自启：</p>
+          <mdui-text-field
+            class="install-cmd"
+            :value="runtimeInstallCommand"
+            label="安装运行时"
+            readonly
+            variant="outlined"
+            autocomplete="off"
+          >
+            <mdui-button-icon slot="end-icon" @click.stop="copyToClipboard(runtimeInstallCommand)">
+              <mdui-icon-content-copy></mdui-icon-content-copy>
+            </mdui-button-icon>
+          </mdui-text-field>
+        </div>
+
         <mdui-button slot="action" variant="text" @click="commandDialogOpen = false">关闭</mdui-button>
       </mdui-dialog>
 
@@ -741,6 +766,33 @@ function onFieldFocus(e) {
   font-size: 0.875rem;
   color: var(--mdui-color-on-surface-variant, #49454f);
   line-height: 1.5;
+}
+
+/* 一键安装运行时提示 */
+.install-divider {
+  margin: 4px 0 16px;
+}
+
+.install-section {
+  border-radius: 12px;
+  background: var(--mdui-color-surface-container-high);
+}
+
+.install-title {
+  margin: 0 0 4px;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.install-desc {
+  margin: 0 0 12px;
+  font-size: 0.8rem;
+  color: var(--mdui-color-on-surface-variant);
+}
+
+.install-cmd {
+  width: 100%;
+  font-family: 'Fira Code', 'Cascadia Code', 'JetBrains Mono', monospace;
 }
 
 .command-fields {
