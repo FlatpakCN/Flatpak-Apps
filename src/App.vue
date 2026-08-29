@@ -24,6 +24,7 @@ import '@mdui/icons/cancel.js';
 import '@mdui/icons/visibility.js';
 import '@mdui/icons/delete-sweep.js';
 import '@mdui/icons/content-copy.js';
+import '@mdui/icons/info.js';
 import { snackbar } from 'mdui/functions/snackbar.js';
 import { useRouter, useRoute } from 'vue-router';
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
@@ -32,6 +33,40 @@ import '@xterm/xterm/css/xterm.css';
 
 const router = useRouter();
 const route = useRoute();
+
+// ===== 非 Linux 系统检测（全局提示一次，本地持久化） =====
+const SYSTEM_NOTICE_KEY = 'non_linux_system_notice_dismissed';
+const systemNoticeDialog = ref(false);
+
+/**
+ * 判断当前是否非 Linux 系统（Windows / macOS / iOS / Android / BSD 等）。
+ * 为避免误报：先识别明确的其他系统（Android 的 UA/platform 也含 "Linux"，需先行排除），
+ * 其余环境仅当能明确判定为 Linux 时才不提示。
+ */
+function isNonLinuxSystem() {
+  const platform = String(navigator.platform || '').toLowerCase();
+  const ua = String(navigator.userAgent || '').toLowerCase();
+
+  // 明确的其他系统：Windows / macOS / iOS / Android
+  const explicitOther =
+    /win|mac|iphone|ipad|ipod|android/i.test(platform) ||
+    /windows|mac os|iphone|ipad|ipod|android/i.test(ua);
+
+  if (explicitOther) return true;
+
+  // 其余情况：能明确判定为 Linux 才不提示
+  return !(/linux/i.test(platform) || /linux/i.test(ua));
+}
+
+/** 关闭非 Linux 提示并持久化到本地，下次不再弹出 */
+function dismissSystemNotice() {
+  systemNoticeDialog.value = false;
+  try {
+    localStorage.setItem(SYSTEM_NOTICE_KEY, '1');
+  } catch {
+    // 持久化失败（如隐私模式）时忽略，仅在本次会话不重复提示
+  }
+}
 
 const activeNav = computed(() => {
   if (route.path.startsWith('/filter')) return 'filter';
@@ -84,6 +119,15 @@ onMounted(() => {
   router.onError(() => {
     stopLoading();
   });
+
+  // 非 Linux 系统提示：仅提示一次，本地持久化后不再弹出
+  try {
+    if (isNonLinuxSystem() && !localStorage.getItem(SYSTEM_NOTICE_KEY)) {
+      systemNoticeDialog.value = true;
+    }
+  } catch {
+    // 环境检测或存储不可用时静默跳过
+  }
 });
 
 onUnmounted(() => {
@@ -635,6 +679,28 @@ onUnmounted(() => {
       <mdui-button slot="action" @click="closeStatusDialog">关闭</mdui-button>
     </mdui-dialog>
 
+    <!-- 非 Linux 系统提示对话框（仅提示一次） -->
+    <mdui-dialog
+      v-if="systemNoticeDialog"
+      open
+      class="system-notice-dialog"
+      @close="dismissSystemNotice"
+      closeOnEsc
+      closeOnOverlayClick
+    >
+      <mdui-icon-info slot="icon"></mdui-icon-info>
+      <span slot="headline">当前系统不受支持</span>
+
+      <div class="system-notice-body">
+        <p>
+          检测到当前系统不是 Linux。Flatpak 应用商店与 FlatpakCN 运行时仅在
+          Linux 系统上可用，应用安装、卸载与管理等功能可能无法正常工作。
+        </p>
+      </div>
+
+      <mdui-button slot="action" @click="dismissSystemNotice">知道了</mdui-button>
+    </mdui-dialog>
+
     <!-- 实时终端日志对话框 -->
     <mdui-dialog
       v-if="terminalOpen"
@@ -1024,6 +1090,17 @@ onUnmounted(() => {
 .terminal-dialog {
   --mdui-dialog-width: min(640px, calc(100vw - 32px));
   --mdui-dialog-max-height: 80vh;
+}
+
+/* 非 Linux 系统提示对话框 */
+.system-notice-dialog {
+  --mdui-dialog-width: min(420px, calc(100vw - 32px));
+}
+
+.system-notice-body p {
+  margin: 0;
+  line-height: 1.6;
+  color: var(--mdui-color-on-surface-variant, #49454f);
 }
 
 .terminal-task-id {
