@@ -178,6 +178,23 @@ onMounted(() => {
 
 .browse-tabs {
   --mdui-tab-min-width: 0;
+  max-width: 100%;
+}
+
+/* 标签栏：保持横向一行，内容超出时横向滚动（移动端适配） */
+.browse-tabs::part(container) {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* 标签项：保持自然宽度，不被压缩导致文字纵向换行 */
+.browse-tabs mdui-tab {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .app-grid {
