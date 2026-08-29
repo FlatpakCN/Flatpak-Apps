@@ -1,0 +1,61 @@
+/**
+ * 错误提示文案工具
+ * 将运行时 API / flatpak 后端抛出的原始错误，转换为用户可读、可理解的中文提示
+ */
+
+/**
+ * 将错误转换为友好的中文提示
+ * @param {Error} e - runtimeApi 抛出的错误（含 message / code / installedApps）
+ * @param {string} fallback - 无法识别具体原因时的兜底文案（如「加载应用列表失败」）
+ * @returns {string} 用户可读的中文提示
+ */
+export function friendlyErrorMessage(e, fallback = '操作失败') {
+  if (!e) return fallback;
+  const code = e.code;
+  const msg = String(e.message || '');
+
+  // —— 网络 / 连接问题（运行时未启动、服务不可达等） ——
+  if (
+    msg.includes('Failed to fetch') ||
+    msg.includes('fetch failed') ||
+    msg.includes('NetworkError') ||
+    msg.includes('network error') ||
+    msg.includes('load failed') ||
+    msg.includes('ECONNREFUSED') ||
+    msg.includes('net::ERR') ||
+    msg.includes('connection refused') ||
+    msg.includes('connection reset')
+  ) {
+    return '无法连接到运行时服务，请确认 FlatpakCN 运行时已启动';
+  }
+
+  // —— 按状态码 ——
+  if (code === 401) return '未授权访问，请检查运行时服务配置';
+  if (code === 403) return '没有执行此操作的权限';
+  if (code === 404) return `${fallback}：未找到对应的应用或仓库`;
+  if (code === 409) return `${fallback}：存在冲突，请先处理相关应用`;
+  if (typeof code === 'number' && code >= 500) return `${fallback}：运行时服务异常，请稍后重试`;
+
+  // —— 常见 flatpak / 后端错误关键字 ——
+  if (/timeout|timed out/i.test(msg)) return `${fallback}：操作超时，请稍后重试`;
+  if (/offline|no network|unreachable/i.test(msg)) return '网络连接不可用，请检查网络后重试';
+  if (/permission|not permitted|denied|not allowed|polkit|root required/i.test(msg)) {
+    return '没有足够的权限执行此操作，请检查权限设置后重试';
+  }
+  // GPG 校验错误优先于 not found（签名错误信息常含 "not found"）
+  if (/gpg|signature|untrusted|key verify|key not/i.test(msg)) {
+    return '仓库 GPG 签名验证失败，请检查仓库地址或启用「跳过 GPG 验证」';
+  }
+  if (/not found|unknown remote|no such/i.test(msg)) {
+    return `${fallback}：未找到对应的应用或仓库，可能已被移除`;
+  }
+  if (/already exists|already added|already configured/i.test(msg)) {
+    return `${fallback}：同名仓库或应用已存在`;
+  }
+  if (/not installed|no such installation/i.test(msg)) return '该应用未安装或已被移除';
+  if (/no space|disk full|disk quota/i.test(msg)) return '磁盘空间不足，请清理后重试';
+  if (/busy|in use|still running|locked/i.test(msg)) return '应用正在运行或系统资源被占用，请稍后重试';
+  if (/not supported|unsupported|not available/i.test(msg)) return '当前系统或版本不支持此操作';
+
+  return fallback;
+}

@@ -15,6 +15,7 @@ import {
 } from '../services/runtimeApi.js';
 import { fetchAppstreamBatch } from '../composables/useApi.js';
 import { resolveUrl } from '../services/config.js';
+import { friendlyErrorMessage } from '../services/errorText.js';
 
 const router = useRouter();
 
@@ -22,7 +23,6 @@ const router = useRouter();
 const installedApps = ref([]);
 const appstreamMap = ref({}); // app_id -> appstream 详情（含 icon, summary）
 const loading = ref(false);
-const error = ref('');
 
 // 操作状态
 const operating = ref(false);
@@ -53,7 +53,6 @@ const logTitle = ref('');
 
 async function loadApps() {
   loading.value = true;
-  error.value = '';
   try {
     const data = await fetchInstalledList({ app: true });
     installedApps.value = data.apps ?? [];
@@ -71,7 +70,8 @@ async function loadApps() {
       appstreamMap.value = map;
     }
   } catch (e) {
-    error.value = e.message || '加载应用列表失败';
+    console.error('加载已安装应用列表失败', e);
+    snackbar({ message: friendlyErrorMessage(e, '加载应用列表失败'), placement: 'bottom' });
     installedApps.value = [];
   } finally {
     loading.value = false;
@@ -102,7 +102,6 @@ async function doRemove(app) {
   const key = appKey(app);
   operating.value = true;
   operatingAppId.value = key;
-  error.value = '';
   try {
     // 传入所选行的安装范围（user/system），只卸载该范围的那一份，
     // 避免同一应用在 system+user 各装一份时 flatpak 交互提示导致失败
@@ -115,7 +114,8 @@ async function doRemove(app) {
     // 1秒后刷新列表（让任务有时间被提交）
     setTimeout(() => loadApps(), 1000);
   } catch (e) {
-    error.value = e.message || '提交卸载任务失败';
+    console.error('提交卸载任务失败', e);
+    snackbar({ message: friendlyErrorMessage(e, '提交卸载任务失败'), placement: 'bottom' });
   } finally {
     operating.value = false;
     operatingAppId.value = '';
@@ -130,7 +130,8 @@ async function doRun(app) {
   try {
     await runApp(app.app_id);
   } catch (e) {
-    error.value = e.message || '启动应用失败';
+    console.error('启动应用失败', e);
+    snackbar({ message: friendlyErrorMessage(e, '启动应用失败'), placement: 'bottom' });
   } finally {
     operating.value = false;
     operatingAppId.value = '';
@@ -151,7 +152,8 @@ async function showInfo(appId) {
     const data = await fetchAppInfo(appId);
     infoData.value = data;
   } catch (e) {
-    infoData.value = { app_id: appId, raw_info: '获取信息失败: ' + e.message };
+    console.error('获取应用信息失败', e);
+    infoData.value = { app_id: appId, raw_info: friendlyErrorMessage(e, '获取应用信息失败') };
   } finally {
     infoLoading.value = false;
   }
@@ -185,11 +187,6 @@ function closeLog() {
         刷新
       </mdui-button>
     </div>
-
-    <!-- 错误提示 -->
-    <mdui-card v-if="error" variant="elevated" class="error-card">
-      <p>{{ error }}</p>
-    </mdui-card>
 
     <!-- 加载中 -->
     <div v-if="loading" class="loading-state">
@@ -462,17 +459,6 @@ function closeLog() {
   display: flex;
   gap: 4px;
   flex-shrink: 0;
-}
-
-/* 错误 */
-.error-card {
-  padding: 12px 16px;
-  background: var(--mdui-color-error-container, #f9dedc);
-}
-
-.error-card p {
-  margin: 0;
-  color: var(--mdui-color-on-error-container, #410e0b);
 }
 
 /* 对话框内容 */

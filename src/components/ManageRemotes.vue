@@ -1,5 +1,6 @@
 <script setup>
 import { ref, onMounted } from 'vue';
+import { snackbar } from 'mdui/functions/snackbar.js';
 import '@mdui/icons/link.js';
 import '@mdui/icons/link-off.js';
 import '@mdui/icons/add.js';
@@ -8,10 +9,10 @@ import '@mdui/icons/edit.js';
 import '@mdui/icons/check.js';
 import '@mdui/icons/refresh.js';
 import { fetchRemotes, addRemote, deleteRemote, modifyRemote } from '../services/runtimeApi.js';
+import { friendlyErrorMessage } from '../services/errorText.js';
 
 const remotes = ref([]);
 const loading = ref(false);
-const error = ref('');
 
 // 添加仓库对话框
 const addDialog = ref(false);
@@ -37,7 +38,6 @@ function getScope(name) {
 
 async function doDelete(name) {
   deleting.value = true;
-  error.value = '';
   const scope = getScope(name);
   try {
     await deleteRemote(name, scope, false);
@@ -49,7 +49,8 @@ async function doDelete(name) {
       forceConfirm.value = { name, scope, apps: e.installedApps };
       confirmDelete.value = null;
     } else {
-      error.value = e.message || '删除远程仓库失败';
+      console.error('删除远程仓库失败', e);
+      snackbar({ message: friendlyErrorMessage(e, '删除远程仓库失败'), placement: 'bottom' });
     }
   } finally {
     deleting.value = false;
@@ -59,14 +60,14 @@ async function doDelete(name) {
 async function doForceDelete() {
   if (!forceConfirm.value) return;
   forceDeleting.value = true;
-  error.value = '';
   const { name, scope } = forceConfirm.value;
   try {
     await deleteRemote(name, scope, true);
     await loadRemotes();
     forceConfirm.value = null;
   } catch (e) {
-    error.value = e.message || '删除远程仓库失败';
+    console.error('强制删除远程仓库失败', e);
+    snackbar({ message: friendlyErrorMessage(e, '删除远程仓库失败'), placement: 'bottom' });
   } finally {
     forceDeleting.value = false;
   }
@@ -87,12 +88,12 @@ const editing = ref(false);
 
 async function loadRemotes() {
   loading.value = true;
-  error.value = '';
   try {
     const data = await fetchRemotes();
     remotes.value = data.remotes ?? [];
   } catch (e) {
-    error.value = e.message || '加载远程仓库列表失败';
+    console.error('加载远程仓库列表失败', e);
+    snackbar({ message: friendlyErrorMessage(e, '加载远程仓库列表失败'), placement: 'bottom' });
     remotes.value = [];
   } finally {
     loading.value = false;
@@ -112,7 +113,6 @@ function openAddDialog() {
 async function doAdd() {
   if (!newName.value.trim() || !newUrl.value.trim()) return;
   adding.value = true;
-  error.value = '';
   try {
     await addRemote({
       name: newName.value.trim(),
@@ -123,7 +123,8 @@ async function doAdd() {
     await loadRemotes();
     addDialog.value = false;
   } catch (e) {
-    error.value = e.message || '添加远程仓库失败';
+    console.error('添加远程仓库失败', e);
+    snackbar({ message: friendlyErrorMessage(e, '添加远程仓库失败'), placement: 'bottom' });
   } finally {
     adding.value = false;
   }
@@ -149,7 +150,6 @@ function openEditDialog(remote) {
 async function doEdit() {
   if (!editName.value.trim() || !editUrl.value.trim()) return;
   editing.value = true;
-  error.value = '';
   const oldName = editTarget.value.name;
   try {
     // 使用后端 modify 端点直接修改
@@ -163,7 +163,8 @@ async function doEdit() {
     editDialog.value = false;
     editTarget.value = null;
   } catch (e) {
-    error.value = e.message || '编辑远程仓库失败';
+    console.error('编辑远程仓库失败', e);
+    snackbar({ message: friendlyErrorMessage(e, '编辑远程仓库失败'), placement: 'bottom' });
   } finally {
     editing.value = false;
   }
@@ -186,11 +187,6 @@ async function doEdit() {
         </mdui-button>
       </div>
     </div>
-
-    <!-- 错误提示 -->
-    <mdui-card v-if="error" variant="elevated" class="error-card">
-      <p>{{ error }}</p>
-    </mdui-card>
 
     <!-- 加载中 -->
     <div v-if="loading" class="loading-state">
@@ -406,16 +402,6 @@ async function doEdit() {
 .header-actions {
   display: flex;
   gap: 8px;
-}
-
-.error-card {
-  padding: 12px 16px;
-  background: var(--mdui-color-error-container, #f9dedc);
-}
-
-.error-card p {
-  margin: 0;
-  color: var(--mdui-color-on-error-container, #410e0b);
 }
 
 .loading-state {
