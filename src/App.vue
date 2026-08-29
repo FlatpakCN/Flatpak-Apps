@@ -93,17 +93,25 @@ onUnmounted(() => {
 // ===== 运行时状态（所有页面可见） =====
 const connectionStatus = ref({ checking: true, ok: false, version: '' });
 let healthTimer = null;
+// 连续失败计数：单次瞬时失败不翻转状态，避免连接状态闪烁
+let consecutiveFailures = 0;
 
 function getApiBase() {
   return localStorage.getItem('runtime_api_base') || 'http://127.0.0.1:52013';
 }
 
-async function checkConnection() {
+/**
+ * 健康检查
+ * @param {object} [options]
+ * @param {boolean} [options.immediate] - 手动刷新时立即反馈（不受连续失败阈值限制）
+ */
+async function checkConnection({ immediate = false } = {}) {
   try {
     const base = getApiBase();
     const res = await fetch(`${base}/api/health`);
     const body = await res.json();
     if (body.success) {
+      consecutiveFailures = 0;
       connectionStatus.value.ok = true;
       try {
         const verRes = await fetch(`${base}/api/version`);
@@ -113,10 +121,12 @@ async function checkConnection() {
         }
       } catch {}
     } else {
-      connectionStatus.value.ok = false;
+      consecutiveFailures += 1;
+      if (immediate || consecutiveFailures >= 2) connectionStatus.value.ok = false;
     }
   } catch {
-    connectionStatus.value.ok = false;
+    consecutiveFailures += 1;
+    if (immediate || consecutiveFailures >= 2) connectionStatus.value.ok = false;
   }
   connectionStatus.value.checking = false;
 }
@@ -145,9 +155,14 @@ const tasks = ref([]);
 const tasksLoading = ref(false);
 let tasksPoller = null;
 
-async function fetchTasks() {
+/**
+ * 拉取任务列表
+ * @param {boolean} [showSpinner] - 仅首次加载时显示加载动画；周期性轮询静默更新，
+ *                                  避免每 3 秒切换 spinner/空态导致对话框闪烁
+ */
+async function fetchTasks(showSpinner = false) {
   if (!connectionStatus.value.ok) return;
-  tasksLoading.value = true;
+  if (showSpinner) tasksLoading.value = true;
   try {
     const res = await fetch(`${getApiBase()}/api/tasks?limit=50`);
     const body = await res.json();
@@ -157,14 +172,14 @@ async function fetchTasks() {
   } catch {
     // 静默
   } finally {
-    tasksLoading.value = false;
+    if (showSpinner) tasksLoading.value = false;
   }
 }
 
 function openStatusDialog() {
   statusDialog.value = true;
   if (connectionStatus.value.ok) {
-    fetchTasks();
+    fetchTasks(true);
     tasksPoller = setInterval(fetchTasks, 3000);
   }
 }
@@ -507,7 +522,8 @@ onUnmounted(() => {
             v-if="!connectionStatus.checking"
             variant="text"
             size="small"
-            @click="checkConnection"
+            class="connection-refresh-btn"
+            @click="checkConnection({ immediate: true })"
           >
             <mdui-icon-refresh slot="icon"></mdui-icon-refresh>
             刷新
@@ -1033,5 +1049,53 @@ onUnmounted(() => {
 
 .terminal-view .xterm .xterm-viewport {
   background: #1e1e1e;
+}
+
+/* ===== 移动端适配 ===== */
+@media (max-width: 600px) {
+  /* 状态对话框：窄屏下占满可用宽度，给内容留出更多空间 */
+  .status-dialog {
+    --mdui-dialog-width: calc(100vw - 16px);
+    --mdui-dialog-max-height: 90vh;
+  }
+
+  /* 连接状态区：图标与文本上下堆叠，不再同一行 */
+  .connection-section {
+    padding: 8px 12px;
+  }
+
+  .connection-row {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    row-gap: 6px;
+    padding: 12px;
+  }
+
+  .connection-info {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .connection-label {
+    line-height: 1.4;
+  }
+
+  /* 刷新按钮在堆叠布局中水平居中 */
+  .connection-refresh-btn {
+    align-self: center;
+  }
+
+  /* 任务列表：缩窄留白 */
+  .tasks-section {
+    padding: 0 12px 12px;
+  }
+
+  /* 任务底部行（ID/时间/操作按钮）窄屏自动换行，避免溢出 */
+  .task-bottom {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
 }
 </style>
