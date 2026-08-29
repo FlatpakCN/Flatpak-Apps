@@ -19,6 +19,7 @@ const CATEGORY_NAMES = {
   education: '教育',
   game: '游戏',
   graphics: '图形',
+  healthfitness: '健康',
   network: '网络',
   office: '办公',
   science: '科学',
