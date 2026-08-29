@@ -2,7 +2,6 @@
 import { ref, computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import ManageApps from './ManageApps.vue';
-import ManageUpdates from './ManageUpdates.vue';
 import ManageRemotes from './ManageRemotes.vue';
 import ManageSettings from './ManageSettings.vue';
 
@@ -11,7 +10,7 @@ const route = useRoute();
 
 const activeTab = computed(() => {
   const tab = route.params.tab;
-  if (['apps', 'updates', 'remotes', 'settings'].includes(tab)) return tab;
+  if (['apps', 'remotes', 'settings'].includes(tab)) return tab;
   return 'apps';
 });
 
@@ -31,14 +30,12 @@ function switchTab(tab) {
   <div class="manage-page">
     <mdui-tabs class="manage-tabs" :value="activeTab">
       <mdui-tab value="apps" @click="switchTab('apps')">应用</mdui-tab>
-      <mdui-tab value="updates" @click="switchTab('updates')">更新</mdui-tab>
       <mdui-tab value="remotes" @click="switchTab('remotes')">远程仓库</mdui-tab>
       <mdui-tab value="settings" @click="switchTab('settings')">设置</mdui-tab>
     </mdui-tabs>
 
     <div class="tab-content" :class="{ 'tab-transitioning': tabTransitioning }">
       <ManageApps v-if="activeTab === 'apps'" />
-      <ManageUpdates v-if="activeTab === 'updates'" />
       <ManageRemotes v-if="activeTab === 'remotes'" />
       <ManageSettings v-if="activeTab === 'settings'" />
     </div>
