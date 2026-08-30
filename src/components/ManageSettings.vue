@@ -112,6 +112,20 @@ function resetAll() {
         {{ resetConfirm ? '确认恢复默认？' : '恢复默认设置' }}
       </mdui-button>
     </div>
+
+    <!-- 备案信息 -->
+    <footer class="settings-footer">
+      <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">皖ICP备2023011518号-5</a>
+      <a
+        class="beian-line"
+        href="https://beian.mps.gov.cn/#/query/webSearch?code=32050802012462"
+        target="_blank"
+        rel="noopener"
+      >
+        <img src="/gongan.webp" alt="公安备案" class="gongan-logo" />
+        苏公网安备32050802012462号
+      </a>
+    </footer>
   </div>
 </template>
 
@@ -148,5 +162,41 @@ function resetAll() {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* 备案信息（灰色小字） */
+.settings-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 20px 0 8px;
+  font-size: 0.75rem;
+  color: var(--mdui-color-on-surface-variant, #49454f);
+  opacity: 0.65;
+}
+
+/* 备案链接：保持灰色小字样式，不显示默认链接颜色 */
+.settings-footer a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.settings-footer a:hover {
+  opacity: 1;
+  text-decoration: underline;
+}
+
+/* 公安备案行：logo 与文字对齐 */
+.beian-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gongan-logo {
+  height: 16px;
+  width: auto;
+  vertical-align: middle;
 }
 </style>
