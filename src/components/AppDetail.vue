@@ -367,6 +367,14 @@ function onFieldFocus(e) {
             >
               {{ installLabel }}
             </mdui-button>
+            <!-- 运行时已连接时也保留手动安装命令入口 -->
+            <mdui-button
+              variant="text"
+              class="manual-install-btn"
+              @click="commandDialogOpen = true"
+            >
+              手动安装
+            </mdui-button>
           </template>
           <!-- 已连接但未安装：远程仓库选择 + 安装按钮 -->
           <template v-else-if="connectionOk">
@@ -392,6 +400,14 @@ function onFieldFocus(e) {
                 @click="onInstallClick"
               >
                 {{ installLabel }}
+              </mdui-button>
+              <!-- 运行时已连接时也保留手动安装命令入口 -->
+              <mdui-button
+                variant="text"
+                class="manual-install-btn"
+                @click="commandDialogOpen = true"
+              >
+                手动安装
               </mdui-button>
             </div>
           </template>
