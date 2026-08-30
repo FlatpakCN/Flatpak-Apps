@@ -193,6 +193,15 @@ async function copyInstallCommand() {
   }
 }
 
+/** 命令框聚焦时全选文本，便于一键复制 */
+function onFieldFocus(e) {
+  const field = e.target;
+  const input = field.shadowRoot?.querySelector('input');
+  if (input) {
+    requestAnimationFrame(() => input.select());
+  }
+}
+
 // ===== 任务队列 =====
 const statusDialog = ref(false);
 const tasks = ref([]);
@@ -589,6 +598,7 @@ onUnmounted(() => {
           readonly
           variant="outlined"
           autocomplete="off"
+          @focus="onFieldFocus($event)"
         >
           <mdui-button-icon slot="end-icon" @click.stop="copyInstallCommand">
             <mdui-icon-content-copy></mdui-icon-content-copy>

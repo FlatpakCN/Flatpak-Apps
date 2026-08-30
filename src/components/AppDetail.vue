@@ -461,6 +461,7 @@ function onFieldFocus(e) {
             readonly
             variant="outlined"
             autocomplete="off"
+            @focus="onFieldFocus($event)"
           >
             <mdui-button-icon slot="end-icon" @click.stop="copyToClipboard(runtimeInstallCommand)">
               <mdui-icon-content-copy></mdui-icon-content-copy>
