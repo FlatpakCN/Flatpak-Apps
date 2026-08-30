@@ -464,10 +464,10 @@ function onFieldFocus(e) {
           </mdui-text-field>
         </div>
 
-        <mdui-divider class="install-divider"></mdui-divider>
+        <!-- 未连接运行时时的一键安装提示（运行时已存在时隐藏） -->
+        <mdui-divider v-if="!connectionOk" class="install-divider"></mdui-divider>
 
-        <!-- 未连接运行时时的一键安装提示 -->
-        <div class="install-section">
+        <div v-if="!connectionOk" class="install-section">
           <p class="install-title">尚未安装 FlatpakCN 运行时？</p>
           <p class="install-desc">在终端执行以下命令即可一键安装并开机自启：</p>
           <mdui-text-field
