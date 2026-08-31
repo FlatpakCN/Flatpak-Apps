@@ -1,5 +1,74 @@
-# Vue 3 + Vite
+# Flatpak-Apps（FlathubCN Apps）
 
-This template should help get you started developing with Vue 3 in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+面向 Linux 的 Flatpak 应用商店，支持浏览、搜索、安装与管理 Flatpak 应用。
 
-Learn more about IDE Support for Vue in the [Vue Docs Scaling up Guide](https://vuejs.org/guide/scaling-up/tooling.html#ide-support).
+- **Web 端**：Vue 3 + Vite + mdui（Material Design 3），对接 FlatpakCN 公共 API 与本地 FlatpakCN 运行时
+- **桌面端**：Tauri 2（Rust）封装，可打包为原生桌面应用
+
+在线地址：<https://apps.flatpak.cn>
+
+## 功能特性
+
+- **浏览应用**：首页轮播与精选应用卡片，直达 FlathubCN 应用商店
+- **分类筛选**：按分类浏览应用（`/filter/:category`）
+- **搜索**：多条件搜索应用（`/search`）
+- **应用详情**：查看应用完整信息并一键安装（`/app/:appId`）
+- **应用管理**：已安装应用的卸载、更新、运行与权限覆盖（`/manage/apps`）
+- **远程仓库管理**：添加 / 删除 Flathub 等远程仓库（`/manage/remotes`）
+- **设置**：API 地址、主题模式与主题色配置（`/manage/settings`）
+- **运行时状态浮窗**：实时健康检查、任务队列进度（轮询刷新）、xterm 终端实时日志（WebSocket）
+- **非 Linux 系统提示**：自动检测不支持的系统环境并给出提示
+
+## 技术栈
+
+| 层 | 技术 |
+|---|---|
+| 前端 | Vue 3（`<script setup>`）+ Vite |
+| UI | mdui（Material Design 3）+ @mdui/icons |
+| 路由 | vue-router |
+| 终端 | @xterm/xterm（任务实时日志） |
+| 桌面端 | Tauri 2（Rust） |
+
+## 目录结构
+
+```
+├── src/
+│   ├── components/        # 页面与业务组件（Browse / Filter / Manage / AppDetail 等）
+│   ├── composables/       # 组合式函数（useApi、useTaskMonitor）
+│   ├── services/          # 服务层（api、auth、config、runtimeApi、errorText 等）
+│   ├── router/            # 路由与页面标题
+│   ├── App.vue            # 应用布局、运行时状态浮窗、任务队列、终端日志
+│   └── main.js
+├── src-tauri/             # Tauri 2 桌面端（Rust）
+├── public/                # 静态资源
+├── docs/                  # 项目文档
+├── 公共API文档.md          # 后端公共 API 接口文档（/api/v2）
+└── edgeone.json           # EdgeOne Pages 路由与缓存配置
+```
+
+## 快速开始
+
+```bash
+npm install        # 安装依赖
+npm run dev        # 启动开发服务器
+npm run build      # 构建生产包
+npm run preview    # 预览构建产物
+npm run tauri dev  # 运行 Tauri 桌面端（需 Rust 工具链）
+```
+
+## 运行时依赖
+
+应用管理功能（安装、卸载、更新、运行等）依赖本机 **FlatpakCN 运行时**（默认地址 `http://127.0.0.1:52013`）。未安装时页面会提示一键安装：
+
+```bash
+curl -fsSL https://cnb.cool/FlatpakCN/Flatpak-Runtime/-/git/raw/master/scripts/install.sh | sudo sh
+```
+
+## API
+
+- **公共 API**：应用数据来自 `https://api.flatpak.cn`（`/api/v2`），接口约定详见 [公共API文档.md](./公共API文档.md)
+- **运行时 API**：本机管理接口 `http://127.0.0.1:52013`（健康检查、任务队列、终端日志 WebSocket）
+
+## 部署
+
+由 CNB 流水线（`.cnb.yml`）自动构建并部署到腾讯云 EdgeOne Pages（`flathub-website`），SPA 路由回退与静态资源缓存由 `edgeone.json` 配置。
