@@ -1,9 +1,12 @@
 <script setup>
 /**
- * 代码输入框（只读命令 + 一键复制）
- * 样式与官网 Flatpak-Website 的 CodeBlock 保持一致。
+ * 代码/命令展示框（语法高亮 + 一键复制）
+ *
+ * 样式沿用官网 Flatpak-Website 的 CodeBlock（品牌色浅底 + 等宽字体），
+ * 但不使用 input 实现：以 <pre> 渲染分词后的高亮文本，避免只读输入框
+ * 无法着色、且长命令无法换行/滚动的问题。
  */
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 
 const props = defineProps({
   /** 要展示与复制的命令 */
@@ -12,13 +15,80 @@ const props = defineProps({
   label: { type: String, default: '' },
 });
 
-const inputEl = ref(null);
+const codeEl = ref(null);
 const copied = ref(false);
 let timer = null;
 
-/** 点击输入框时全选，方便直接 Ctrl+C */
+/**
+ * 命令分词：空白 | 引号字符串 | 运算符 | 长短参数 | 其他
+ *
+ * 识别规则面向站内实际用到的命令（flatpak install/run、curl … | sudo sh）：
+ * - 行首以及管道/逻辑运算符之后的第一个词 → 命令名
+ * - 命令名之后、跳过参数后的第一个词 → 子命令（install / run / sh）
+ * - 反向域名形式的词 → Flatpak 应用 ID
+ */
+function highlight(command) {
+  const re = /(\s+)|("[^"]*"|'[^']*')|(\|\||&&|[|;<>])|(-{1,2}[A-Za-z0-9][\w-]*)|(\S+)/g;
+  const tokens = [];
+  let expectCommand = true; // 行首 / 运算符之后
+  let expectSub = false; // 命令名之后（参数不影响）
+  let match;
+
+  while ((match = re.exec(command)) !== null) {
+    if (match[1]) {
+      tokens.push({ type: 'space', text: match[1] });
+      continue;
+    }
+    if (match[3]) {
+      tokens.push({ type: 'operator', text: match[3] });
+      expectCommand = true;
+      expectSub = false;
+      continue;
+    }
+    if (match[2]) {
+      tokens.push({ type: 'string', text: match[2] });
+      expectSub = false;
+      continue;
+    }
+    if (match[4]) {
+      // 参数不影响子命令判定，例如 `flatpak -v install`
+      tokens.push({ type: 'flag', text: match[4] });
+      continue;
+    }
+
+    const text = match[5];
+    if (/^https?:\/\//.test(text)) {
+      tokens.push({ type: 'url', text });
+      expectSub = false;
+    } else if (expectCommand) {
+      tokens.push({ type: 'command', text });
+      expectCommand = false;
+      expectSub = true;
+    } else if (expectSub) {
+      tokens.push({ type: 'subcommand', text });
+      expectSub = false;
+    } else if (/^([a-z0-9_-]+\.)+[A-Za-z0-9_-]+$/.test(text)) {
+      // 反向域名形式：Flatpak 应用 ID
+      tokens.push({ type: 'appid', text });
+    } else {
+      tokens.push({ type: 'plain', text });
+    }
+  }
+
+  return tokens;
+}
+
+const tokens = computed(() => highlight(props.code || ''));
+
+/** 点击代码块全选，方便直接 Ctrl+C */
 function selectAll() {
-  inputEl.value?.select();
+  const el = codeEl.value;
+  const selection = window.getSelection();
+  if (!el || !selection) return;
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  selection.removeAllRanges();
+  selection.addRange(range);
 }
 
 async function copyCode() {
@@ -26,8 +96,7 @@ async function copyCode() {
     await navigator.clipboard.writeText(props.code);
   } catch {
     // 剪贴板不可用（非安全上下文等）时退化为选中，让用户手动复制
-    inputEl.value?.focus();
-    inputEl.value?.select();
+    selectAll();
     return;
   }
 
@@ -41,16 +110,17 @@ async function copyCode() {
 
 <template>
   <div class="input-group code-input-group">
-    <input
-      ref="inputEl"
-      type="text"
-      class="form-control code-input"
-      :value="code"
+    <pre
+      ref="codeEl"
+      class="code-input"
       :aria-label="label || undefined"
-      readonly
-      autocomplete="off"
+      tabindex="0"
       @click="selectAll"
-    />
+    ><span
+      v-for="(token, i) in tokens"
+      :key="i"
+      :class="token.type === 'space' ? null : `code-tok code-tok--${token.type}`"
+    >{{ token.text }}</span></pre>
     <button
       type="button"
       class="btn btn-outline-secondary copy-btn"
@@ -71,20 +141,85 @@ async function copyCode() {
 }
 
 .code-input {
+  display: block;
+  flex: 1 1 auto;
+  width: 1%;
+  min-width: 0;
+  margin: 0;
+  padding: 0.375rem 0.75rem;
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
   font-size: 0.875rem;
+  line-height: 1.5;
   background-color: rgba(var(--app-primary-rgb), 0.1) !important;
   border: 1px solid var(--bs-border-color);
-  cursor: text;
+  border-radius: var(--bs-border-radius);
   color: var(--bs-body-color);
-  white-space: nowrap;
+  white-space: pre;
   overflow-x: auto;
+  cursor: text;
 }
 
-.code-input:focus {
+.code-input:focus-visible {
   outline: none;
   box-shadow: 0 0 0 0.2rem rgba(var(--app-primary-rgb), 0.15);
   border-color: var(--app-primary);
+}
+
+/* 语法高亮配色：明暗各一套（One Light / One Dark），
+   不用 Bootstrap 的 *-text-emphasis —— 那套是给浅底正文用的，颜色压得很暗，
+   放在品牌色浅底上发闷，而且彼此区分度不够 */
+.code-input {
+  --code-command: #a626a4;
+  --code-subcommand: #4078f2;
+  --code-appid: #50a14f;
+  --code-flag: #c18401;
+  --code-url: #0184bc;
+  --code-operator: #e45649;
+  --code-string: #50a14f;
+}
+
+[data-bs-theme='dark'] .code-input {
+  --code-command: #c678dd;
+  --code-subcommand: #61afef;
+  --code-appid: #98c379;
+  --code-flag: #e5c07b;
+  --code-url: #56b6c2;
+  --code-operator: #e06c75;
+  --code-string: #98c379;
+}
+
+.code-tok--command {
+  color: var(--code-command);
+  font-weight: 600;
+}
+
+.code-tok--subcommand {
+  color: var(--code-subcommand);
+  font-weight: 600;
+}
+
+/* Flatpak 应用 ID：站内命令里最关键的一段 */
+.code-tok--appid {
+  color: var(--code-appid);
+  font-weight: 600;
+}
+
+.code-tok--flag {
+  color: var(--code-flag);
+}
+
+.code-tok--string {
+  color: var(--code-string);
+}
+
+.code-tok--operator {
+  color: var(--code-operator);
+  font-weight: 600;
+}
+
+.code-tok--url {
+  color: var(--code-url);
+  text-decoration: underline dotted;
 }
 
 .copy-btn {
