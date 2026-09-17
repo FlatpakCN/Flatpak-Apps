@@ -163,7 +163,7 @@ onMounted(() => {
       </div>
     </div>
 
-    <ul class="nav nav-pills flex-nowrap overflow-auto browse-tabs">
+    <ul class="nav nav-pills flex-nowrap overflow-auto browse-tabs scroll-x-shadow">
       <li v-for="tab in TABS" :key="tab.value" class="nav-item">
         <button
           type="button"

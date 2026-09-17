@@ -257,6 +257,35 @@ a {
   gap: 1rem;
 }
 
+/* 横向滚动容器：内容被遮挡时，左右两侧自动出现滚动阴影。
+   纯 CSS 实现（background-attachment: local 的遮盖层随内容滚动，
+   scroll 的阴影层固定在容器两侧），无需监听滚动事件。
+   没有溢出时遮盖层正好盖住阴影，所以不会多出阴影。 */
+.scroll-x-shadow {
+  --scroll-x-shadow-size: 0.875rem;
+  --scroll-x-shadow-cover: 2.5rem;
+  --scroll-x-shadow-color: rgba(0, 0, 0, 0.2);
+
+  background-image:
+    /* 两侧遮盖层（随内容滚动，到头时盖住阴影） */
+    linear-gradient(to right, var(--bs-body-bg) 40%, rgba(var(--bs-body-bg-rgb), 0)),
+    linear-gradient(to left, var(--bs-body-bg) 40%, rgba(var(--bs-body-bg-rgb), 0)),
+    /* 阴影本体（固定在容器两侧） */
+    radial-gradient(farthest-side at 0% 50%, var(--scroll-x-shadow-color), rgba(0, 0, 0, 0)),
+    radial-gradient(farthest-side at 100% 50%, var(--scroll-x-shadow-color), rgba(0, 0, 0, 0));
+  background-position: 0 0, 100% 0, 0 0, 100% 0;
+  background-repeat: no-repeat;
+  background-size:
+    var(--scroll-x-shadow-cover) 100%, var(--scroll-x-shadow-cover) 100%,
+    var(--scroll-x-shadow-size) 100%, var(--scroll-x-shadow-size) 100%;
+  background-attachment: local, local, scroll, scroll;
+}
+
+/* 暗色模式下阴影要更重才看得出来 */
+[data-bs-theme='dark'] .scroll-x-shadow {
+  --scroll-x-shadow-color: rgba(0, 0, 0, 0.6);
+}
+
 /* 空状态 */
 .empty-state {
   color: var(--bs-secondary-color);
