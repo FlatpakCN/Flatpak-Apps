@@ -249,9 +249,8 @@ function onKeydown(event) {
 
 /* ===== 版式二（<540px）：上下两栏后的「整行矮卡片」，横向，与 AppCard 一致 ===== */
 @media (max-width: 539.98px) {
-  /* 单独一行时恢复边框与阴影 */
+  /* 单独一行时只加阴影，边框与并排时同样不加 */
   .daily-pick {
-    border: var(--bs-border-width) solid var(--bs-border-color);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.06);
   }
 
