@@ -409,9 +409,8 @@ async function onRunClick() {
         </div>
       </div>
 
-      <!-- 截图（对应轮播框：图 + 叠加的指示器） -->
-      <section class="d-flex flex-column gap-2">
-        <div class="app-skeleton sk-title"></div>
+      <!-- 截图（对应轮播框：图 + 叠加的指示器，无标题） -->
+      <section>
         <div class="sk-shot-frame">
           <div class="app-skeleton sk-screenshot"></div>
           <div class="sk-dots">
@@ -626,9 +625,7 @@ async function onRunClick() {
       </AppModal>
 
       <!-- 截图：轮播框 -->
-      <section v-if="screenshots.length > 0" class="d-flex flex-column gap-2">
-        <h2 class="h6 fw-semibold mb-0">截图</h2>
-
+      <section v-if="screenshots.length > 0">
         <div class="screenshot-carousel rounded-3">
           <div
             class="screenshot-track"

@@ -126,8 +126,8 @@ const fabClass = computed(() => {
 
 /** 顶部导航栏内的状态按钮配色（蓝底上用浅色描边，未连接时才用警示色） */
 const statusButtonClass = computed(() => {
-  if (connectionStatus.value.checking || connectionStatus.value.ok) return 'btn-outline-light';
-  return 'btn-danger';
+  if (connectionStatus.value.checking) return 'btn-outline-light';
+  return connectionStatus.value.ok ? 'btn-success' : 'btn-danger';
 });
 
 const statusIconName = computed(() => {
@@ -135,9 +135,16 @@ const statusIconName = computed(() => {
   return connectionStatus.value.ok ? 'bi-check-circle-fill' : 'bi-wifi-off';
 });
 
+/** 悬停提示用的完整描述 */
 const statusText = computed(() => {
   if (connectionStatus.value.checking) return '正在连接运行时服务...';
-  return connectionStatus.value.ok ? '运行时服务已连接' : '运行时服务未连接';
+  return connectionStatus.value.ok ? '运行时服务已连接' : '运行时服务未连接，点击查看安装方式';
+});
+
+/** 按钮上的短文案 */
+const statusLabel = computed(() => {
+  if (connectionStatus.value.checking) return '连接中';
+  return connectionStatus.value.ok ? '已连接' : '未连接';
 });
 
 // 未安装运行时时展示的一键安装命令
@@ -398,9 +405,9 @@ async function openTaskTerminal(task) {
           const finalStderr = msg.data.stderr || '';
           if (finalStdout) termWrite(finalStdout);
           if (finalStderr) termWrite(`\x1b[31m${finalStderr}\x1b[0m`);
-          const statusLabel = taskStatusLabel(msg.data.status);
+          const finalStatusLabel = taskStatusLabel(msg.data.status);
           const exitInfo = msg.data.exit_code !== null ? ` (exit=${msg.data.exit_code})` : '';
-          termWrite(`\x1b[36m[完成] ${statusLabel}${exitInfo}\x1b[0m\r\n`);
+          termWrite(`\x1b[36m[完成] ${finalStatusLabel}${exitInfo}\x1b[0m\r\n`);
           // 任务结束后自动关闭 WebSocket
           setTimeout(() => {
             if (taskWs === ws) {
@@ -495,7 +502,7 @@ onUnmounted(() => {
           @click="openStatusDialog"
         >
           <i :class="['bi', statusIconName, { spinning: connectionStatus.checking }]" aria-hidden="true"></i>
-          <span class="d-none d-lg-inline">运行时</span>
+          <span>{{ statusLabel }}</span>
         </button>
       </div>
     </nav>

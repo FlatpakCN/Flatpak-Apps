@@ -52,7 +52,9 @@ function resetAll() {
     <!-- 外观设置 -->
     <div class="card">
       <div class="card-body">
-        <h2 class="h6 fw-semibold mb-1">外观</h2>
+        <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
+          <i class="bi bi-palette" aria-hidden="true"></i>外观
+        </h2>
         <p class="text-body-secondary small mb-3">选择应用的明暗模式</p>
 
         <ul class="nav nav-pills theme-switch">
@@ -75,7 +77,9 @@ function resetAll() {
     <!-- API 地址设置 -->
     <div class="card">
       <div class="card-body">
-        <h2 class="h6 fw-semibold mb-1">API 地址</h2>
+        <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
+          <i class="bi bi-cloud" aria-hidden="true"></i>API 地址
+        </h2>
         <p class="text-body-secondary small mb-3">设置 Flathub API 的基础地址，用于获取应用数据。</p>
 
         <label class="form-label" for="api-base-url">Flathub API Base URL</label>
@@ -96,7 +100,9 @@ function resetAll() {
     <!-- 运行时 API 地址设置 -->
     <div class="card">
       <div class="card-body">
-        <h2 class="h6 fw-semibold mb-1">运行时地址</h2>
+        <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
+          <i class="bi bi-hdd-network" aria-hidden="true"></i>运行时地址
+        </h2>
         <p class="text-body-secondary small mb-3">设置 FlatpakCN 运行时的连接地址，用于管理本地 Flatpak 安装。</p>
 
         <label class="form-label" for="runtime-api-url">Runtime API URL</label>
