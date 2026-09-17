@@ -159,7 +159,7 @@ function onKeydown(event) {
 .daily-pick {
   border: 0;
   box-shadow: none;
-  background-color: var(--bs-secondary-bg);
+  background-color: var(--bs-body-bg);
   border-radius: var(--app-radius);
   transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
 }

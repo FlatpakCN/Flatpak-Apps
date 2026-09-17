@@ -14,11 +14,21 @@
   --app-primary-soft: rgba(0, 68, 158, 0.14);
 
   --app-radius: 0.75rem;
+  /* 页面底色：卡片 / 浮层统一用 --bs-body-bg（白 / #212529）作为表层色，
+     页面底色往相反方向让开一档，明暗模式下都能看出卡片与背景的色差 */
+  --app-page-bg: #f1f3f5;
+  --app-page-bg-rgb: 241, 243, 245;
   /* 顶部导航栏高度：与 FlatpakCN 官网一致（官网 Navbar 上下各 1rem 内边距，
      其布局里用 padding-top: 76px 为导航栏留位，即 76px） */
   --app-navbar-height: 4.75rem;
   /* 移动端底部导航栏高度 */
   --app-bottom-nav-height: 3.75rem;
+}
+
+/* 暗色：页面比卡片更深一档 */
+[data-bs-theme='dark'] {
+  --app-page-bg: #141619;
+  --app-page-bg-rgb: 20, 22, 25;
 }
 
 html,
@@ -34,6 +44,12 @@ body {
 
 #app {
   height: 100vh;
+}
+
+/* 页面底色铺在 body 与滚动区上，卡片保持 --bs-body-bg 形成色差 */
+body,
+.main-content {
+  background-color: var(--app-page-bg);
 }
 
 .main-content {
@@ -282,10 +298,10 @@ a {
   left: 0;
   background-image: linear-gradient(
     to right,
-    var(--bs-body-bg) 0%,
-    rgba(var(--bs-body-bg-rgb), 0.85) 30%,
-    rgba(var(--bs-body-bg-rgb), 0.4) 65%,
-    rgba(var(--bs-body-bg-rgb), 0) 100%
+    var(--app-page-bg) 0%,
+    rgba(var(--app-page-bg-rgb), 0.85) 30%,
+    rgba(var(--app-page-bg-rgb), 0.4) 65%,
+    rgba(var(--app-page-bg-rgb), 0) 100%
   );
 }
 
@@ -293,10 +309,10 @@ a {
   right: 0;
   background-image: linear-gradient(
     to left,
-    var(--bs-body-bg) 0%,
-    rgba(var(--bs-body-bg-rgb), 0.85) 30%,
-    rgba(var(--bs-body-bg-rgb), 0.4) 65%,
-    rgba(var(--bs-body-bg-rgb), 0) 100%
+    var(--app-page-bg) 0%,
+    rgba(var(--app-page-bg-rgb), 0.85) 30%,
+    rgba(var(--app-page-bg-rgb), 0.4) 65%,
+    rgba(var(--app-page-bg-rgb), 0) 100%
   );
 }
 
@@ -345,7 +361,16 @@ a {
 /* ==========================================================================
    轮播框通用控件（首页轮播与应用详情截图轮播共用，保证两处完全一致）
    ========================================================================== */
+/* 轮播左右切换按钮：明色用浅色实心圆，暗色改用半透明黑 + 白色箭头，
+   两种主题下都压在幻灯片之上（幻灯片在暗色模式下也是深色底） */
 .carousel-nav {
+  --carousel-nav-bg: rgba(255, 255, 255, 0.85);
+  --carousel-nav-bg-hover: #e9ecef;
+  --carousel-nav-bg-active: #dee2e6;
+  --carousel-nav-color: #212529;
+  --carousel-nav-border: rgba(0, 0, 0, 0.08);
+  --carousel-nav-shadow: rgba(0, 0, 0, 0.15);
+
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
@@ -355,21 +380,31 @@ a {
   width: 2.25rem;
   height: 2.25rem;
   padding: 0;
-  border: 1px solid rgba(0, 0, 0, 0.08);
+  border: 1px solid var(--carousel-nav-border);
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.85);
-  color: #212529;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+  background: var(--carousel-nav-bg);
+  color: var(--carousel-nav-color);
+  box-shadow: 0 1px 4px var(--carousel-nav-shadow);
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+[data-bs-theme='dark'] .carousel-nav {
+  --carousel-nav-bg: rgba(0, 0, 0, 0.5);
+  --carousel-nav-bg-hover: rgba(0, 0, 0, 0.68);
+  --carousel-nav-bg-active: rgba(0, 0, 0, 0.8);
+  --carousel-nav-color: #ffffff;
+  --carousel-nav-border: rgba(255, 255, 255, 0.25);
+  --carousel-nav-shadow: rgba(0, 0, 0, 0.45);
 }
 
 /* 悬浮/按下：背景变深（原来 btn-light 的反馈，首页与详情页统一使用） */
 .carousel-nav:hover {
-  background: #e9ecef;
+  background: var(--carousel-nav-bg-hover);
 }
 
 .carousel-nav:active {
-  background: #dee2e6;
+  background: var(--carousel-nav-bg-active);
 }
 
 .carousel-nav--prev {
