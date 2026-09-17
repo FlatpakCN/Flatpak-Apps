@@ -1,14 +1,14 @@
 <script setup>
-import '@mdui/icons/chevron-left.js';
-import '@mdui/icons/chevron-right.js';
-import { ref, computed, watch, onMounted, onUnmounted, onBeforeMount, nextTick } from 'vue';
+import { ref, computed, onMounted, onUnmounted, onBeforeMount } from 'vue';
 import { useRouter } from 'vue-router';
-import { setColorScheme } from 'mdui/functions/setColorScheme.js';
 import { fetchAppOfTheWeek } from '../services/api.js';
 import { resolveUrl } from '../services/config.js';
 import { getIconColor } from '../services/iconColorCache.js';
+import { lighten, mixColor, readableTextColor } from '../services/theme.js';
+import { useDarkMode } from '../composables/useDarkMode.js';
 
 const router = useRouter();
+const { isDark } = useDarkMode();
 
 const props = defineProps({
   slides: {
@@ -17,17 +17,17 @@ const props = defineProps({
       {
         title: '浏览已安装的应用',
         desc: '查看系统中所有 Flatpak 应用',
-        gradient: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+        color: '#667eea',
       },
       {
         title: '发现新应用',
         desc: '从 Flathub 探索成千上万的 Flatpak 应用',
-        gradient: 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)',
+        color: '#f5576c',
       },
       {
         title: '一键管理',
         desc: '安装、更新、卸载，轻松搞定',
-        gradient: 'linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)',
+        color: '#4facfe',
       },
     ],
   },
@@ -46,12 +46,77 @@ const carouselLoading = ref(true);
 // 真实幻灯片数量
 const realCount = computed(() => carouselSlides.value.length);
 
+/** 加载失败的图片地址集合，用于渲染占位样式 */
+const failedImages = ref(new Set());
+
+function markImageFailed(src) {
+  if (!src) return;
+  const next = new Set(failedImages.value);
+  next.add(src);
+  failedImages.value = next;
+}
+
+/** 幻灯片右侧展示的图片：优先截图，退化为图标 */
+function slideImage(slide) {
+  return slide.screenshot || slide.icon || '';
+}
+
 // 用于渲染的列表：[克隆最后一张, ...真实列表, 克隆第一张]
 const displaySlides = computed(() => {
   const slides = carouselSlides.value;
   if (slides.length <= 1) return slides;
   return [slides[slides.length - 1], ...slides, slides[0]];
 });
+
+/**
+ * 单张幻灯片的背景与文字色。
+ *
+ * 背景统一叠一层浅色薄纱（白色半透明层），并把主色整体提亮成柔和的浅色调，
+ * 避免整块颜色过深；文字色按叠纱后的最亮处自适应，保证对比度。
+ */
+function slideStyle(slide) {
+  const VEIL_ALPHA = 0.25;
+
+  // 兼容直接传入 CSS 渐变的外部用法
+  if (!slide.color && slide.gradient) {
+    const veil = isDark.value
+      ? 'linear-gradient(rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.35))'
+      : `linear-gradient(rgba(255, 255, 255, ${VEIL_ALPHA}), rgba(255, 255, 255, ${VEIL_ALPHA}))`;
+    return {
+      background: `${veil}, ${slide.gradient}`,
+      color: isDark.value ? '#ffffff' : '#1a1a1a',
+      '--slide-text-shadow': isDark.value ? '0 1px 3px rgba(0, 0, 0, 0.28)' : 'none',
+    };
+  }
+
+  if (slide.color) {
+    if (isDark.value) {
+      // 暗色模式：把主色压暗，避免大片高亮色块
+      const start = mixColor(slide.color, '#000000', 0.55);
+      const end = mixColor(slide.color, '#000000', 0.72);
+      const color = readableTextColor(start);
+      return {
+        background: `linear-gradient(135deg, ${start} 0%, ${end} 100%)`,
+        color,
+        '--slide-text-shadow': color === '#ffffff' ? '0 1px 3px rgba(0, 0, 0, 0.28)' : 'none',
+      };
+    }
+
+    // 浅色模式：两端都做提亮，整体呈浅色渐变（不再压暗）
+    const start = lighten(slide.color, 0.55);
+    const end = lighten(slide.color, 0.15);
+    const veil = `linear-gradient(rgba(255, 255, 255, ${VEIL_ALPHA}), rgba(255, 255, 255, ${VEIL_ALPHA}))`;
+    // 按叠了薄纱后最亮的位置判断文字色
+    const color = readableTextColor(mixColor(start, '#ffffff', VEIL_ALPHA));
+    return {
+      background: `${veil}, linear-gradient(135deg, ${start} 0%, ${end} 100%)`,
+      color,
+      '--slide-text-shadow': color === '#ffffff' ? '0 1px 3px rgba(0, 0, 0, 0.28)' : 'none',
+    };
+  }
+
+  return { background: 'var(--bs-secondary-bg)', color: 'var(--bs-body-color)' };
+}
 
 onBeforeMount(() => {
   fallbackSlides.value = props.slides;
@@ -84,6 +149,7 @@ async function buildSlide(app) {
     screenshot: '',
     app_id: app.app_id,
     color: '',
+    gradient: '',
   };
   // 直接使用每周精选返回的完整数据（已含 screenshots/icons）
   const screenshot = pickScreenshot(app);
@@ -263,33 +329,16 @@ const activeDot = computed(() => {
   if (current.value < 1) return realCount.value - 1;
   return current.value - 1;
 });
-
-// 轮播图加载完成后，给每个 slide 应用动态配色
-watch(carouselSlides, (slides) => {
-  if (!slides.length) return;
-  nextTick(() => {
-    const carouselEl = document.querySelector('.carousel');
-    const slideEls = document.querySelectorAll('.carousel-slide');
-    // 取第一张有颜色的 slide 的颜色应用到整个 carousel（指示器用）
-    const firstColor = slides.find(s => s.color)?.color;
-    if (firstColor && carouselEl) {
-      setColorScheme(firstColor, { target: carouselEl });
-    }
-    slides.forEach((slide, i) => {
-      if (slide.color && slideEls[i + 1]) {
-        // +1 因为 displaySlides 前面有一个克隆项
-        setColorScheme(slide.color, { target: slideEls[i + 1] });
-      }
-    });
-  });
-}, { flush: 'post' });
 </script>
 
 <template>
   <div class="carousel">
     <div v-if="carouselLoading" class="carousel-loading">
-      <mdui-circular-progress></mdui-circular-progress>
+      <div class="spinner-border text-primary" role="status">
+        <span class="visually-hidden">加载中...</span>
+      </div>
     </div>
+
     <template v-else>
       <div
         class="carousel-track"
@@ -304,37 +353,70 @@ watch(carouselSlides, (slides) => {
           :key="i"
           class="carousel-slide"
           :class="{ 'carousel-slide--clickable': slide.app_id }"
+          :style="slideStyle(slide)"
           @click="onSlideClick(slide)"
         >
           <div class="slide-content">
-            <img v-if="slide.icon" :src="slide.icon" :alt="slide.title" class="slide-icon" />
+            <img
+              v-if="slide.icon && !failedImages.has(slide.icon)"
+              :src="slide.icon"
+              :alt="slide.title"
+              class="slide-icon"
+              @error="markImageFailed(slide.icon)"
+            />
+            <i
+              v-else-if="slide.icon"
+              class="slide-icon slide-icon--fallback bi bi-box-seam"
+              aria-hidden="true"
+            ></i>
             <h3>{{ slide.title }}</h3>
             <p v-if="slide.desc">{{ slide.desc }}</p>
           </div>
-          <div class="slide-image" v-if="slide.screenshot || slide.icon">
-            <img :src="slide.screenshot || slide.icon" :alt="slide.title" />
+          <div class="slide-image" v-if="slideImage(slide)">
+            <img
+              v-if="!failedImages.has(slideImage(slide))"
+              :src="slideImage(slide)"
+              :alt="slide.title"
+              @error="markImageFailed(slideImage(slide))"
+            />
+            <div v-else class="img-placeholder">
+              <i class="bi bi-image" aria-hidden="true"></i>
+              <span>{{ slide.title }}</span>
+            </div>
           </div>
         </div>
       </div>
 
       <!-- 指示器 -->
       <div v-if="realCount > 1" class="carousel-dots">
-        <span
+        <button
           v-for="(_, i) in realCount"
           :key="i"
+          type="button"
           class="carousel-dot"
           :class="{ 'carousel-dot--active': i === activeDot }"
+          :aria-label="`第 ${i + 1} 张`"
           @click="onUserGoTo(i)"
-        ></span>
+        ></button>
       </div>
 
       <template v-if="realCount > 1">
-        <mdui-button-icon class="carousel-btn carousel-btn--prev" @click="onUserPrev">
-          <mdui-icon-chevron-left></mdui-icon-chevron-left>
-        </mdui-button-icon>
-        <mdui-button-icon class="carousel-btn carousel-btn--next" @click="onUserNext">
-          <mdui-icon-chevron-right></mdui-icon-chevron-right>
-        </mdui-button-icon>
+        <button
+          type="button"
+          class="carousel-nav carousel-nav--prev"
+          aria-label="上一张"
+          @click.stop="onUserPrev"
+        >
+          <i class="bi bi-chevron-left" aria-hidden="true"></i>
+        </button>
+        <button
+          type="button"
+          class="carousel-nav carousel-nav--next"
+          aria-label="下一张"
+          @click.stop="onUserNext"
+        >
+          <i class="bi bi-chevron-right" aria-hidden="true"></i>
+        </button>
       </template>
     </template>
   </div>
@@ -345,9 +427,9 @@ watch(carouselSlides, (slides) => {
   position: relative;
   overflow: hidden;
   user-select: none;
-  background: rgb(var(--mdui-color-primary-container, 26 26 26));
+  background: var(--bs-secondary-bg);
   height: 200px;
-  border-radius: 12px;
+  border-radius: var(--app-radius);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
   touch-action: pan-y;
 }
@@ -362,11 +444,13 @@ watch(carouselSlides, (slides) => {
 .carousel-track {
   display: flex;
   height: 100%;
+  /* 平移切换动画 */
   transition: transform 0.5s ease;
 }
 
+/* 克隆项回跳时临时关掉过渡，避免“倒带” */
 .carousel-track--no-transition {
-  transition: none !important;
+  transition: none;
 }
 
 .carousel-slide {
@@ -374,8 +458,6 @@ watch(carouselSlides, (slides) => {
   min-height: 100%;
   display: flex;
   flex-direction: column;
-  color: rgb(var(--mdui-color-on-primary-container, 255 255 255));
-  background: rgb(var(--mdui-color-primary-container, 26 26 26));
 }
 
 .carousel-slide--clickable {
@@ -393,56 +475,68 @@ watch(carouselSlides, (slides) => {
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  padding: 24px;
+  padding: 1.5rem;
   text-align: center;
 }
 
 .carousel-slide .slide-content h3 {
-  margin: 0 0 8px;
+  margin: 0 0 0.5rem;
   font-size: 1.1rem;
   font-weight: 500;
+  text-shadow: var(--slide-text-shadow, none);
 }
 
 .carousel-slide .slide-icon {
   width: 56px;
   height: 56px;
-  border-radius: 14px;
   object-fit: contain;
-  margin-bottom: 12px;
-  background: rgba(var(--mdui-color-on-primary-container, 255 255 255), 0.1);
+  margin-bottom: 0.75rem;
+}
+
+/* 图标加载失败时的占位：只画一个图标，不加底色和圆角（与正常图标观感一致） */
+.carousel-slide .slide-icon--fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.75rem;
+  color: inherit;
+  opacity: 0.75;
+}
+
+/* 图片加载失败的占位：底色沿用幻灯片的浅色薄纱，与轮播背景保持一致 */
+.img-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  height: 100%;
+  padding: 1rem;
+  text-align: center;
+  color: inherit;
+  opacity: 0.75;
+}
+
+.img-placeholder i {
+  font-size: 2.5rem;
+}
+
+.img-placeholder span {
+  font-size: 0.875rem;
+  line-height: 1.4;
+  max-width: 90%;
 }
 
 .carousel-slide .slide-content p {
   margin: 0;
-  opacity: 0.85;
+  opacity: 0.9;
   font-size: 0.875rem;
+  text-shadow: var(--slide-text-shadow, none);
 }
 
 /* 指示器 */
-.carousel-dots {
-  position: absolute;
-  bottom: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  gap: 6px;
-  z-index: 1;
-}
-
-.carousel-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: rgba(var(--mdui-color-on-primary-container, 255 255 255), 0.4);
-  cursor: pointer;
-  transition: all 0.3s ease;
-}
-
-.carousel-dot--active {
-  background: rgb(var(--mdui-color-on-primary-container, 255 255 255));
-  width: 18px;
-  border-radius: 3px;
-}
+/* 指示器使用全局 .carousel-dots / .carousel-dot（与详情页截图轮播同一套样式） */
 
 /* PC端：左侧APP信息，右侧截图 */
 @media (min-width: 768px) {
@@ -460,21 +554,20 @@ watch(carouselSlides, (slides) => {
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    padding: 24px 40px 24px 32px;
+    padding: 1.5rem 2.5rem 1.5rem 2rem;
     text-align: center;
     order: 1;
   }
 
   .carousel-slide .slide-content h3 {
     font-size: 1.5rem;
-    margin-bottom: 12px;
+    margin-bottom: 0.75rem;
   }
 
   .carousel-slide .slide-icon {
     width: 64px;
     height: 64px;
-    border-radius: 16px;
-    margin-bottom: 12px;
+    margin-bottom: 0.75rem;
   }
 
   .carousel-slide .slide-content p {
@@ -489,36 +582,17 @@ watch(carouselSlides, (slides) => {
     order: 2;
     align-items: center;
     justify-content: center;
-    padding: 20px;
-    background: rgb(var(--mdui-color-surface-container, 34 34 34));
+    padding: 1.25rem;
+    background: rgba(0, 0, 0, 0.08);
   }
 
   .carousel-slide .slide-image img {
     max-width: 100%;
     max-height: 100%;
     object-fit: contain;
-    border-radius: 8px;
+    border-radius: 0.5rem;
   }
 }
 
-.carousel-btn {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  background: rgba(var(--mdui-color-on-primary-container, 255 255 255), 0.2);
-  backdrop-filter: blur(4px);
-  color: rgb(var(--mdui-color-on-primary-container, 255 255 255));
-}
-
-.carousel-btn:hover {
-  background: rgba(var(--mdui-color-on-primary-container, 255 255 255), 0.35);
-}
-
-.carousel-btn--prev {
-  left: 12px;
-}
-
-.carousel-btn--next {
-  right: 12px;
-}
+/* 切换按钮使用全局 .carousel-nav（与详情页截图轮播同一套样式） */
 </style>

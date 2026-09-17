@@ -1,11 +1,9 @@
 <script setup>
 import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
-import { snackbar } from 'mdui/functions/snackbar.js';
-import '@mdui/icons/play-arrow.js';
-import '@mdui/icons/delete.js';
-import '@mdui/icons/info.js';
-import '@mdui/icons/refresh.js';
+import { snackbar } from '../services/toast.js';
+import AppModal from './AppModal.vue';
+import AppListSkeleton from './AppListSkeleton.vue';
 import {
   fetchInstalledList,
   removeApp,
@@ -178,39 +176,35 @@ function closeLog() {
 </script>
 
 <template>
-  <div class="manage-apps">
+  <div class="manage-apps app-page">
     <!-- 已安装应用列表 -->
-    <div class="list-header">
-      <h2>已安装的应用 ({{ installedApps.length }})</h2>
-      <mdui-button variant="outlined" @click="loadApps">
-        <mdui-icon-refresh slot="icon"></mdui-icon-refresh>
+    <div class="list-header d-flex justify-content-between align-items-center gap-2">
+      <h2 class="h5 fw-medium mb-0">已安装的应用 ({{ installedApps.length }})</h2>
+      <button type="button" class="btn btn-outline-secondary" @click="loadApps">
+        <i
+          class="bi bi-arrow-clockwise me-1"
+          :class="{ spinning: loading }"
+          aria-hidden="true"
+        ></i>
         刷新
-      </mdui-button>
+      </button>
     </div>
 
-    <!-- 加载中 -->
-    <div v-if="loading" class="loading-state">
-      <mdui-linear-progress></mdui-linear-progress>
-    </div>
+    <!-- 加载中：骨架屏占位，保持与列表一致的高度 -->
+    <AppListSkeleton v-if="loading" :count="4" />
 
     <!-- 空状态 -->
-    <div v-else-if="installedApps.length === 0" class="empty-state">
-      <mdui-icon-apps-outage style="font-size: 48px; opacity: 0.4"></mdui-icon-apps-outage>
-      <p>暂无已安装的应用</p>
-      <p class="empty-hint">安装应用后可在此管理</p>
+    <div v-else-if="installedApps.length === 0" class="empty-state text-center py-5">
+      <i class="bi bi-grid-3x3-gap empty-icon d-block mb-2" aria-hidden="true"></i>
+      <p class="mb-0">暂无已安装的应用</p>
+      <p class="empty-hint mb-0">安装应用后可在此管理</p>
     </div>
 
     <!-- 应用列表 -->
-    <div v-else class="app-list">
-      <mdui-card
-        v-for="app in installedApps"
-        :key="appKey(app)"
-        variant="elevated"
-        class="app-card"
-        clickable
-      >
-        <div class="app-card-content">
-          <div class="app-icon-wrapper" @click="goToDetail(app.app_id)" style="cursor: pointer">
+    <div v-else class="app-list d-flex flex-column gap-2">
+      <div v-for="app in installedApps" :key="appKey(app)" class="card app-card">
+        <div class="card-body d-flex align-items-start gap-3">
+          <div class="app-icon-wrapper" @click="goToDetail(app.app_id)">
             <img
               v-if="appIcon(app.app_id)"
               :src="appIcon(app.app_id)"
@@ -220,253 +214,212 @@ function closeLog() {
               referrerpolicy="no-referrer"
               @error="$event.target.style.display = 'none'"
             />
-            <div v-else class="app-icon-placeholder"></div>
-          </div>
-          <div class="app-info">
-            <div class="app-name">{{ app.name || app.app_id }}<span v-if="appstreamMap[app.app_id]?.name && appstreamMap[app.app_id]?.name !== (app.name || app.app_id)" class="localized-name">（{{ appstreamMap[app.app_id].name }}）</span></div>
-            <div class="app-id-text">{{ app.app_id }}</div>
-            <div v-if="appstreamMap[app.app_id]?.summary" class="app-desc">{{ appstreamMap[app.app_id].summary }}</div>
-            <div class="app-meta">
-              <span v-if="app.version" class="meta-tag">v{{ app.version }}</span>
-              <span v-if="app.branch" class="meta-tag">{{ app.branch }}</span>
-              <span v-if="app.origin" class="meta-tag">{{ app.origin }}</span>
-              <span v-if="app.installation" class="meta-tag">{{ app.installation === 'user' ? '用户' : '系统' }}</span>
+            <div v-else class="app-icon-placeholder">
+              <i class="bi bi-box-seam" aria-hidden="true"></i>
             </div>
           </div>
-          <div class="app-actions">
+          <div class="app-info d-flex flex-column flex-grow-1 min-w-0">
+            <div class="app-name fw-medium line-clamp-1">{{ app.name || app.app_id }}<span v-if="appstreamMap[app.app_id]?.name && appstreamMap[app.app_id]?.name !== (app.name || app.app_id)" class="localized-name">（{{ appstreamMap[app.app_id].name }}）</span></div>
+            <div class="app-id-text text-body-secondary font-monospace text-truncate">{{ app.app_id }}</div>
+            <div v-if="appstreamMap[app.app_id]?.summary" class="app-desc text-body-secondary line-clamp-2">{{ appstreamMap[app.app_id].summary }}</div>
+            <div class="app-meta d-flex flex-wrap gap-1 mt-1">
+              <span v-if="app.version" class="badge fw-normal text-body-secondary bg-body-tertiary">v{{ app.version }}</span>
+              <span v-if="app.branch" class="badge fw-normal text-body-secondary bg-body-tertiary">{{ app.branch }}</span>
+              <span v-if="app.origin" class="badge fw-normal text-body-secondary bg-body-tertiary">{{ app.origin }}</span>
+              <span v-if="app.installation" class="badge fw-normal text-body-secondary bg-body-tertiary">{{ app.installation === 'user' ? '用户' : '系统' }}</span>
+            </div>
+          </div>
+          <div class="app-actions d-flex align-items-center gap-1 flex-shrink-0">
             <!-- 确认卸载状态 -->
             <template v-if="confirmRemove === appKey(app)">
-              <mdui-button
-                variant="tonal"
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-secondary"
                 @click="cancelRemove"
               >
                 取消
-              </mdui-button>
-              <mdui-button
-                variant="tonal"
-                color="error"
-                :loading="operating && operatingAppId === appKey(app)"
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm btn-danger"
+                :disabled="operating && operatingAppId === appKey(app)"
                 @click="doRemove(app)"
               >
+                <span
+                  v-if="operating && operatingAppId === appKey(app)"
+                  class="spinner-border spinner-border-sm me-1"
+                  aria-hidden="true"
+                ></span>
                 确认卸载
-              </mdui-button>
+              </button>
             </template>
             <template v-else>
-              <mdui-button
-                variant="text"
+              <button
+                type="button"
+                class="btn btn-link app-icon-btn text-decoration-none"
                 title="运行"
+                aria-label="运行"
                 :disabled="operating"
                 @click="doRun(app)"
               >
-                <mdui-icon-play-arrow slot="icon"></mdui-icon-play-arrow>
-              </mdui-button>
-              <mdui-button
-                variant="text"
+                <i class="bi bi-play-fill" aria-hidden="true"></i>
+              </button>
+              <button
+                type="button"
+                class="btn btn-link app-icon-btn text-decoration-none"
                 title="查看信息"
+                aria-label="查看信息"
                 @click="showInfo(app.app_id)"
               >
-                <mdui-icon-info slot="icon"></mdui-icon-info>
-              </mdui-button>
-              <mdui-button
-                variant="text"
-                color="error"
+                <i class="bi bi-info-circle" aria-hidden="true"></i>
+              </button>
+              <button
+                type="button"
+                class="btn btn-link app-icon-btn text-decoration-none text-danger"
                 title="卸载"
+                aria-label="卸载"
                 :disabled="operating"
                 @click="promptRemove(app)"
               >
-                <mdui-icon-delete slot="icon"></mdui-icon-delete>
-              </mdui-button>
+                <i class="bi bi-trash" aria-hidden="true"></i>
+              </button>
             </template>
           </div>
         </div>
-      </mdui-card>
+      </div>
     </div>
 
     <!-- 应用信息对话框 -->
-    <mdui-dialog
-      :open="infoDialog"
+    <AppModal
+      v-model="infoDialog"
+      headline="应用信息"
+      icon="bi-info-circle"
+      size="modal-lg"
+      close-on-overlay-click
+      close-on-esc
       @close="closeInfo"
-      @closed="infoDialog = false"
-      closeOnEsc
-      closeOnOverlayClick
     >
-      <mdui-icon-info slot="icon"></mdui-icon-info>
-      <span slot="headline">应用信息</span>
-
-      <div v-if="infoLoading" style="padding: 16px 0; text-align: center;">
-        <mdui-circular-progress></mdui-circular-progress>
-        <p style="margin: 8px 0 0; color: var(--mdui-color-on-surface-variant);">加载中...</p>
+      <div v-if="infoLoading" class="text-center py-3">
+        <div class="spinner-border text-primary" role="status">
+          <span class="visually-hidden">加载中...</span>
+        </div>
+        <p class="mt-2 mb-0 small text-body-secondary">加载中...</p>
       </div>
-      <pre v-else-if="infoData" class="info-pre">{{ infoData.raw_info || JSON.stringify(infoData, null, 2) }}</pre>
+      <pre v-else-if="infoData" class="info-pre font-monospace">{{ infoData.raw_info || JSON.stringify(infoData, null, 2) }}</pre>
 
-      <mdui-button slot="action" @click="closeInfo">关闭</mdui-button>
-    </mdui-dialog>
+      <template #footer>
+        <button type="button" class="btn btn-primary" @click="closeInfo">关闭</button>
+      </template>
+    </AppModal>
 
     <!-- 日志对话框 -->
-    <mdui-dialog
-      :open="logDialog"
+    <AppModal
+      v-model="logDialog"
+      :headline="logTitle"
+      icon="bi-file-text"
+      size="modal-lg"
+      close-on-overlay-click
+      close-on-esc
       @close="closeLog"
-      @closed="logDialog = false"
-      closeOnEsc
-      closeOnOverlayClick
     >
-      <mdui-icon-article slot="icon"></mdui-icon-article>
-      <span slot="headline">{{ logTitle }}</span>
+      <pre class="log-pre font-monospace">{{ logContent }}</pre>
 
-      <pre class="log-pre">{{ logContent }}</pre>
-
-      <mdui-button slot="action" @click="closeLog">关闭</mdui-button>
-    </mdui-dialog>
+      <template #footer>
+        <button type="button" class="btn btn-primary" @click="closeLog">关闭</button>
+      </template>
+    </AppModal>
   </div>
 </template>
 
 <style scoped>
-.manage-apps {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+/* 应用图标（点击图标进入详情，沿用原卡片中图标区可点击的行为） */
+.app-icon-wrapper {
+  width: 3rem;
+  height: 3rem;
+  flex-shrink: 0;
+  cursor: pointer;
 }
 
-/* 列表头部 */
-.list-header {
+.app-icon,
+.app-icon-placeholder {
+  width: 3rem;
+  height: 3rem;
+  border-radius: 0.5rem;
+  background: var(--bs-secondary-bg);
+}
+
+.app-icon {
+  object-fit: contain;
+}
+
+.app-icon-placeholder {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  justify-content: center;
+  color: var(--bs-secondary-color);
+  font-size: 1.5rem;
 }
 
-.list-header h2 {
-  margin: 0;
-  font-size: 1.125rem;
-  font-weight: 500;
+.min-w-0 {
+  min-width: 0;
 }
 
-/* 加载 */
-.loading-state {
-  padding: 16px 0;
+.app-card {
+  border-radius: var(--app-radius);
+}
+
+/* 文本排版 */
+.app-name {
+  font-size: 1rem;
+}
+
+.localized-name {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--bs-secondary-color);
+}
+
+.app-id-text {
+  font-size: 0.75rem;
+}
+
+.app-desc {
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  margin-top: 0.125rem;
 }
 
 /* 空状态 */
 .empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 48px 24px;
-  gap: 8px;
+  color: var(--bs-secondary-color);
 }
 
-.empty-state p {
-  margin: 0;
-  color: var(--mdui-color-on-surface-variant, #49454f);
-  font-size: 14px;
-  text-align: center;
+.empty-icon {
+  font-size: 3rem;
+  opacity: 0.4;
 }
 
 .empty-hint {
   opacity: 0.7;
 }
 
-/* 应用卡片 */
-.app-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.app-card {
-  padding: 16px;
-}
-
-.app-card-content {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.app-icon {
-  width: 48px;
-  height: 48px;
-  border-radius: 8px;
+/* 骨架屏 */
+.skeleton-icon {
+  width: 3rem;
+  height: 3rem;
   flex-shrink: 0;
-  object-fit: contain;
-  background: var(--mdui-color-surface-container-high, #ece6f0);
 }
 
-.app-icon-wrapper {
-  flex-shrink: 0;
-  width: 48px;
-  height: 48px;
-}
-
-.app-icon-placeholder {
-  width: 48px;
-  height: 48px;
-  border-radius: 8px;
-  background: var(--mdui-color-surface-container-high, #ece6f0);
-}
-
-.app-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1;
-  min-width: 0;
-}
-
-.app-name {
-  font-size: 1rem;
-  font-weight: 500;
-}
-
-.localized-name {
-  font-size: 0.8125rem;
-  color: var(--mdui-color-on-surface-variant, #49454f);
-  font-weight: 400;
-}
-
-.app-id-text {
-  font-size: 0.75rem;
-  color: var(--mdui-color-on-surface-variant, #49454f);
-  font-family: monospace;
-}
-
-.app-desc {
-  font-size: 0.8125rem;
-  color: var(--mdui-color-on-surface-variant, #49454f);
-  line-height: 1.4;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  margin-top: 2px;
-}
-
-.app-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 4px;
-}
-
-.meta-tag {
-  font-size: 0.7rem;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: var(--mdui-color-surface-container-high, #ece6f0);
-  color: var(--mdui-color-on-surface-variant, #49454f);
-}
-
-.app-actions {
-  display: flex;
-  gap: 4px;
-  flex-shrink: 0;
+.skeleton-line {
+  height: 0.75rem;
 }
 
 /* 对话框内容 */
 .info-pre,
 .log-pre {
-  background: var(--mdui-color-surface-container-highest, #e6e0e9);
-  padding: 12px;
-  border-radius: 8px;
+  background: var(--bs-secondary-bg);
+  padding: 0.75rem;
+  border-radius: 0.5rem;
   font-size: 0.75rem;
   max-height: 400px;
   overflow: auto;
@@ -474,5 +427,4 @@ function closeLog() {
   word-break: break-all;
   margin: 0;
 }
-
 </style>

@@ -1,7 +1,5 @@
 <script setup>
 import { ref, watch } from 'vue';
-import '@mdui/icons/link.js';
-import '@mdui/icons/settings-ethernet.js';
 import config, { setApiBase, setTheme } from '../services/config.js';
 import { setRuntimeBase } from '../services/runtimeApi.js';
 
@@ -22,9 +20,9 @@ watch(runtimeApiUrl, (val) => {
 
 // 主题模式选项
 const themeOptions = [
-  { value: 'light', label: '浅色' },
-  { value: 'dark', label: '暗色' },
-  { value: 'auto', label: '跟随系统' },
+  { value: 'light', label: '浅色', icon: 'bi-sun' },
+  { value: 'dark', label: '暗色', icon: 'bi-moon-stars' },
+  { value: 'auto', label: '跟随系统', icon: 'bi-circle-half' },
 ];
 
 function onThemeChange(theme) {
@@ -50,153 +48,95 @@ function resetAll() {
 </script>
 
 <template>
-  <div class="manage-settings">
-  <!-- 外观设置 -->
-  <mdui-card variant="elevated" class="settings-card">
-      <h2 class="settings-title">外观</h2>
-      <p class="settings-desc">选择应用的明暗模式</p>
-      <div class="theme-chips">
-        <mdui-chip
-          v-for="opt in themeOptions"
-          :key="opt.value"
-          variant="filter"
-          :selected="config.theme === opt.value"
-          @click="onThemeChange(opt.value)"
-        >
-          {{ opt.label }}
-        </mdui-chip>
+  <div class="manage-settings app-page settings-wrap">
+    <!-- 外观设置 -->
+    <div class="card">
+      <div class="card-body">
+        <h2 class="h6 fw-semibold mb-1">外观</h2>
+        <p class="text-body-secondary small mb-3">选择应用的明暗模式</p>
+
+        <ul class="nav nav-pills theme-switch">
+          <li v-for="opt in themeOptions" :key="opt.value" class="nav-item">
+            <button
+              type="button"
+              class="nav-link d-flex align-items-center gap-2"
+              :class="{ active: config.theme === opt.value }"
+              :aria-pressed="config.theme === opt.value"
+              @click="onThemeChange(opt.value)"
+            >
+              <i :class="['bi', opt.icon]" aria-hidden="true"></i>
+              {{ opt.label }}
+            </button>
+          </li>
+        </ul>
       </div>
-    </mdui-card>
-
-    <!-- API 地址设置 -->
-    <mdui-card variant="elevated" class="settings-card">
-      <h2 class="settings-title">API 地址</h2>
-      <p class="settings-desc">设置 Flathub API 的基础地址，用于获取应用数据。</p>
-
-      <mdui-text-field
-        v-model="apiUrl"
-        label="Flathub API Base URL"
-        placeholder="https://api.flatpak.cn"
-        variant="outlined"
-        autocomplete="off"
-        style="width: 100%"
-      >
-        <mdui-icon-link slot="icon"></mdui-icon-link>
-      </mdui-text-field>
-    </mdui-card>
-
-    <!-- 运行时 API 地址设置 -->
-    <mdui-card variant="elevated" class="settings-card">
-      <h2 class="settings-title">运行时地址</h2>
-      <p class="settings-desc">设置 FlatpakCN 运行时的连接地址，用于管理本地 Flatpak 安装。</p>
-
-      <mdui-text-field
-        v-model="runtimeApiUrl"
-        label="Runtime API URL"
-        placeholder="http://127.0.0.1:52013"
-        variant="outlined"
-        autocomplete="off"
-        style="width: 100%"
-      >
-        <mdui-icon-settings-ethernet slot="icon"></mdui-icon-settings-ethernet>
-      </mdui-text-field>
-    </mdui-card>
-
-    <!-- 全局恢复默认 -->
-    <div class="reset-bar">
-      <mdui-button
-        :variant="resetConfirm ? 'filled' : 'outlined'"
-        :color="resetConfirm ? 'error' : ''"
-        @click="resetAll"
-      >
-        {{ resetConfirm ? '确认恢复默认？' : '恢复默认设置' }}
-      </mdui-button>
     </div>
 
-    <!-- 备案信息 -->
-    <footer class="settings-footer">
-      <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">皖ICP备2023011518号-5</a>
-      <a
-        class="beian-line"
-        href="https://beian.mps.gov.cn/#/query/webSearch?code=32050802012462"
-        target="_blank"
-        rel="noopener"
+    <!-- API 地址设置 -->
+    <div class="card">
+      <div class="card-body">
+        <h2 class="h6 fw-semibold mb-1">API 地址</h2>
+        <p class="text-body-secondary small mb-3">设置 Flathub API 的基础地址，用于获取应用数据。</p>
+
+        <label class="form-label" for="api-base-url">Flathub API Base URL</label>
+        <div class="input-group">
+          <span class="input-group-text"><i class="bi bi-link-45deg" aria-hidden="true"></i></span>
+          <input
+            id="api-base-url"
+            v-model="apiUrl"
+            type="url"
+            class="form-control"
+            placeholder="https://api.flatpak.cn"
+            autocomplete="off"
+          />
+        </div>
+      </div>
+    </div>
+
+    <!-- 运行时 API 地址设置 -->
+    <div class="card">
+      <div class="card-body">
+        <h2 class="h6 fw-semibold mb-1">运行时地址</h2>
+        <p class="text-body-secondary small mb-3">设置 FlatpakCN 运行时的连接地址，用于管理本地 Flatpak 安装。</p>
+
+        <label class="form-label" for="runtime-api-url">Runtime API URL</label>
+        <div class="input-group">
+          <span class="input-group-text"><i class="bi bi-ethernet" aria-hidden="true"></i></span>
+          <input
+            id="runtime-api-url"
+            v-model="runtimeApiUrl"
+            type="url"
+            class="form-control"
+            placeholder="http://127.0.0.1:52013"
+            autocomplete="off"
+          />
+        </div>
+      </div>
+    </div>
+
+    <!-- 全局恢复默认 -->
+    <div class="d-flex justify-content-end">
+      <button
+        type="button"
+        class="btn"
+        :class="resetConfirm ? 'btn-danger' : 'btn-outline-secondary'"
+        @click="resetAll"
       >
-        <img src="/gongan.webp" alt="公安备案" class="gongan-logo" />
-        苏公网安备32050802012462号
-      </a>
-    </footer>
+        <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>
+        {{ resetConfirm ? '确认恢复默认？' : '恢复默认设置' }}
+      </button>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.manage-settings {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+.settings-wrap {
   max-width: 600px;
 }
 
-.reset-bar {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.settings-card {
-  padding: 24px;
-}
-
-.settings-title {
-  margin: 0 0 4px;
-  font-size: 1.125rem;
-  font-weight: 500;
-}
-
-.settings-desc {
-  margin: 0 0 16px;
-  font-size: 0.875rem;
-  color: var(--mdui-color-on-surface-variant);
-}
-
-.theme-chips {
-  display: flex;
+/* 外观切换：与首页/分类/管理页签保持同一套样式（Bootstrap 原生 nav-pills） */
+.theme-switch {
+  gap: 0.5rem;
   flex-wrap: wrap;
-  gap: 8px;
-}
-
-/* 备案信息（灰色小字） */
-.settings-footer {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 20px 0 8px;
-  font-size: 0.75rem;
-  color: var(--mdui-color-on-surface-variant, #49454f);
-  opacity: 0.65;
-}
-
-/* 备案链接：保持灰色小字样式，不显示默认链接颜色 */
-.settings-footer a {
-  color: inherit;
-  text-decoration: none;
-}
-
-.settings-footer a:hover {
-  opacity: 1;
-  text-decoration: underline;
-}
-
-/* 公安备案行：logo 与文字对齐 */
-.beian-line {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.gongan-logo {
-  height: 16px;
-  width: auto;
-  vertical-align: middle;
 }
 </style>

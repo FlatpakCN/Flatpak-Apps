@@ -48,38 +48,19 @@ const routes = [
 const router = createRouter({
   history: createWebHistory(),
   routes,
-  scrollBehavior(to, from, savedPosition) {
-    // 浏览器前进/后退时使用保存的位置
-    if (savedPosition) {
-      return savedPosition;
-    }
-    return { top: 0 };
-  },
 });
 
-// 手动记录滚动位置（因为滚动容器是 .main-content 而非 window）
-const scrollMap = new Map();
-
-router.afterEach((to) => {
+// 每次切换路由（含同页面内的分类 / 翻页 / 搜索词变化）都把内容区滚回顶部。
+// 滚动容器是 .main-content 而不是 window，所以在这里手动处理。
+router.afterEach(() => {
   const el = document.querySelector('.main-content');
-  if (el) {
-    requestAnimationFrame(() => {
-      el.scrollTop = scrollMap.get(to.fullPath) || 0;
-    });
-  }
+  if (el) el.scrollTop = 0;
 });
 
 // 全局路由守卫：设置页面标题
 router.afterEach((to) => {
   const title = to.meta?.title || 'Flatpak Apps';
   document.title = `${title} | Flatpak Apps`;
-});
-
-router.beforeEach((to, from) => {
-  const el = document.querySelector('.main-content');
-  if (el) {
-    scrollMap.set(from.fullPath, el.scrollTop);
-  }
 });
 
 export default router;

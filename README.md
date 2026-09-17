@@ -2,7 +2,7 @@
 
 面向 Linux 的 Flatpak 应用商店，支持浏览、搜索、安装与管理 Flatpak 应用。
 
-- **Web 端**：Vue 3 + Vite + mdui（Material Design 3），对接 FlatpakCN 公共 API 与本地 FlatpakCN 运行时
+- **Web 端**：Vue 3 + Vite + Bootstrap 5，对接 FlatpakCN 公共 API 与本地 FlatpakCN 运行时
 - **桌面端**：Tauri 2（Rust）封装，可打包为原生桌面应用
 
 在线地址：<https://apps.flatpak.cn>
@@ -24,7 +24,7 @@
 | 层 | 技术 |
 |---|---|
 | 前端 | Vue 3（`<script setup>`）+ Vite |
-| UI | mdui（Material Design 3）+ @mdui/icons |
+| UI | Bootstrap 5.3 + Bootstrap Icons（明暗模式基于 `data-bs-theme`） |
 | 路由 | vue-router |
 | 终端 | @xterm/xterm（任务实时日志） |
 | 桌面端 | Tauri 2（Rust） |
@@ -34,14 +34,15 @@
 ```
 ├── src/
 │   ├── components/        # 页面与业务组件（Browse / Filter / Manage / AppDetail 等）
+│   │                      # 以及通用 UI：AppModal（模态框）、ToastHost、DialogHost、AppCard、Pagination
 │   ├── composables/       # 组合式函数（useApi、useTaskMonitor）
-│   ├── services/          # 服务层（api、auth、config、runtimeApi、errorText 等）
+│   ├── services/          # 服务层（api、auth、config、theme、toast、dialog、runtimeApi、errorText 等）
 │   ├── router/            # 路由与页面标题
-│   ├── App.vue            # 应用布局、运行时状态浮窗、任务队列、终端日志
+│   ├── App.vue            # 应用布局、导航、运行时状态浮窗、任务队列、终端日志
 │   └── main.js
 ├── src-tauri/             # Tauri 2 桌面端（Rust）
 ├── public/                # 静态资源
-├── docs/                  # 项目文档
+├── docs/                  # 项目文档（含 UI 开发约定 docs/bootstrap-ui.md）
 ├── 公共API文档.md          # 后端公共 API 接口文档（/api/v2）
 └── edgeone.json           # EdgeOne Pages 路由与缓存配置
 ```

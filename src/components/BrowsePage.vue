@@ -3,8 +3,9 @@ import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import BannerCarousel from './BannerCarousel.vue';
 import AppCard from './AppCard.vue';
-import { fetchCollection } from '../services/api.js';
-import '@mdui/icons/apps-outage.js';
+import AppCardSkeleton from './AppCardSkeleton.vue';
+import DailyPickCard from './DailyPickCard.vue';
+import { fetchCollection, fetchDailyPick } from '../services/api.js';
 
 const router = useRouter();
 
@@ -17,6 +18,15 @@ const TYPE_MAP = {
   mobile: 'mobile',
   domestic: 'domestic',
 };
+
+const TABS = [
+  { value: 'hot', label: '热门应用', icon: 'bi-fire' },
+  { value: 'trending', label: '飙升应用', icon: 'bi-graph-up-arrow' },
+  { value: 'new', label: '最新发布', icon: 'bi-stars' },
+  { value: 'update', label: '最近更新', icon: 'bi-clock-history' },
+  { value: 'mobile', label: '移动应用', icon: 'bi-phone' },
+  { value: 'domestic', label: '国产应用', icon: 'bi-flag' },
+];
 
 const PAGE_SIZE = 24;
 
@@ -92,141 +102,175 @@ function loadMore() {
   loadApps(currentPage.value + 1, true);
 }
 
-// 轮播图幻灯片
+// 轮播图幻灯片（接口不可用时的兜底数据，颜色会由组件统一提亮为浅色调）
 const carouselSlides = [
   {
     title: '浏览已安装的应用',
     desc: '查看系统中所有 Flatpak 应用',
-    gradient: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+    color: '#667eea',
   },
   {
     title: '发现新应用',
     desc: '从 Flathub 探索成千上万的 Flatpak 应用',
-    gradient: 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)',
+    color: '#f5576c',
   },
   {
     title: '一键管理',
     desc: '安装、更新、卸载，轻松搞定',
-    gradient: 'linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)',
+    color: '#4facfe',
   },
 ];
 
+// ===== 每日应用（轮播右侧卡片）=====
+const dailyPick = ref(null);
+const dailyLoading = ref(true);
+
+async function loadDailyPick() {
+  try {
+    dailyPick.value = await fetchDailyPick();
+  } catch (e) {
+    console.warn('获取每日应用失败', e);
+    dailyPick.value = null;
+  } finally {
+    dailyLoading.value = false;
+  }
+}
+
+function openDailyPick(appId) {
+  if (!appId) return;
+  router.push({ name: 'app-detail', params: { appId } });
+}
+
 onMounted(() => {
   loadApps(1);
+  loadDailyPick();
 });
 </script>
 
 <template>
-  <div class="browse-page">
-    <BannerCarousel :slides="carouselSlides" />
-
-    <mdui-tabs class="browse-tabs" :value="activeTab">
-      <mdui-tab value="hot" @click="switchTab('hot')">热门应用</mdui-tab>
-        <mdui-tab value="trending" @click="switchTab('trending')">飙升应用</mdui-tab>
-        <mdui-tab value="new" @click="switchTab('new')">最新发布</mdui-tab>
-        <mdui-tab value="update" @click="switchTab('update')">最近更新</mdui-tab>
-        <mdui-tab value="mobile" @click="switchTab('mobile')">移动应用</mdui-tab>
-        <mdui-tab value="domestic" @click="switchTab('domestic')">国产应用</mdui-tab>
-    </mdui-tabs>
-
-    <div v-if="loading" class="loading-spinner">
-      <mdui-circular-progress></mdui-circular-progress>
-    </div>
-
-    <template v-else>
-      <div v-if="apps.length === 0" class="empty-state">
-        <mdui-icon-apps-outage class="empty-icon"></mdui-icon-apps-outage>
-        <p>该分类下暂无应用</p>
+  <div class="browse-page app-page">
+    <!-- 轮播 + 每日应用（桌面端并排，窄屏上下排列） -->
+    <div class="home-hero">
+      <div class="home-hero__main">
+        <BannerCarousel :slides="carouselSlides" />
       </div>
-
-      <div v-else class="app-grid">
-        <AppCard
-          v-for="app in apps"
-          :key="app.app_id || app.id"
-          :icon="app.icon || ''"
-          :title="app.name"
-          :desc="app.summary"
-          :app-id="app.app_id || app.id"
-          @click="(appId) => router.push({ name: 'app-detail', params: { appId } })"
+      <div v-if="dailyLoading || dailyPick" class="home-hero__aside">
+        <DailyPickCard
+          :pick="dailyPick"
+          :loading="dailyLoading"
+          @open="openDailyPick"
         />
       </div>
+    </div>
 
-      <div v-if="hasMore()" class="load-more-wrapper">
-        <mdui-button
-          :loading="loadingMore"
-          :disabled="loadingMore"
-          variant="outlined"
-          @click="loadMore"
+    <ul class="nav nav-pills flex-nowrap overflow-auto browse-tabs">
+      <li v-for="tab in TABS" :key="tab.value" class="nav-item">
+        <button
+          type="button"
+          class="nav-link text-nowrap d-flex align-items-center gap-2"
+          :class="{ active: activeTab === tab.value }"
+          @click="switchTab(tab.value)"
         >
+          <i :class="['bi', tab.icon]" aria-hidden="true"></i>
+          {{ tab.label }}
+        </button>
+      </li>
+    </ul>
+
+    <!-- 加载中用骨架屏占位，保持与加载完成后一致的高度，避免切换标签时页面跳动 -->
+    <AppCardSkeleton v-if="loading" :count="PAGE_SIZE" />
+
+    <template v-else>
+      <div v-if="apps.length === 0" class="empty-state text-center py-5">
+        <i class="bi bi-grid-3x3-gap empty-icon d-block mb-2" aria-hidden="true"></i>
+        <p class="mb-0">该分类下暂无应用</p>
+      </div>
+
+      <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
+        <div
+          v-for="app in apps"
+          :key="app.app_id || app.id"
+          class="col"
+        >
+          <AppCard
+            :icon="app.icon || ''"
+            :title="app.name"
+            :desc="app.summary"
+            :app-id="app.app_id || app.id"
+            @click="(appId) => router.push({ name: 'app-detail', params: { appId } })"
+          />
+        </div>
+      </div>
+
+      <!-- 加载更多：用骨架卡片占位，高度与真实卡片一致 -->
+      <AppCardSkeleton v-if="loadingMore" :count="PAGE_SIZE" />
+
+      <div v-else-if="hasMore()" class="d-flex justify-content-center py-3">
+        <button type="button" class="btn btn-outline-primary" @click="loadMore">
           加载更多
-        </mdui-button>
+        </button>
       </div>
     </template>
   </div>
 </template>
 
 <style scoped>
-.browse-page {
+/* 首页首屏：左轮播 + 右每日应用 */
+.home-hero {
   display: flex;
-  flex-direction: column;
-  gap: 16px;
-  max-width: 1200px;
-  margin-left: auto;
-  margin-right: auto;
-  min-height: 100vh;
+  align-items: stretch;
+  gap: 1rem;
+}
+
+.home-hero__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.home-hero__aside {
+  flex: 0 0 18rem;
+  display: flex;
+}
+
+/* 平板：保持同一行，每日应用收窄一些，给轮播留出宽度 */
+@media (max-width: 991.98px) {
+  .home-hero__aside {
+    flex-basis: 15rem;
+  }
+}
+
+/* 手机：仍然并排，每日应用占 45% */
+@media (max-width: 767.98px) {
+  .home-hero {
+    gap: 0.75rem;
+  }
+
+  .home-hero__aside {
+    flex: 0 0 45%;
+  }
+}
+
+/* 窄屏（<540px）：改为上下两栏，每日应用放到轮播下方并占满宽度 */
+@media (max-width: 539.98px) {
+  .home-hero {
+    flex-direction: column;
+  }
+
+  .home-hero__aside {
+    flex: none;
+  }
 }
 
 .browse-tabs {
-  --mdui-tab-min-width: 0;
-  max-width: 100%;
-}
-
-/* 标签栏：保持横向一行，内容超出时横向滚动（移动端适配） */
-.browse-tabs::part(container) {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 100%;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-}
-
-/* 标签项：保持自然宽度，不被压缩导致文字纵向换行 */
-.browse-tabs mdui-tab {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-
-.app-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 12px;
-}
-
-.loading-spinner {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 64px 0;
+  gap: 0.5rem;
 }
 
 .empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 48px 0;
-  color: var(--mdui-color-on-surface-variant, #49454f);
+  color: var(--bs-secondary-color);
 }
 
 .empty-icon {
-  font-size: 48px;
+  font-size: 3rem;
   opacity: 0.4;
-}
-
-.load-more-wrapper {
-  display: flex;
-  justify-content: center;
-  padding: 16px 0;
 }
 </style>

@@ -1,19 +1,14 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { ref, computed, onMounted, watch, nextTick } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
-import '@mdui/icons/arrow-back.js';
-import '@mdui/icons/content-copy.js';
-import '@mdui/icons/delete.js';
-import '@mdui/icons/play-arrow.js';
-import '@mdui/icons/wifi-off.js';
-import { setColorScheme } from 'mdui/functions/setColorScheme.js';
-import { snackbar } from 'mdui/functions/snackbar.js';
-import { alert } from 'mdui/functions/alert.js';
+import { snackbar } from '../services/toast.js';
+import { alert } from '../services/dialog.js';
 import { useAppstream } from '../composables/useApi.js';
 import { resolveUrl } from '../services/config.js';
-import { getIconColor } from '../services/iconColorCache.js';
 import { fetchHealth, fetchInstalledList, fetchRemotes, runApp } from '../services/runtimeApi.js';
 import { useTaskMonitor } from '../composables/useTaskMonitor.js';
+import AppModal from './AppModal.vue';
+import CodeInput from './CodeInput.vue';
 
 const router = useRouter();
 const route = useRoute();
@@ -21,7 +16,6 @@ const {
   data: app, loading, error, fetchDetail
 } = useAppstream();
 const activeScreenshot = ref(0);
-const iconColor = ref('');
 const commandDialogOpen = ref(false);
 
 const appId = computed(() => route.params.appId);
@@ -45,14 +39,33 @@ const installLabel = computed(() => {
 const installCommand = computed(() => `flatpak install flathub ${appId.value}`);
 const runCommand = computed(() => `flatpak run ${appId.value}`);
 
+/** 运行时状态是否已确认（首次渲染要等它，避免操作区先渲染成离线态再跳成在线态） */
+const statusChecked = ref(false);
+
+/**
+ * 是否显示骨架屏。
+ *
+ * 需要「详情加载完成」+「运行时状态确认」都就绪后才一次性渲染真实内容：
+ * 否则会先按未连接状态画出「手动安装」按钮，紧接着又变成「仓库下拉 + 安装 + 手动安装」，
+ * 信息卡高度突变，看起来就是闪一下。
+ */
+const showSkeleton = computed(
+  () => loading.value || (!error.value && !!app.value && !statusChecked.value),
+);
+
 // 一键安装运行时的命令（未连接运行时时展示）
 const runtimeInstallCommand = 'curl -fsSL https://cnb.cool/FlatpakCN/Flatpak-Runtime/-/git/raw/master/scripts/install.sh | sudo sh';
 
 async function loadApp() {
-  iconColor.value = '';
+  activeScreenshot.value = 0;
+  // 换应用时重置图片加载失败状态
+  iconFailed.value = false;
+  failedShots.value = new Set();
   await fetchDetail(appId.value, 'zh');
+
+  // 默认展开第一个有更新说明的版本
+  openRelease.value = releases.value.findIndex((r) => r.hasContent);
   if (!error.value && app.value) {
-    await extractIconColor();
     // 设置页面标题：应用名称 + 摘要
     const appTitle = app.value.name || '';
     const appSummary = app.value.summary || '';
@@ -60,17 +73,29 @@ async function loadApp() {
       document.title = `${appTitle}${appSummary ? ` - ${appSummary}` : ''} | Flatpak Apps`;
     }
   }
-  // DOM 渲染后再应用颜色到整个页面（含导航栏）
-  if (iconColor.value) {
-    await nextTick();
-    setColorScheme(iconColor.value);
-  }
 
   // 检查运行时连接和安装状态
   await checkConnectionAndInstallStatus();
 }
 
+/**
+ * 确认运行时状态后再放行真实内容。
+ * 运行时若一直无响应（端口被丢包而非拒绝连接），最多等 1.5s 就先渲染，
+ * 避免骨架屏无限挂着。
+ */
 async function checkConnectionAndInstallStatus() {
+  statusChecked.value = false;
+  try {
+    await Promise.race([
+      resolveRuntimeStatus(),
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ]);
+  } finally {
+    statusChecked.value = true;
+  }
+}
+
+async function resolveRuntimeStatus() {
   connectionOk.value = false;
   isInstalled.value = false;
   try {
@@ -126,30 +151,28 @@ async function checkConnectionAndInstallStatus() {
   });
 }
 
-async function extractIconColor() {
-  const iconUrl = resolvedIcon.value;
-  if (!iconUrl || (!iconUrl.startsWith('http') && !iconUrl.startsWith('/'))) return;
-  const color = await getIconColor(iconUrl);
-  if (color) {
-    iconColor.value = color;
-  }
-}
-
-// 离开详情页时清除主题色
-function resetColorScheme() {
-  const html = document.documentElement;
-  const classes = Array.from(html.classList).filter(c => c.startsWith('mdui-custom-color-scheme-'));
-  classes.forEach(c => {
-    html.classList.remove(c);
-    document.getElementById(c)?.remove();
-  });
-}
-
 onMounted(loadApp);
 watch(appId, loadApp);
-onUnmounted(resetColorScheme);
 
 const resolvedIcon = computed(() => resolveUrl(app.value?.icon || ''));
+
+/** 应用图标加载失败（URL 看着合法但 404 等），失败后回退到图标占位 */
+const iconFailed = ref(false);
+const showIcon = computed(
+  () =>
+    !iconFailed.value &&
+    !!resolvedIcon.value &&
+    (resolvedIcon.value.startsWith('http') || resolvedIcon.value.startsWith('/')),
+);
+
+/** 加载失败的截图地址集合，用于渲染占位样式 */
+const failedShots = ref(new Set());
+
+function markShotFailed(src) {
+  const next = new Set(failedShots.value);
+  next.add(src);
+  failedShots.value = next;
+}
 
 const screenshots = computed(() => {
   if (!app.value?.screenshots) return [];
@@ -167,15 +190,21 @@ const defaultScreenshot = computed(() => {
 
 const releases = computed(() => {
   if (!app.value?.releases) return [];
-  return app.value.releases.slice(0, 5).map(r => ({
-    version: r.version,
-    date: r.timestamp ? new Date(r.timestamp * 1000).toLocaleDateString('zh-CN') : '',
-    description: r.description || '',
-    type: r.type || 'stable',
-  }));
+  return app.value.releases.slice(0, 5).map(r => {
+    const description = r.description || '';
+    return {
+      version: r.version,
+      date: r.timestamp ? new Date(r.timestamp * 1000).toLocaleDateString('zh-CN') : '',
+      description,
+      // 去掉标签与空白后仍有文字才算有内容，否则不提供展开（如 <p></p> 这种空壳）
+      hasContent: description.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim().length > 0,
+      type: r.type || 'stable',
+    };
+  });
 });
 
 const urls = computed(() => app.value?.urls || {});
+
 
 // 解析许可证名称
 const licenseName = computed(() => {
@@ -200,15 +229,87 @@ const licenseLink = computed(() => {
   return app.value.urls?.license || null;
 });
 
+/**
+ * 链接区块的按钮列表。
+ * 使用 Bootstrap 自带主题色（primary/secondary/success/danger/warning/info），
+ * 每类链接一个配色便于区分；没有地址的不渲染。
+ */
+const linkItems = computed(() => {
+  const u = urls.value;
+  return [
+    { key: 'license', href: licenseLink.value, icon: 'bi-clipboard-check', label: '许可证', buttonClass: 'btn-secondary' },
+    { key: 'homepage', href: u.homepage, icon: 'bi-house', label: '主页', buttonClass: 'btn-primary' },
+    { key: 'help', href: u.help, icon: 'bi-question-circle', label: '帮助', buttonClass: 'btn-info' },
+    { key: 'bugtracker', href: u.bugtracker, icon: 'bi-bug', label: '问题反馈', buttonClass: 'btn-danger' },
+    { key: 'donation', href: u.donation, icon: 'bi-heart', label: '捐赠', buttonClass: 'btn-warning' },
+    { key: 'vcs_browser', href: u.vcs_browser, icon: 'bi-code-slash', label: '源码', buttonClass: 'btn-dark' },
+    { key: 'translate', href: u.translate, icon: 'bi-translate', label: '翻译', buttonClass: 'btn-success' },
+  ].filter((item) => !!item.href);
+});
+
 function goBack() {
   router.back();
-  window.scrollTo(0, 0);
 }
 
-function copyToClipboard(text) {
-  navigator.clipboard.writeText(text).then(() => {
-    snackbar({ message: '已复制到剪贴板', placement: 'bottom' });
+/** 展开的版本历史下标（-1 表示全部收起） */
+const openRelease = ref(-1);
+
+/** 版本历史条目的 DOM 引用，用于展开/收起后把视口锚定到该条目 */
+const releaseItems = ref([]);
+
+function setReleaseRef(el, index) {
+  if (el) releaseItems.value[index] = el;
+}
+
+/**
+ * 展开某个版本历史条目，并把视口锚定到该条目。
+ * 始终保留一个展开项：点击已展开的那条不做收起。
+ */
+function expandRelease(index) {
+  if (openRelease.value === index) return;
+  openRelease.value = index;
+  nextTick(() => {
+    releaseItems.value[index]?.scrollIntoView({ block: 'start' });
   });
+}
+
+/** 截图轮播：首尾循环，相邻切换用平移过渡 */
+const trackNoTransition = ref(false);
+
+/**
+ * 跳转到指定截图
+ * @param {number} index 目标下标（可为负 / 越界，内部取模）
+ */
+function goToScreenshot(index) {
+  const total = screenshots.value.length;
+  if (total < 2) return;
+
+  const next = ((index % total) + total) % total;
+  if (next === activeScreenshot.value) return;
+
+  // 跨多张（首尾相接、点指示器远跳）时直接切换，避免长距离反向滑过全部截图
+  if (Math.abs(next - activeScreenshot.value) > 1) {
+    trackNoTransition.value = true;
+    activeScreenshot.value = next;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        trackNoTransition.value = false;
+      });
+    });
+    return;
+  }
+
+  activeScreenshot.value = next;
+}
+
+/** 截图轮播：上一张（循环） */
+function prevScreenshot() {
+  goToScreenshot(activeScreenshot.value - 1);
+}
+
+/** 截图轮播：下一张（循环） */
+function nextScreenshot() {
+  goToScreenshot(activeScreenshot.value + 1);
 }
 
 async function onInstallClick() {
@@ -268,121 +369,182 @@ async function onRunClick() {
     });
   }
 }
-
-function onFieldFocus(e) {
-  const field = e.target;
-  const input = field.shadowRoot?.querySelector('input');
-  if (input) {
-    requestAnimationFrame(() => input.select());
-  }
-}
 </script>
 
 <template>
-  <div class="app-detail">
+  <div class="app-detail app-page">
     <!-- 顶部返回栏 -->
-    <div class="detail-header">
-      <mdui-button-icon @click="goBack">
-        <mdui-icon-arrow-back></mdui-icon-arrow-back>
-      </mdui-button-icon>
-      <span class="header-title">应用详情</span>
+    <div class="d-flex align-items-center gap-2">
+      <button type="button" class="btn back-btn" aria-label="返回" @click="goBack">
+        <i class="bi bi-arrow-left" aria-hidden="true"></i>
+      </button>
+      <span class="h5 mb-0">应用详情</span>
     </div>
 
-    <!-- 加载中 -->
-    <div v-if="loading" class="skeleton-wrapper">
-      <div class="skeleton-card">
-        <div class="skeleton-info-row">
-          <div class="skeleton-icon skeleton-shimmer"></div>
-          <div class="skeleton-info-body">
-            <div class="skeleton-line skeleton-shimmer" style="width: 50%; height: 20px;"></div>
-            <div class="skeleton-line skeleton-shimmer" style="width: 80%; height: 14px;"></div>
-            <div class="skeleton-meta">
-              <div class="skeleton-tag skeleton-shimmer"></div>
-              <div class="skeleton-tag skeleton-shimmer"></div>
-              <div class="skeleton-tag skeleton-shimmer"></div>
+    <!-- 加载中：骨架屏结构与真实内容一一对应 -->
+    <template v-if="showSkeleton">
+      <!-- 应用信息卡 -->
+      <div class="card info-card">
+        <div class="card-body d-flex flex-column flex-md-row align-items-stretch align-items-md-center gap-3">
+          <div class="d-flex gap-3 align-items-center flex-grow-1 min-w-0">
+            <div class="app-skeleton sk-icon flex-shrink-0"></div>
+            <div class="sk-info flex-grow-1 min-w-0 d-flex flex-column gap-2">
+              <div class="app-skeleton sk-name" style="width: 42%"></div>
+              <div class="app-skeleton sk-summary" style="width: 72%"></div>
+              <div class="d-flex flex-wrap gap-2">
+                <div class="app-skeleton sk-badge"></div>
+                <div class="app-skeleton sk-badge"></div>
+                <div class="app-skeleton sk-badge"></div>
+              </div>
             </div>
+          </div>
+
+          <!-- 操作区：移动端竖排（仓库下拉 + 按钮 + 手动安装），桌面端横排 -->
+          <div class="sk-actions flex-shrink-0">
+            <div class="app-skeleton sk-field"></div>
+            <div class="app-skeleton sk-button"></div>
+            <div class="app-skeleton sk-link"></div>
           </div>
         </div>
       </div>
-      <div class="skeleton-section">
-        <div class="skeleton-line skeleton-shimmer" style="width: 40%; height: 18px; margin-bottom: 8px;"></div>
-        <div class="skeleton-screenshot skeleton-shimmer"></div>
-      </div>
-      <div class="skeleton-section">
-        <div class="skeleton-line skeleton-shimmer" style="width: 30%; height: 18px; margin-bottom: 8px;"></div>
-        <div class="skeleton-line skeleton-shimmer" style="width: 100%; height: 14px;"></div>
-        <div class="skeleton-line skeleton-shimmer" style="width: 90%; height: 14px; margin-top: 6px;"></div>
-        <div class="skeleton-line skeleton-shimmer" style="width: 75%; height: 14px; margin-top: 6px;"></div>
-      </div>
-    </div>
+
+      <!-- 截图（对应轮播框：图 + 叠加的指示器） -->
+      <section class="d-flex flex-column gap-2">
+        <div class="app-skeleton sk-title"></div>
+        <div class="sk-shot-frame">
+          <div class="app-skeleton sk-screenshot"></div>
+          <div class="sk-dots">
+            <div v-for="n in 5" :key="n" class="app-skeleton sk-dot"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 描述 -->
+      <section class="d-flex flex-column gap-2">
+        <div class="app-skeleton sk-title"></div>
+        <div class="d-flex flex-column gap-2">
+          <div class="app-skeleton sk-text" style="width: 100%"></div>
+          <div class="app-skeleton sk-text" style="width: 96%"></div>
+          <div class="app-skeleton sk-text" style="width: 88%"></div>
+          <div class="app-skeleton sk-text" style="width: 64%"></div>
+        </div>
+      </section>
+
+      <!-- 链接 -->
+      <section class="d-flex flex-column gap-2">
+        <div class="app-skeleton sk-title"></div>
+        <div class="d-flex flex-wrap gap-2">
+          <div v-for="n in 5" :key="n" class="app-skeleton sk-chip"></div>
+        </div>
+      </section>
+
+      <!-- 版本历史（对应手风琴：第一条展开、第二条收起） -->
+      <section class="d-flex flex-column gap-2">
+        <div class="app-skeleton sk-title"></div>
+        <div class="release-accordion">
+          <div class="accordion-item">
+            <div class="sk-release-row">
+              <div class="app-skeleton sk-release-head"></div>
+            </div>
+          </div>
+          <div class="accordion-item">
+            <div class="sk-release-row">
+              <div class="app-skeleton sk-release-head"></div>
+            </div>
+            <div class="sk-release-body">
+              <div class="app-skeleton sk-text" style="width: 92%"></div>
+              <div class="app-skeleton sk-text" style="width: 68%"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <span class="visually-hidden">加载中...</span>
+    </template>
 
     <!-- 错误 -->
-    <div v-else-if="error" class="empty-state">
+    <div v-else-if="error" class="empty-state text-center py-5">
+      <i class="bi bi-exclamation-circle empty-icon d-block mb-3" aria-hidden="true"></i>
       <p>{{ error }}</p>
-      <mdui-button variant="tonal" @click="loadApp">重试</mdui-button>
+      <button type="button" class="btn btn-outline-primary" @click="loadApp">重试</button>
     </div>
 
     <!-- 内容 -->
     <template v-else-if="app">
       <!-- 应用信息卡 -->
-      <mdui-card variant="elevated" class="info-card">
-        <div class="info-row">
-          <div class="info-icon">
-            <img v-if="resolvedIcon && (resolvedIcon.startsWith('http') || resolvedIcon.startsWith('/'))" :src="resolvedIcon" alt="" class="icon-img" />
-            <mdui-icon v-else name="apps" class="icon-fallback"></mdui-icon>
-          </div>
-          <div class="info-body">
-            <h1 class="app-name">{{ app.name }}</h1>
-            <p class="app-summary">{{ app.summary }}</p>
-            <div class="info-meta">
-              <span v-if="app.developer_name" class="meta-tag">{{ app.developer_name }}</span>
-              <span v-if="app.project_license" class="meta-tag license-meta">
-                <a v-if="licenseLink" :href="licenseLink" target="_blank" rel="noopener">{{ licenseName }}</a>
-                <span v-else>{{ licenseName }}</span>
-              </span>
-              <span v-if="app.is_free_license" class="meta-tag free-tag">免费开源</span>
-              <span v-if="app.isMobileFriendly" class="meta-tag mobile-tag">移动端友好</span>
+      <div class="card info-card">
+        <div class="card-body d-flex flex-column flex-md-row align-items-stretch align-items-md-center gap-3">
+          <div class="d-flex gap-3 align-items-center flex-grow-1 min-w-0">
+            <div class="info-icon flex-shrink-0">
+              <img
+                v-if="showIcon"
+                :src="resolvedIcon"
+                alt=""
+                class="icon-img"
+                @error="iconFailed = true"
+              />
+              <i v-else class="bi bi-box-seam icon-fallback" aria-hidden="true"></i>
+            </div>
+            <div class="flex-grow-1 min-w-0">
+              <h1 class="h4 mb-1">{{ app.name }}</h1>
+              <p class="text-body-secondary mb-2">{{ app.summary }}</p>
+              <div class="d-flex flex-wrap gap-2">
+                <span v-if="app.developer_name" class="badge rounded-pill fw-normal text-secondary-emphasis bg-secondary-subtle">
+                  {{ app.developer_name }}
+                </span>
+                <span v-if="app.project_license" class="badge rounded-pill fw-normal text-secondary-emphasis bg-secondary-subtle">
+                  <a v-if="licenseLink" :href="licenseLink" target="_blank" rel="noopener" class="badge-link">{{ licenseName }}</a>
+                  <span v-else>{{ licenseName }}</span>
+                </span>
+                <span v-if="app.is_free_license" class="badge rounded-pill fw-normal text-success-emphasis bg-success-subtle">
+                  免费开源
+                </span>
+                <span v-if="app.isMobileFriendly" class="badge rounded-pill fw-normal text-info-emphasis bg-info-subtle">
+                  移动端友好
+                </span>
+              </div>
             </div>
           </div>
-        </div>
-        <div class="action-row">
-          <!-- 已安装：直接显示启动 + 卸载按钮，无下拉 -->
+
+          <!-- 已安装：启动 + 卸载 -->
           <template v-if="connectionOk && isInstalled">
-            <mdui-button
-              variant="tonal"
-              class="run-btn"
-              :loading="taskState.loading"
-              :disabled="taskState.running"
-              @click="onRunClick"
-            >
-              <mdui-icon-play-arrow slot="icon"></mdui-icon-play-arrow>
-              启动
-            </mdui-button>
-            <mdui-button
-              variant="filled"
-              class="uninstall-btn"
-              :loading="taskState.loading"
-              :disabled="taskState.running"
-              @click="onInstallClick"
-            >
-              {{ installLabel }}
-            </mdui-button>
-            <!-- 运行时已连接时也保留手动安装命令入口 -->
-            <mdui-button
-              variant="text"
-              class="manual-install-btn"
-              @click="commandDialogOpen = true"
-            >
-              手动安装
-            </mdui-button>
+            <div class="d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2 flex-shrink-0">
+              <button
+                type="button"
+                class="btn btn-outline-primary"
+                :disabled="taskState.running"
+                @click="onRunClick"
+              >
+                <i class="bi bi-play-fill me-1" aria-hidden="true"></i>
+                启动
+              </button>
+              <button
+                type="button"
+                class="btn btn-primary"
+                :disabled="taskState.running"
+                @click="onInstallClick"
+              >
+                <span v-if="taskState.loading" class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+                {{ installLabel }}
+              </button>
+              <button
+                type="button"
+                class="btn btn-link text-decoration-none"
+                @click="commandDialogOpen = true"
+              >
+                手动安装
+              </button>
+            </div>
           </template>
+
           <!-- 已连接但未安装：远程仓库选择 + 安装按钮 -->
           <template v-else-if="connectionOk">
-            <div class="remote-select-row">
+            <div class="d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2 flex-shrink-0">
               <select
                 v-model="selectedRemote"
-                class="remote-select"
+                class="form-select remote-select"
                 :disabled="taskState.running"
+                aria-label="选择远程仓库"
               >
                 <!-- 仓库列表为空时兜底默认源，保证安装时始终有选源提示 -->
                 <option v-if="remotes.length === 0" value="flathub">flathub（默认源）</option>
@@ -392,446 +554,398 @@ function onFieldFocus(e) {
                   :value="r.name"
                 >{{ r.name }}</option>
               </select>
-              <mdui-button
-                variant="filled"
-                class="install-btn"
-                :loading="taskState.loading"
+              <button
+                type="button"
+                class="btn btn-primary"
                 :disabled="taskState.running"
                 @click="onInstallClick"
               >
+                <span v-if="taskState.loading" class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
                 {{ installLabel }}
-              </mdui-button>
-              <!-- 运行时已连接时也保留手动安装命令入口 -->
-              <mdui-button
-                variant="text"
-                class="manual-install-btn"
+              </button>
+              <button
+                type="button"
+                class="btn btn-link text-decoration-none"
                 @click="commandDialogOpen = true"
               >
                 手动安装
-              </mdui-button>
+              </button>
             </div>
           </template>
+
           <!-- 离线：直接按钮，点击打开手动安装对话框 -->
-          <mdui-button
+          <button
             v-else
-            variant="filled"
-            class="install-btn"
-            :loading="taskState.loading"
+            type="button"
+            class="btn btn-primary flex-shrink-0"
             :disabled="taskState.running"
             @click="onInstallClick"
           >
+            <span v-if="taskState.loading" class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
             手动安装
-          </mdui-button>
+          </button>
+        </div>
       </div>
-      </mdui-card>
 
       <!-- 复制命令对话框 -->
-      <mdui-dialog
-        :open="commandDialogOpen"
+      <AppModal
+        v-model="commandDialogOpen"
         headline="手动安装"
-        close-on-overlay-click
-        close-on-esc
-        @close="commandDialogOpen = false"
+        icon="bi-terminal"
+        size="modal-lg"
       >
-        <p class="dialog-desc">在安装之前，请确保按照 Linux 发行版的设置指南进行操作</p>
+        <p class="text-body-secondary small">在安装之前，请确保按照 Linux 发行版的设置指南进行操作</p>
 
-        <div class="command-fields">
-          <mdui-text-field
-            ref="installInputRef"
-            :value="installCommand"
-            label="安装"
-            readonly
-            variant="outlined"
-            autocomplete="off"
-            @focus="onFieldFocus($event)"
-          >
-            <mdui-button-icon slot="end-icon" @click.stop="copyToClipboard(installCommand)">
-              <mdui-icon-content-copy></mdui-icon-content-copy>
-            </mdui-button-icon>
-          </mdui-text-field>
-          <mdui-text-field
-            ref="runInputRef"
-            :value="runCommand"
-            label="运行"
-            readonly
-            variant="outlined"
-            autocomplete="off"
-            @focus="onFieldFocus($event)"
-          >
-            <mdui-button-icon slot="end-icon" @click="copyToClipboard(runCommand)">
-              <mdui-icon-content-copy></mdui-icon-content-copy>
-            </mdui-button-icon>
-          </mdui-text-field>
+        <div class="d-flex flex-column gap-3">
+          <div>
+            <label class="form-label">安装</label>
+            <CodeInput :code="installCommand" label="安装命令" />
+          </div>
+
+          <div>
+            <label class="form-label">运行</label>
+            <CodeInput :code="runCommand" label="运行命令" />
+          </div>
         </div>
 
         <!-- 未连接运行时时的一键安装提示（运行时已存在时隐藏） -->
-        <mdui-divider v-if="!connectionOk" class="install-divider"></mdui-divider>
+        <template v-if="!connectionOk">
+          <hr class="my-3" />
 
-        <div v-if="!connectionOk" class="install-section">
-          <p class="install-title">尚未安装 FlatpakCN 运行时？</p>
-          <p class="install-desc">在终端执行以下命令即可一键安装并开机自启：</p>
-          <mdui-text-field
-            class="install-cmd"
-            :value="runtimeInstallCommand"
-            label="安装运行时"
-            readonly
-            variant="outlined"
-            autocomplete="off"
-            @focus="onFieldFocus($event)"
-          >
-            <mdui-button-icon slot="end-icon" @click.stop="copyToClipboard(runtimeInstallCommand)">
-              <mdui-icon-content-copy></mdui-icon-content-copy>
-            </mdui-button-icon>
-          </mdui-text-field>
-        </div>
-
-        <mdui-button slot="action" variant="text" @click="commandDialogOpen = false">关闭</mdui-button>
-      </mdui-dialog>
-
-      <!-- 截图 -->
-      <div v-if="screenshots.length > 0" class="screenshots-section">
-        <h2 class="section-title">截图</h2>
-        <div class="screenshot-main">
-          <img
-            :src="screenshots[activeScreenshot]?.src"
-            :alt="screenshots[activeScreenshot]?.caption"
-            class="screenshot-img"
-          />
-        </div>
-        <div v-if="screenshots.length > 1" class="screenshot-thumbs">
-          <div
-            v-for="(shot, i) in screenshots"
-            :key="i"
-            class="screenshot-thumb"
-            :class="{ active: i === activeScreenshot }"
-            @click="activeScreenshot = i"
-          >
-            <img :src="shot.src" :alt="shot.caption" />
+          <div>
+            <p class="fw-medium mb-1">尚未安装 FlatpakCN 运行时？</p>
+            <p class="text-body-secondary small mb-2">在终端执行以下命令即可一键安装并开机自启：</p>
+            <CodeInput :code="runtimeInstallCommand" label="安装运行时" />
           </div>
+        </template>
+
+        <template #footer>
+          <button type="button" class="btn btn-primary" @click="commandDialogOpen = false">关闭</button>
+        </template>
+      </AppModal>
+
+      <!-- 截图：轮播框 -->
+      <section v-if="screenshots.length > 0" class="d-flex flex-column gap-2">
+        <h2 class="h6 fw-semibold mb-0">截图</h2>
+
+        <div class="screenshot-carousel rounded-3">
+          <div
+            class="screenshot-track"
+            :class="{ 'screenshot-track--no-transition': trackNoTransition }"
+            :style="{ transform: `translateX(-${activeScreenshot * 100}%)` }"
+          >
+            <div v-for="(shot, i) in screenshots" :key="i" class="screenshot-slide">
+              <img
+                v-if="!failedShots.has(shot.src)"
+                :src="shot.src"
+                :alt="shot.caption"
+                class="screenshot-img"
+                loading="lazy"
+                decoding="async"
+                @error="markShotFailed(shot.src)"
+              />
+              <div v-else class="img-placeholder">
+                <i class="bi bi-image" aria-hidden="true"></i>
+                <span>{{ shot.caption || '截图加载失败' }}</span>
+              </div>
+            </div>
+          </div>
+
+          <template v-if="screenshots.length > 1">
+            <button
+              type="button"
+              class="carousel-nav carousel-nav--prev"
+              aria-label="上一张截图"
+              @click="prevScreenshot"
+            >
+              <i class="bi bi-chevron-left" aria-hidden="true"></i>
+            </button>
+            <button
+              type="button"
+              class="carousel-nav carousel-nav--next"
+              aria-label="下一张截图"
+              @click="nextScreenshot"
+            >
+              <i class="bi bi-chevron-right" aria-hidden="true"></i>
+            </button>
+
+            <div class="carousel-dots">
+              <button
+                v-for="(shot, i) in screenshots"
+                :key="i"
+                type="button"
+                class="carousel-dot"
+                :class="{ 'carousel-dot--active': i === activeScreenshot }"
+                :aria-label="`第 ${i + 1} 张截图`"
+                @click="goToScreenshot(i)"
+              ></button>
+            </div>
+          </template>
         </div>
-      </div>
+      </section>
 
       <!-- 描述 -->
-      <div v-if="app.description" class="section">
-        <h2 class="section-title">描述</h2>
+      <section v-if="app.description" class="d-flex flex-column gap-2">
+        <h2 class="h6 fw-semibold mb-0">描述</h2>
         <div class="description-content" v-html="app.description"></div>
-      </div>
+      </section>
 
-      <!-- 链接 -->
-      <div v-if="Object.values(urls).some(v => v) || licenseLink" class="section">
-        <h2 class="section-title">链接</h2>
-        <div class="link-list">
-          <a v-if="licenseLink" :href="licenseLink" target="_blank" rel="noopener" class="link-item">
-            <mdui-icon-assignment></mdui-icon-assignment> 许可证
-          </a>
-          <a v-if="urls.homepage" :href="urls.homepage" target="_blank" rel="noopener" class="link-item">
-            <mdui-icon-language></mdui-icon-language> 主页
-          </a>
-          <a v-if="urls.help" :href="urls.help" target="_blank" rel="noopener" class="link-item">
-            <mdui-icon-help-outline></mdui-icon-help-outline> 帮助
-          </a>
-          <a v-if="urls.bugtracker" :href="urls.bugtracker" target="_blank" rel="noopener" class="link-item">
-            <mdui-icon-bug-report></mdui-icon-bug-report> 问题反馈
-          </a>
-          <a v-if="urls.donation" :href="urls.donation" target="_blank" rel="noopener" class="link-item">
-            <mdui-icon-favorite></mdui-icon-favorite> 捐赠
-          </a>
-          <a v-if="urls.vcs_browser" :href="urls.vcs_browser" target="_blank" rel="noopener" class="link-item">
-            <mdui-icon-code></mdui-icon-code> 源码
-          </a>
-          <a v-if="urls.translate" :href="urls.translate" target="_blank" rel="noopener" class="link-item">
-            <mdui-icon-translate></mdui-icon-translate> 翻译
+      <!-- 链接：按类型使用不同按钮配色，便于快速区分 -->
+      <section v-if="linkItems.length" class="d-flex flex-column gap-2">
+        <h2 class="h6 fw-semibold mb-0">链接</h2>
+        <div class="d-flex flex-wrap gap-2">
+          <a
+            v-for="link in linkItems"
+            :key="link.key"
+            :href="link.href"
+            target="_blank"
+            rel="noopener"
+            class="btn btn-sm"
+            :class="link.buttonClass"
+          >
+            <i :class="['bi', link.icon, 'me-1']" aria-hidden="true"></i> {{ link.label }}
           </a>
         </div>
-      </div>
+      </section>
 
-      <!-- 版本历史 -->
-      <div v-if="releases.length > 0" class="section">
-        <h2 class="section-title">版本历史</h2>
-        <div class="release-list">
-          <div v-for="rel in releases" :key="rel.version" class="release-item">
-            <div class="release-header">
-              <span class="release-version">{{ rel.version }}</span>
-              <span v-if="rel.type === 'development'" class="release-badge dev">开发版</span>
-              <span v-if="rel.date" class="release-date">{{ rel.date }}</span>
+      <!-- 版本历史：手风琴，只有带更新说明的版本才可展开 -->
+      <section v-if="releases.length > 0" class="d-flex flex-column gap-2">
+        <h2 class="h6 fw-semibold mb-0">版本历史</h2>
+
+        <div class="accordion release-accordion">
+          <div v-for="(rel, i) in releases" :key="rel.version" class="accordion-item">
+            <template v-if="rel.hasContent">
+              <h3 class="accordion-header">
+                <button
+                  type="button"
+                  class="accordion-button"
+                  :class="{ collapsed: openRelease !== i }"
+                  :aria-expanded="openRelease === i"
+                  @click="expandRelease(i)"
+                >
+                  <span class="fw-semibold">{{ rel.version }}</span>
+                  <span
+                    v-if="rel.type === 'development'"
+                    class="badge rounded-pill text-warning-emphasis bg-warning-subtle ms-2"
+                  >开发版</span>
+                  <span v-if="rel.date" class="text-body-secondary small release-date">{{ rel.date }}</span>
+                </button>
+              </h3>
+
+              <div class="accordion-collapse collapse" :class="{ show: openRelease === i }">
+                <div class="accordion-body release-desc" v-html="rel.description"></div>
+              </div>
+            </template>
+
+            <!-- 没有更新说明：只展示版本号与日期，不提供展开 -->
+            <div v-else class="release-static">
+              <span class="fw-semibold">{{ rel.version }}</span>
+              <span
+                v-if="rel.type === 'development'"
+                class="badge rounded-pill text-warning-emphasis bg-warning-subtle"
+              >开发版</span>
+              <span v-if="rel.date" class="text-body-secondary small ms-auto">{{ rel.date }}</span>
             </div>
-            <div v-if="rel.description" class="release-desc" v-html="rel.description"></div>
           </div>
         </div>
-      </div>
+      </section>
     </template>
   </div>
 </template>
 
 <style scoped>
-.app-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  max-width: 1200px;
-  margin-left: auto;
-  margin-right: auto;
-  min-height: 100vh;
-}
-
-.detail-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.header-title {
-  font-size: 1.25rem;
-  font-weight: 500;
-}
-
-.loading-state {
-  display: flex;
-  justify-content: center;
-  padding: 48px 0;
-}
-
-/* 骨架屏 */
-.skeleton-wrapper {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  animation: skeleton-fade-in 0.3s ease;
-}
-
-@keyframes skeleton-fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-.skeleton-card {
-  border-radius: 16px;
-  overflow: hidden;
-  background: var(--mdui-color-surface-container, #f3edf7);
-  padding: 20px;
-}
-
-.skeleton-info-row {
-  display: flex;
-  gap: 16px;
-  align-items: flex-start;
-}
-
-.skeleton-icon {
-  flex-shrink: 0;
-  width: 64px;
-  height: 64px;
-  border-radius: 16px;
-}
-
-.skeleton-info-body {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.min-w-0 {
   min-width: 0;
 }
 
-.skeleton-line {
-  border-radius: 4px;
+/* 返回按钮：圆形、默认无边框，悬浮/按下用背景色体现 */
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--bs-body-color);
+  background-color: transparent;
 }
 
-.skeleton-meta {
-  display: flex;
-  gap: 6px;
-  margin-top: 4px;
+.back-btn:hover {
+  background-color: var(--bs-secondary-bg);
 }
 
-.skeleton-tag {
-  width: 48px;
-  height: 20px;
-  border-radius: 4px;
+.back-btn:active {
+  /* 按下比悬浮更深一档 */
+  background-color: var(--bs-border-color);
+  color: var(--bs-body-color);
 }
 
-.skeleton-section {
+.back-btn:focus-visible {
+  outline: none;
+  background-color: var(--bs-secondary-bg);
+  box-shadow: 0 0 0 0.25rem rgba(var(--app-primary-rgb), 0.25);
+}
+
+/* ===== 详情页骨架屏：尺寸与真实元素对齐，切换时不产生位移 ===== */.sk-icon {
+  width: 4rem;
+  height: 4rem;
+  border-radius: 1rem;
+}
+
+/* 名称 + 摘要 + 标签，与真实文本块等高（约 84px），避免卡片高度突变 */
+.sk-info {
+  min-height: 5.25rem;
+}
+
+.sk-name {
+  height: 1.5rem;
+}
+
+.sk-summary {
+  height: 0.875rem;
+}
+
+.sk-badge {
+  width: 3.5rem;
+  height: 1.25rem;
+  border-radius: 50rem;
+}
+
+/* 操作区：与真实按钮组同尺寸 */
+.sk-actions {
   display: flex;
   flex-direction: column;
+  gap: 0.5rem;
 }
 
-.skeleton-screenshot {
+.sk-field,
+.sk-button {
   width: 100%;
-  height: 200px;
-  border-radius: 12px;
+  height: 2.375rem;
+  border-radius: 0.375rem;
+}
+
+.sk-link {
+  width: 100%;
+  height: 2.25rem;
+  border-radius: 0.375rem;
+}
+
+/* 区块标题（对应 h2.h6） */
+.sk-title {
+  width: 3.5rem;
+  height: 1.125rem;
+}
+
+.sk-screenshot {
+  width: 100%;
+  height: 360px;
+}
+
+/* 截图轮播的指示器：与真实轮播一样叠在图片底部居中 */
+.sk-shot-frame {
+  position: relative;
+}
+
+.sk-dots {
+  position: absolute;
+  bottom: 0.625rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 0.375rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 50rem;
+  background: rgba(0, 0, 0, 0.32);
+}
+
+.sk-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.sk-text {
+  height: 0.875rem;
+}
+
+/* 链接按钮（btn-sm） */
+.sk-chip {
+  width: 5rem;
+  height: 1.9375rem;
+  border-radius: 0.375rem;
+}
+
+/* 版本历史条目（骨架）：对齐手风琴的标题行 / 内容区 */
+.sk-release-row {
+  padding: 0.625rem 0.875rem;
+}
+
+.sk-release-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 0.875rem;
+  border-top: 1px solid var(--bs-accordion-border-color);
+}
+
+.sk-release-head {
+  width: 6rem;
+  height: 1rem;
 }
 
 @media (min-width: 768px) {
-  .skeleton-screenshot {
-    height: 360px;
+  /* 桌面端操作区为横排：仓库下拉 + 安装按钮 + 手动安装 */
+  .sk-actions {
+    flex-direction: row;
+    align-items: center;
   }
-}
 
-.skeleton-shimmer {
-  background: linear-gradient(
-    90deg,
-    var(--mdui-color-surface-container-highest, #e6e0e9) 25%,
-    var(--mdui-color-surface-container, #f3edf7) 37%,
-    var(--mdui-color-surface-container-highest, #e6e0e9) 63%
-  );
-  background-size: 400% 100%;
-  animation: shimmer 1.4s ease infinite;
-}
+  .sk-field {
+    width: 9rem;
+  }
 
-@keyframes shimmer {
-  0% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
-}
+  .sk-button {
+    width: 4.5rem;
+  }
 
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-  padding: 48px 0;
-  color: var(--mdui-color-on-surface-variant, #49454f);
-}
-
-.info-card {
-  border-radius: 16px;
-  overflow: hidden;
-  background: rgb(var(--mdui-color-primary-container, 245 237 247));
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 16px;
-  padding: 20px;
-}
-
-.info-row {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  flex: 1;
-  min-width: 0;
-}
-
-.install-btn {
-  flex-shrink: 0;
-}
-
-.action-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-.remote-select-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.remote-select {
-  padding: 6px 10px;
-  border: 1px solid var(--mdui-color-outline, #79747e);
-  border-radius: 6px;
-  background: var(--mdui-color-surface-container-high, #ece6f0);
-  color: var(--mdui-color-on-surface, #1d1b20);
-  font-size: 0.875rem;
-  cursor: pointer;
-  outline: none;
-}
-.remote-select:focus-visible {
-  border-color: var(--mdui-color-primary, #6750a4);
-  box-shadow: 0 0 0 1px var(--mdui-color-primary, #6750a4);
-}
-.remote-select:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.run-btn {
-  flex-shrink: 0;
-}
-
-.uninstall-btn {
-  flex-shrink: 0;
+  .sk-link {
+    width: 4rem;
+  }
 }
 
 @media (max-width: 600px) {
-  .info-card {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .install-btn {
-    width: 100%;
-  }
-  .remote-select-row {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .remote-select-row .remote-select {
-    width: 100%;
-  }
-  .screenshot-main {
+  .sk-screenshot {
     height: 50vw;
   }
-  .screenshot-img {
-    width: 100%;
-    height: 100%;
-  }
 }
 
-/* 命令对话框 */
-.dialog-desc {
-  margin: 0 0 16px;
-  font-size: 0.875rem;
-  color: var(--mdui-color-on-surface-variant, #49454f);
-  line-height: 1.5;
+.empty-state {
+  color: var(--bs-secondary-color);
 }
 
-/* 一键安装运行时提示 */
-.install-divider {
-  margin: 4px 0 16px;
+.empty-icon {
+  font-size: 3rem;
+  opacity: 0.4;
 }
 
-.install-section {
-  border-radius: 12px;
-  background: var(--mdui-color-surface-container-high);
-}
-
-.install-title {
-  margin: 0 0 4px;
-  font-size: 0.9rem;
-  font-weight: 500;
-}
-
-.install-desc {
-  margin: 0 0 12px;
-  font-size: 0.8rem;
-  color: var(--mdui-color-on-surface-variant);
-}
-
-.install-cmd {
-  width: 100%;
-  font-family: 'Fira Code', 'Cascadia Code', 'JetBrains Mono', monospace;
-}
-
-.command-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.command-fields mdui-text-field {
-  width: 100%;
-  font-family: 'Fira Code', 'Cascadia Code', 'JetBrains Mono', monospace;
+/* 顶部信息卡：阴影与圆角同 AppCard 保持一致 */
+.info-card {
+  border-radius: var(--app-radius);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.06);
 }
 
 .info-icon {
-  flex-shrink: 0;
-  width: 64px;
-  height: 64px;
+  width: 4rem;
+  height: 4rem;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(var(--mdui-color-on-primary-container, 28 27 31), 0.08);
-  border-radius: 16px;
+  /* 用次级底色：图标加载失败时占位图标也能看出是一个方框 */
+  background: var(--bs-secondary-bg);
+  border-radius: 1rem;
   overflow: hidden;
 }
 
@@ -842,226 +956,168 @@ function onFieldFocus(e) {
 }
 
 .icon-fallback {
-  font-size: 32px;
-  color: rgb(var(--mdui-color-on-primary-container, var(--mdui-color-primary, #1976d2)));
+  font-size: 2rem;
+  color: var(--bs-secondary-color);
 }
 
-.info-body {
-  flex: 1;
-  min-width: 0;
-}
-
-.app-name {
-  margin: 0 0 4px 0;
-  font-size: 1.25rem;
-  font-weight: 600;
-  color: rgb(var(--mdui-color-on-primary-container, 28 27 31));
-}
-
-.app-summary {
-  margin: 0 0 8px 0;
-  font-size: 0.875rem;
-  color: rgb(var(--mdui-color-on-primary-container, 28 27 31));
-  line-height: 1.4;
-  opacity: 0.8;
-}
-
-.info-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.meta-tag {
-  font-size: 0.75rem;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: rgba(128, 128, 128, 0.1);
-}
-
-.meta-tag a {
-  color: var(--mdui-color-primary, #1976d2);
+.badge-link {
+  color: inherit;
   text-decoration: none;
 }
 
-.meta-tag a:hover {
+.badge-link:hover {
   text-decoration: underline;
 }
 
-.free-tag {
-  background: rgba(76, 175, 80, 0.12);
-  color: #2e7d32;
+.remote-select {
+  width: auto;
+  min-width: 9rem;
 }
 
-.mobile-tag {
-  background: rgba(33, 150, 243, 0.12);
-  color: #1565c0;
-}
-
-.section-title {
-  margin: 0 0 8px 0;
-  font-size: 1rem;
-  font-weight: 600;
-  color: var(--mdui-color-on-surface, #1c1b1f);
-}
-
-/* 截图 */
-.screenshots-section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.screenshot-main {
-  border-radius: 12px;
+/* 截图轮播框 */
+.screenshot-carousel {
+  /* 轮播框底色，图片占位样式复用同一个变量，保证两者一致 */
+  --shot-bg: var(--bs-secondary-bg);
+  position: relative;
   overflow: hidden;
-  background: rgba(128, 128, 128, 0.05);
+  background: var(--shot-bg);
+}
+
+.screenshot-track {
+  display: flex;
   height: 360px;
+  /* 平移切换动画 */
+  transition: transform 0.5s ease;
+}
+
+/* 跨多张跳转时临时关掉过渡，避免长距离滑动 */
+.screenshot-track--no-transition {
+  transition: none;
+}
+
+.screenshot-slide {
+  flex: 0 0 100%;
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
 }
 
 .screenshot-img {
   height: 100%;
   width: auto;
+  max-width: 100%;
   display: block;
   object-fit: contain;
 }
 
-.screenshot-thumbs {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 4px 0;
-}
-
-.screenshot-thumb {
-  flex-shrink: 0;
-  width: 80px;
-  height: 45px;
-  border-radius: 8px;
-  overflow: hidden;
-  cursor: pointer;
-  border: 2px solid transparent;
-  opacity: 0.6;
-  transition: all 0.2s;
-}
-
-.screenshot-thumb.active {
-  border-color: rgb(var(--mdui-color-primary, 25 118 210));
-  opacity: 1;
-}
-
-.screenshot-thumb:hover {
-  opacity: 0.85;
-}
-
-.screenshot-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-/* 描述 */
-.section {
+/* 图片加载失败的占位样式（截图 / 应用图标共用观感） */
+.img-placeholder {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  height: 100%;
+  padding: 1rem;
+  text-align: center;
+  color: var(--bs-secondary-color);
+  /* 与轮播框底色保持一致 */
+  background: var(--shot-bg);
 }
 
+.img-placeholder i {
+  font-size: 2.5rem;
+  opacity: 0.5;
+}
+
+.img-placeholder span {
+  font-size: 0.875rem;
+  line-height: 1.4;
+  max-width: 90%;
+}
+
+/* 左右切换按钮使用全局 .carousel-nav（与首页轮播同一套样式） */
+
+/* 指示器使用全局 .carousel-dots / .carousel-dot（与首页轮播同一套样式） */
+
+/* 描述 */
 .description-content {
   font-size: 0.875rem;
   line-height: 1.6;
-  color: var(--mdui-color-on-surface-variant, #49454f);
+  color: var(--bs-secondary-color);
 }
 
 .description-content :deep(p) {
-  margin: 0 0 8px 0;
+  margin: 0 0 0.5rem 0;
 }
 
 .description-content :deep(ul) {
-  margin: 0 0 8px 0;
-  padding-left: 20px;
+  margin: 0 0 0.5rem 0;
+  padding-left: 1.25rem;
 }
 
 .description-content :deep(li) {
-  margin-bottom: 4px;
+  margin-bottom: 0.25rem;
 }
 
-/* 链接 */
-.link-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+/* 版本历史：手风琴。圆角用 Bootstrap 默认值：外圆角（--bs-accordion-border-radius）
+   与按钮内圆角（--bs-accordion-inner-border-radius）是一对变量，只调大外圆角会让
+   按钮的不透明背景盖住四个角的边框。 */
+.release-accordion {
+  --bs-accordion-btn-padding-y: 0.625rem;
+  --bs-accordion-btn-padding-x: 0.875rem;
+  --bs-accordion-body-padding-y: 0.75rem;
+  --bs-accordion-body-padding-x: 0.875rem;
 }
 
-.link-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  border-radius: 8px;
-  background: rgba(128, 128, 128, 0.08);
-  color: var(--mdui-color-primary, #1976d2);
-  text-decoration: none;
-  font-size: 0.875rem;
-  transition: background 0.2s;
-}
-
-.link-item:hover {
-  background: rgba(128, 128, 128, 0.15);
-}
-
-/* 版本历史 */
-.release-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.release-item {
-  padding: 12px;
-  border-radius: 12px;
-  background: rgba(128, 128, 128, 0.05);
-}
-
-.release-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-
-.release-version {
-  font-weight: 600;
-  font-size: 0.9rem;
-}
-
-.release-badge {
-  font-size: 0.7rem;
-  padding: 1px 6px;
-  border-radius: 4px;
-}
-
-.release-badge.dev {
-  background: rgba(255, 152, 0, 0.15);
-  color: #e65100;
+/* 日期靠右占满剩余空间，箭头固定间距跟在后面 */
+.release-accordion .accordion-button::after {
+  margin-left: 0.75rem;
 }
 
 .release-date {
-  font-size: 0.8rem;
-  color: var(--mdui-color-on-surface-variant, #49454f);
+  margin-left: auto;
+}
+
+/* 没有更新说明的条目：与可展开项同高同底色，只是不带箭头、不可点击 */
+.release-static {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.625rem 0.875rem;
+  color: var(--bs-accordion-btn-color);
+  background-color: var(--bs-accordion-btn-bg);
 }
 
 .release-desc {
   font-size: 0.8rem;
-  color: var(--mdui-color-on-surface-variant, #49454f);
+  color: var(--bs-secondary-color);
   line-height: 1.5;
 }
 
 .release-desc :deep(ul) {
-  margin: 4px 0 0 0;
-  padding-left: 16px;
+  margin: 0.25rem 0 0 0;
+  padding-left: 1rem;
+}
+
+.release-desc :deep(p:last-child) {
+  margin-bottom: 0;
+}
+
+@media (max-width: 600px) {
+  .remote-select {
+    width: 100%;
+  }
+
+  .screenshot-track {
+    height: 50vw;
+  }
+
+  .screenshot-img {
+    width: 100%;
+    height: 100%;
+  }
 }
 </style>

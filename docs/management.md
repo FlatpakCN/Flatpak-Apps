@@ -35,7 +35,7 @@
 
 ### 状态处理
 
-- **加载中**：显示 `mdui-linear-progress` 进度条
+- **加载中**：显示骨架屏（`.app-skeleton`）占位卡片
 - **空状态**：无已安装应用时显示空状态提示
 - **错误**：请求失败时顶部显示错误卡片
 
@@ -153,6 +153,6 @@ onMounted → checkConnection → fetchRemotes() → remotes[]
 所有管理页面统一的错误处理策略：
 
 - 每个 API 调用包裹在 `try/catch` 中
-- 错误信息通过 `error` ref 展示在页面顶部的 `mdui-card` 中（红色背景）
+- 错误信息通过 snackbar 轻提示展示在页面底部
 - 操作按钮在请求期间保持 `loading` 状态，防止重复提交
 - 空状态和错误状态互斥显示

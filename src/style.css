@@ -1,9 +1,436 @@
+/* ==========================================================================
+   全局样式：Bootstrap 5 基础之上的一层应用主题
+   - 通过 --app-primary 系列变量让主色可以运行时切换（图标主色调 / 用户设置）
+   - 明暗模式交给 Bootstrap 5.3 的 data-bs-theme
+   ========================================================================== */
+
+:root {
+  /* 主色：FlatpakCN 品牌蓝，由 services/theme.js 在运行时覆盖 */
+  --app-primary: #00449e;
+  --app-primary-rgb: 0, 68, 158;
+  --app-primary-contrast: #ffffff;
+  --app-primary-hover: #003c8b;
+  --app-primary-active: #00357b;
+  --app-primary-soft: rgba(0, 68, 158, 0.14);
+
+  --app-radius: 0.75rem;
+  /* 顶部导航栏高度：与 FlatpakCN 官网一致（官网 Navbar 上下各 1rem 内边距，
+     其布局里用 padding-top: 76px 为导航栏留位，即 76px） */
+  --app-navbar-height: 4.75rem;
+  /* 移动端底部导航栏高度 */
+  --app-bottom-nav-height: 3.75rem;
+}
+
+html,
 body {
-    height: 100%;
-    padding: 0!important;
-    margin: 0!important;
+  height: 100%;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+body {
+  overflow: hidden; /* 滚动条交给 .main-content */
+}
+
+#app {
+  height: 100vh;
 }
 
 .main-content {
-    margin-bottom: 80px;
+  min-height: 0; /* flex 子项可收缩，保证自身滚动 */
+}
+
+/* --------------------------------------------------------------------------
+   主色覆盖：让 Bootstrap 组件跟随 --app-primary
+   -------------------------------------------------------------------------- */
+
+.btn-primary {
+  --bs-btn-bg: var(--app-primary);
+  --bs-btn-border-color: var(--app-primary);
+  --bs-btn-color: var(--app-primary-contrast);
+  --bs-btn-hover-bg: var(--app-primary-hover);
+  --bs-btn-hover-border-color: var(--app-primary-hover);
+  --bs-btn-hover-color: var(--app-primary-contrast);
+  --bs-btn-active-bg: var(--app-primary-active);
+  --bs-btn-active-border-color: var(--app-primary-active);
+  --bs-btn-active-color: var(--app-primary-contrast);
+  --bs-btn-disabled-bg: var(--app-primary);
+  --bs-btn-disabled-border-color: var(--app-primary);
+  --bs-btn-disabled-color: var(--app-primary-contrast);
+  --bs-btn-focus-shadow-rgb: var(--app-primary-rgb);
+}
+
+.btn-outline-primary {
+  --bs-btn-color: var(--app-primary);
+  --bs-btn-border-color: var(--app-primary);
+  --bs-btn-hover-bg: var(--app-primary);
+  --bs-btn-hover-border-color: var(--app-primary);
+  --bs-btn-hover-color: var(--app-primary-contrast);
+  --bs-btn-active-bg: var(--app-primary-active);
+  --bs-btn-active-border-color: var(--app-primary-active);
+  --bs-btn-active-color: var(--app-primary-contrast);
+  --bs-btn-disabled-color: var(--app-primary);
+  --bs-btn-disabled-border-color: var(--app-primary);
+  --bs-btn-focus-shadow-rgb: var(--app-primary-rgb);
+}
+
+.btn-link {
+  --bs-btn-color: var(--app-primary);
+  --bs-btn-hover-color: var(--app-primary-hover);
+  --bs-btn-active-color: var(--app-primary-active);
+}
+
+/* 深色模式下 Bootstrap 未调整 outline-secondary 的按钮色，这里补上以保证对比度 */
+[data-bs-theme='dark'] .btn-outline-secondary {
+  --bs-btn-color: #adb5bd;
+  --bs-btn-border-color: #6c757d;
+  --bs-btn-hover-bg: #6c757d;
+  --bs-btn-hover-border-color: #6c757d;
+  --bs-btn-hover-color: #ffffff;
+  --bs-btn-active-bg: #5c636a;
+  --bs-btn-active-border-color: #5c636a;
+  --bs-btn-active-color: #ffffff;
+  --bs-btn-disabled-color: #6c757d;
+  --bs-btn-disabled-border-color: #495057;
+  --bs-btn-focus-shadow-rgb: 108, 117, 125;
+}
+
+/* 主色是深蓝（#00449e），在深色底上几乎看不见，深色模式统一提亮 */
+[data-bs-theme='dark'] .btn-outline-primary {
+  --bs-btn-color: #6ea8fe;
+  --bs-btn-border-color: #6ea8fe;
+  --bs-btn-hover-bg: #6ea8fe;
+  --bs-btn-hover-border-color: #6ea8fe;
+  --bs-btn-hover-color: #10131a;
+  --bs-btn-active-bg: #8bb9fe;
+  --bs-btn-active-border-color: #8bb9fe;
+  --bs-btn-active-color: #10131a;
+  --bs-btn-disabled-color: #6ea8fe;
+  --bs-btn-disabled-border-color: #3d6bb0;
+  --bs-btn-focus-shadow-rgb: 110, 168, 254;
+}
+
+/* btn-dark 的底色（#212529）在深色模式下与页面底色相同，提亮一档以免看不见轮廓 */
+[data-bs-theme='dark'] .btn-dark {
+  --bs-btn-bg: #343a40;
+  --bs-btn-border-color: #495057;
+  --bs-btn-hover-bg: #3f474e;
+  --bs-btn-hover-border-color: #5c636a;
+  --bs-btn-active-bg: #495057;
+  --bs-btn-active-border-color: #6c757d;
+  --bs-btn-disabled-bg: #343a40;
+  --bs-btn-disabled-border-color: #495057;
+}
+
+[data-bs-theme='dark'] .input-group-text {
+  color: #adb5bd;
+}
+
+[data-bs-theme='dark'] .page-link {
+  --bs-pagination-color: #adb5bd;
+  --bs-pagination-hover-color: #ffffff;
+  --bs-pagination-border-color: #495057;
+  --bs-pagination-hover-bg: #343a40;
+  --bs-pagination-hover-border-color: #495057;
+  --bs-pagination-disabled-color: #6c757d;
+  --bs-pagination-disabled-border-color: #495057;
+}
+
+.text-primary {
+  color: var(--app-primary) !important;
+}
+
+.bg-primary {
+  background-color: var(--app-primary) !important;
+}
+
+.border-primary {
+  border-color: var(--app-primary) !important;
+}
+
+.text-bg-primary {
+  background-color: var(--app-primary) !important;
+  color: var(--app-primary-contrast) !important;
+}
+
+.form-control:focus,
+.form-select:focus {
+  border-color: var(--app-primary);
+  box-shadow: 0 0 0 0.25rem rgba(var(--app-primary-rgb), 0.25);
+}
+
+.form-check-input:checked {
+  background-color: var(--app-primary);
+  border-color: var(--app-primary);
+}
+
+.form-check-input:focus {
+  border-color: var(--app-primary);
+  box-shadow: 0 0 0 0.25rem rgba(var(--app-primary-rgb), 0.25);
+}
+
+.form-range::-webkit-slider-thumb {
+  background-color: var(--app-primary);
+}
+
+.nav-pills {
+  --bs-nav-pills-link-active-bg: var(--app-primary);
+  --bs-nav-pills-link-active-color: var(--app-primary-contrast);
+}
+
+.nav-tabs {
+  --bs-nav-tabs-link-active-color: var(--app-primary);
+}
+
+.nav-link {
+  --bs-nav-link-color: var(--bs-body-color);
+  --bs-nav-link-hover-color: var(--app-primary);
+}
+
+a {
+  color: var(--app-primary);
+}
+
+.progress {
+  --bs-progress-bar-bg: var(--app-primary);
+}
+
+.page-link {
+  --bs-pagination-color: var(--app-primary);
+  --bs-pagination-hover-color: var(--app-primary-hover);
+  --bs-pagination-focus-color: var(--app-primary-hover);
+  --bs-pagination-active-bg: var(--app-primary);
+  --bs-pagination-active-border-color: var(--app-primary);
+  --bs-pagination-focus-box-shadow: 0 0 0 0.25rem rgba(var(--app-primary-rgb), 0.25);
+}
+
+.accordion {
+  --bs-accordion-btn-focus-box-shadow: 0 0 0 0.25rem rgba(var(--app-primary-rgb), 0.25);
+  --bs-accordion-active-color: var(--app-primary);
+  --bs-accordion-active-bg: var(--app-primary-soft);
+}
+
+/* --------------------------------------------------------------------------
+   通用工具类
+   -------------------------------------------------------------------------- */
+
+/* ==========================================================================
+   动画
+   Bootstrap 自带的过渡（按钮、表单、导航、手风琴等）保持开启，
+   下面只补充应用自己的两个关键帧动画。
+   ========================================================================== */
+
+/* 旋转动画（同步/加载图标） */
+@keyframes app-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spinning {
+  display: inline-block;
+  animation: app-spin 1s linear infinite;
+}
+
+/* 图标按钮：正方形、无多余内边距 */
+.app-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+}
+
+.app-icon-btn.btn-sm {
+  width: 1.875rem;
+  height: 1.875rem;
+}
+
+/* 页面根容器：统一的纵向间距 */
+.app-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* 空状态 */
+.empty-state {
+  color: var(--bs-secondary-color);
+}
+
+.empty-state .empty-icon,
+.empty-icon {
+  font-size: 3rem;
+  line-height: 1;
+  opacity: 0.4;
+}
+
+/* 文本截断 */
+.line-clamp-1,
+.line-clamp-2,
+.line-clamp-3 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.line-clamp-1 {
+  -webkit-line-clamp: 1;
+}
+
+.line-clamp-2 {
+  -webkit-line-clamp: 2;
+}
+
+.line-clamp-3 {
+  -webkit-line-clamp: 3;
+}
+
+/* 等宽字体（命令、任务 ID） */
+.font-monospace {
+  font-family: 'Fira Code', 'Cascadia Code', 'JetBrains Mono', ui-monospace, monospace;
+}
+
+/* ==========================================================================
+   轮播框通用控件（首页轮播与应用详情截图轮播共用，保证两处完全一致）
+   ========================================================================== */
+.carousel-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
+  color: #212529;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+  cursor: pointer;
+}
+
+/* 悬浮/按下：背景变深（原来 btn-light 的反馈，首页与详情页统一使用） */
+.carousel-nav:hover {
+  background: #e9ecef;
+}
+
+.carousel-nav:active {
+  background: #dee2e6;
+}
+
+.carousel-nav--prev {
+  left: 0.75rem;
+}
+
+.carousel-nav--next {
+  right: 0.75rem;
+}
+
+/* 指示器：半透明深色底 + 白点。
+   首页轮播背景是浅色渐变，详情页截图是任意图片（常见深色 UI），
+   加一层深色底可以保证两种场景下都看得清。 */
+.carousel-dots {
+  position: absolute;
+  bottom: 0.625rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  display: flex;
+  gap: 0.375rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 50rem;
+  background: rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(2px);
+}
+
+.carousel-dot {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+  cursor: pointer;
+}
+
+.carousel-dot--active {
+  width: 18px;
+  border-radius: 3px;
+  background: #ffffff;
+}
+
+/* 骨架屏微光 */
+@keyframes app-shimmer {
+  0% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.app-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--bs-secondary-bg) 25%,
+    var(--bs-tertiary-bg) 37%,
+    var(--bs-secondary-bg) 63%
+  );
+  background-size: 400% 100%;
+  animation: app-shimmer 1.4s ease infinite;
+  border-radius: 0.5rem;
+}
+
+/* 页面切换加载遮罩 */
+.loading-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.3);
+  z-index: 2000;
+}
+
+/* Toast 容器：移动端底部居中（避让浮动按钮），桌面端右下角 */
+.toast-host {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--app-bottom-nav-height) + 1rem);
+  z-index: 1080;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: max-content;
+  max-width: min(92vw, 22rem);
+  pointer-events: none;
+}
+
+.toast-host .toast {
+  pointer-events: auto;
+}
+
+@media (min-width: 768px) {
+  .toast-host {
+    left: auto;
+    right: 1.5rem;
+    transform: none;
+    bottom: 1.5rem;
+  }
+}
+
+/* 移动端底部导航是 fixed 的，页脚自己留出这段高度（见 AppFooter.vue），
+   这样黑色页脚会一直延伸到导航下方，不会中间空一条。 */
+
+/* 修复 Bootstrap 模态在移动端的圆角观感 */
+.modal-content {
+  border-radius: var(--app-radius);
 }

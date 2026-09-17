@@ -9,6 +9,27 @@
     <meta name="keywords" content="Flathub,Linux,Flatpak,应用商店">
     <meta property="og:title" content="FlathubCN Apps - 扁平包 Linux 应用商店">
     <meta property="og:description" content="FlathubCN Apps - 扁平包 Linux 应用商店，浏览和搜索 Flatpak 应用">
+    <meta name="color-scheme" content="light dark">
+    <script>
+      // 首屏前确定明暗模式，避免闪烁（与 services/theme.js 的 resolveTheme 保持一致）
+      (function () {
+        var theme = 'auto';
+        try {
+          theme = localStorage.getItem('theme') || 'auto';
+        } catch (e) { /* 隐私模式下忽略 */ }
+        var dark = theme === 'dark' ||
+          (theme !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
+
+        var primary = null;
+        try {
+          primary = localStorage.getItem('color_scheme');
+        } catch (e) { /* 隐私模式下忽略 */ }
+        if (primary) {
+          document.documentElement.style.setProperty('--app-primary', primary);
+        }
+      })();
+    </script>
     <script charset="UTF-8" id="LA_COLLECT" src="//sdk.51.la/js-sdk-pro.min.js"></script>
     <script>LA.init({id:"3R3LTySKqkdj0LnC",ck:"3R3LTySKqkdj0LnC",autoTrack:true,hashMode:true,screenRecord:true})</script>
   </head>

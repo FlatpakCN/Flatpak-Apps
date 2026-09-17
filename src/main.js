@@ -1,16 +1,14 @@
 import { createApp } from 'vue'
-import 'mdui/mdui.css'
-import 'mdui'
+import 'bootstrap/dist/css/bootstrap.min.css'
+import 'bootstrap-icons/font/bootstrap-icons.css'
 import './style.css'
 import App from './App.vue'
 import router from './router'
-import { setTheme as mduiSetTheme, setColorScheme as mduiSetColorScheme } from 'mdui'
-import config from './services/config.js'
+import { initAppearance } from './services/config.js'
+
+// 先恢复主题与主色，避免首屏闪烁
+initAppearance()
 
 const app = createApp(App)
 app.use(router)
 app.mount('#app')
-
-// 恢复主题设置
-mduiSetTheme(config.theme)
-mduiSetColorScheme(config.colorScheme)

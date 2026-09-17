@@ -1,35 +1,14 @@
 <script setup>
-import '@mdui/icons/explore.js';
-import '@mdui/icons/filter-alt.js';
-import '@mdui/icons/manage-accounts.js';
-import '@mdui/icons/search.js';
-import '@mdui/icons/sync.js';
-import '@mdui/icons/check-circle.js';
-import '@mdui/icons/wifi-off.js';
-import '@mdui/icons/close.js';
-import '@mdui/icons/refresh.js';
-import '@mdui/icons/download.js';
-import '@mdui/icons/delete.js';
-import '@mdui/icons/update.js';
-import '@mdui/icons/link.js';
-import '@mdui/icons/link-off.js';
-import '@mdui/icons/play-arrow.js';
-import '@mdui/icons/tune.js';
-import '@mdui/icons/folder-open.js';
-import '@mdui/icons/build.js';
-import '@mdui/icons/archive.js';
-import '@mdui/icons/schedule.js';
-import '@mdui/icons/error.js';
-import '@mdui/icons/cancel.js';
-import '@mdui/icons/visibility.js';
-import '@mdui/icons/delete-sweep.js';
-import '@mdui/icons/content-copy.js';
-import '@mdui/icons/info.js';
-import { snackbar } from 'mdui/functions/snackbar.js';
+import { snackbar } from './services/toast.js';
 import { useRouter, useRoute } from 'vue-router';
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
+import AppModal from './components/AppModal.vue';
+import AppFooter from './components/AppFooter.vue';
+import CodeInput from './components/CodeInput.vue';
+import ToastHost from './components/ToastHost.vue';
+import DialogHost from './components/DialogHost.vue';
 
 const router = useRouter();
 const route = useRoute();
@@ -68,6 +47,14 @@ function dismissSystemNotice() {
   }
 }
 
+// ===== 导航 =====
+const navItems = [
+  { value: 'browse', label: '浏览', icon: 'bi-compass', to: '/' },
+  { value: 'filter', label: '筛选', icon: 'bi-funnel', to: '/filter/all' },
+  { value: 'search', label: '搜索', icon: 'bi-search', to: '/search' },
+  { value: 'manage', label: '管理', icon: 'bi-gear', to: '/manage/apps' },
+];
+
 const activeNav = computed(() => {
   if (route.path.startsWith('/filter')) return 'filter';
   if (route.path.startsWith('/search')) return 'search';
@@ -75,22 +62,6 @@ const activeNav = computed(() => {
   if (route.path.startsWith('/manage')) return 'manage';
   return '';
 });
-
-function onNavChange(e) {
-  const val = e.target.value;
-  if (!val) return;
-  const currentNav = activeNav.value;
-  if (val === currentNav) return;
-  if (val === 'filter') {
-    router.push('/filter/all');
-  } else if (val === 'search') {
-    router.push('/search');
-  } else if (val === 'manage') {
-    router.push('/manage/apps');
-  } else {
-    router.push('/');
-  }
-}
 
 const showLoading = ref(false);
 const loadingTimer = ref(null);
@@ -175,32 +146,31 @@ async function checkConnection({ immediate = false } = {}) {
   connectionStatus.value.checking = false;
 }
 
+/** 浮动按钮配色：连接中 / 已连接 / 未连接 */
 const fabClass = computed(() => {
-  if (connectionStatus.value.checking) return 'status-fab checking';
-  if (connectionStatus.value.ok) return 'status-fab ok';
-  return 'status-fab fail';
+  if (connectionStatus.value.checking) return 'btn-secondary';
+  if (connectionStatus.value.ok) return 'btn-success';
+  return 'btn-danger';
+});
+
+/** 顶部导航栏内的状态按钮配色（蓝底上用浅色描边，未连接时才用警示色） */
+const statusButtonClass = computed(() => {
+  if (connectionStatus.value.checking || connectionStatus.value.ok) return 'btn-outline-light';
+  return 'btn-danger';
+});
+
+const statusIconName = computed(() => {
+  if (connectionStatus.value.checking) return 'bi-arrow-repeat';
+  return connectionStatus.value.ok ? 'bi-check-circle-fill' : 'bi-wifi-off';
+});
+
+const statusText = computed(() => {
+  if (connectionStatus.value.checking) return '正在连接运行时服务...';
+  return connectionStatus.value.ok ? '运行时服务已连接' : '运行时服务未连接';
 });
 
 // 未安装运行时时展示的一键安装命令
 const installCommand = 'curl -fsSL https://cnb.cool/FlatpakCN/Flatpak-Runtime/-/git/raw/master/scripts/install.sh | sudo sh';
-
-async function copyInstallCommand() {
-  try {
-    await navigator.clipboard.writeText(installCommand);
-    snackbar({ message: '安装命令已复制到剪贴板' });
-  } catch {
-    snackbar({ message: '复制失败，请手动选择命令复制' });
-  }
-}
-
-/** 命令框聚焦时全选文本，便于一键复制 */
-function onFieldFocus(e) {
-  const field = e.target;
-  const input = field.shadowRoot?.querySelector('input');
-  if (input) {
-    requestAnimationFrame(() => input.select());
-  }
-}
 
 // ===== 任务队列 =====
 const statusDialog = ref(false);
@@ -327,31 +297,43 @@ function taskAppName(task) {
 
 function taskTypeIconName(type) {
   const map = {
-    install: 'mdui-icon-download',
-    remove: 'mdui-icon-delete',
-    update: 'mdui-icon-update',
-    'remote-add': 'mdui-icon-link',
-    'remote-delete': 'mdui-icon-link-off',
-    run: 'mdui-icon-play-arrow',
-    override: 'mdui-icon-tune',
-    'build-init': 'mdui-icon-folder-open',
-    build: 'mdui-icon-build',
-    'build-bundle': 'mdui-icon-archive',
+    install: 'bi-download',
+    remove: 'bi-trash',
+    update: 'bi-arrow-up-circle',
+    'remote-add': 'bi-link-45deg',
+    'remote-delete': 'bi-link-45deg',
+    run: 'bi-play-fill',
+    override: 'bi-sliders',
+    'build-init': 'bi-folder2-open',
+    build: 'bi-hammer',
+    'build-bundle': 'bi-archive',
   };
   // 兜底：避免返回空串导致 Vue 创建无效 vnode 的警告
-  return map[type] || 'mdui-icon-circle';
+  return map[type] || 'bi-circle';
 }
 
 function taskStatusIconName(status) {
   const map = {
-    pending: 'mdui-icon-schedule',
-    running: 'mdui-icon-sync',
-    completed: 'mdui-icon-check-circle',
-    failed: 'mdui-icon-error',
-    cancelled: 'mdui-icon-cancel',
+    pending: 'bi-clock',
+    running: 'bi-arrow-repeat',
+    completed: 'bi-check-circle',
+    failed: 'bi-exclamation-circle',
+    cancelled: 'bi-x-circle',
   };
   // 兜底：避免返回空串导致 Vue 创建无效 vnode 的警告
-  return map[status] || 'mdui-icon-circle';
+  return map[status] || 'bi-circle';
+}
+
+/** 任务状态对应的文字色 */
+function taskStatusColor(status) {
+  const map = {
+    pending: 'secondary',
+    running: 'primary',
+    completed: 'success',
+    failed: 'danger',
+    cancelled: 'secondary',
+  };
+  return map[status] || 'secondary';
 }
 
 // ===== 实时终端日志（xterm.js 终端模拟器）=====
@@ -513,676 +495,436 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="app-layout">
-    <main class="main-content">
-      <router-view />
+  <div class="app-layout d-flex flex-column vh-100">
+    <!-- 桌面端顶部导航 -->
+    <nav class="navbar app-navbar d-none d-md-flex">
+      <div class="container-xl flex-nowrap">
+        <router-link class="app-navbar__brand d-flex align-items-center gap-2 me-4" to="/">
+          <img src="/logo-white.svg" alt="" width="26" height="26" />
+          Flatpak Apps
+        </router-link>
+
+        <ul class="navbar-nav flex-row">
+          <li v-for="item in navItems" :key="item.value" class="nav-item">
+            <router-link
+              class="app-navbar__link nav-link d-flex align-items-center gap-2"
+              :class="{ active: activeNav === item.value }"
+              :to="item.to"
+            >
+              <i :class="['bi', item.icon]" aria-hidden="true"></i>
+              {{ item.label }}
+            </router-link>
+          </li>
+        </ul>
+
+        <button
+          type="button"
+          class="btn btn-sm ms-auto d-flex align-items-center gap-2 app-navbar__status"
+          :class="statusButtonClass"
+          :title="statusText"
+          @click="openStatusDialog"
+        >
+          <i :class="['bi', statusIconName, { spinning: connectionStatus.checking }]" aria-hidden="true"></i>
+          <span class="d-none d-lg-inline">运行时</span>
+        </button>
+      </div>
+    </nav>
+
+    <main class="main-content flex-grow-1 overflow-auto">
+      <div class="app-content container-xl py-3 py-md-4">
+        <router-view />
+      </div>
+      <AppFooter />
     </main>
 
-    <!-- 浮动操作按钮：运行时状态（所有页面可见） -->
-    <mdui-fab
+    <!-- 移动端底部导航（与顶部导航同一套配色） -->
+    <nav class="navbar app-navbar fixed-bottom app-bottom-nav d-md-none p-0">
+      <div class="d-flex w-100 h-100">
+        <router-link
+          v-for="item in navItems"
+          :key="item.value"
+          class="app-bottom-nav__item d-flex flex-column align-items-center justify-content-center flex-fill text-decoration-none gap-1"
+          :class="{ active: activeNav === item.value }"
+          :to="item.to"
+        >
+          <i :class="['bi', item.icon, 'fs-5']" aria-hidden="true"></i>
+          <span class="app-bottom-nav__label">{{ item.label }}</span>
+        </router-link>
+      </div>
+    </nav>
+
+    <!-- 移动端浮动按钮：运行时状态 -->
+    <button
+      type="button"
+      class="btn rounded-circle shadow status-fab d-md-none"
       :class="fabClass"
+      :title="statusText"
+      :aria-label="statusText"
       @click="openStatusDialog"
     >
-      <mdui-icon-sync v-if="connectionStatus.checking" slot="icon" class="spinning"></mdui-icon-sync>
-      <mdui-icon-check-circle v-else-if="connectionStatus.ok" slot="icon"></mdui-icon-check-circle>
-      <mdui-icon-wifi-off v-else slot="icon"></mdui-icon-wifi-off>
-    </mdui-fab>
+      <i :class="['bi', statusIconName, { spinning: connectionStatus.checking }]" aria-hidden="true"></i>
+    </button>
 
     <!-- 运行时状态对话框 -->
-    <mdui-dialog
-      v-if="statusDialog"
-      open
-      class="status-dialog"
+    <AppModal
+      v-model="statusDialog"
+      headline="运行时状态"
+      icon="bi-hdd-stack"
+      size="modal-lg"
+      scrollable
       @close="closeStatusDialog"
-      closeOnEsc
-      closeOnOverlayClick
     >
-      <mdui-icon-sync slot="icon"></mdui-icon-sync>
-      <span slot="headline">运行时状态</span>
-
       <!-- 连接状态 -->
-      <div class="connection-section">
-        <div
-          class="connection-row"
-          :class="connectionStatus.checking ? 'state-checking' : connectionStatus.ok ? 'state-ok' : 'state-fail'"
-        >
-          <mdui-icon-sync
-            v-if="connectionStatus.checking"
-            class="connection-icon spinning"
-          ></mdui-icon-sync>
-          <mdui-icon-check-circle
-            v-else-if="connectionStatus.ok"
-            class="connection-icon"
-          ></mdui-icon-check-circle>
-          <mdui-icon-wifi-off
-            v-else
-            class="connection-icon"
-          ></mdui-icon-wifi-off>
-          <div class="connection-info">
-            <span class="connection-label">
-              <template v-if="connectionStatus.checking">正在连接运行时服务...</template>
-              <template v-else-if="connectionStatus.ok">运行时服务已连接</template>
-              <template v-else>运行时服务未连接</template>
-            </span>
-            <span v-if="connectionStatus.ok && connectionStatus.version" class="connection-version">
-              v{{ connectionStatus.version }}
-            </span>
-            <span v-if="!connectionStatus.checking && !connectionStatus.ok" class="connection-hint">
-              请确保已启动 FlatpakCN 运行时
-            </span>
+      <div
+        class="connection-row rounded-3 p-3 d-flex align-items-center gap-3"
+        :class="connectionStatus.checking ? 'state-checking' : connectionStatus.ok ? 'state-ok' : 'state-fail'"
+      >
+        <i
+          :class="['bi', statusIconName, 'fs-3', { spinning: connectionStatus.checking }]"
+          aria-hidden="true"
+        ></i>
+        <div class="flex-grow-1 min-w-0">
+          <div class="fw-medium">
+            <template v-if="connectionStatus.checking">正在连接运行时服务...</template>
+            <template v-else-if="connectionStatus.ok">运行时服务已连接</template>
+            <template v-else>运行时服务未连接</template>
           </div>
-          <mdui-button
-            v-if="!connectionStatus.checking"
-            variant="text"
-            size="small"
-            class="connection-refresh-btn"
-            @click="checkConnection({ immediate: true })"
-          >
-            <mdui-icon-refresh slot="icon"></mdui-icon-refresh>
-            刷新
-          </mdui-button>
+          <div v-if="connectionStatus.ok && connectionStatus.version" class="small opacity-75">
+            v{{ connectionStatus.version }}
+          </div>
+          <div v-if="!connectionStatus.checking && !connectionStatus.ok" class="small opacity-75">
+            请确保已启动 FlatpakCN 运行时
+          </div>
         </div>
+        <button
+          v-if="!connectionStatus.checking"
+          type="button"
+          class="btn btn-sm btn-outline-secondary flex-shrink-0"
+          @click="checkConnection({ immediate: true })"
+        >
+          <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>
+          刷新
+        </button>
       </div>
 
       <!-- 未安装运行时时的一键安装提示 -->
-      <div
-        v-if="!connectionStatus.checking && !connectionStatus.ok"
-        class="install-section"
-      >
-        <p class="install-title">尚未安装 FlatpakCN 运行时？</p>
-        <p class="install-desc">在终端执行以下命令即可一键安装并开机自启：</p>
-        <mdui-text-field
-          class="install-cmd"
-          :value="installCommand"
-          label="安装"
-          readonly
-          variant="outlined"
-          autocomplete="off"
-          @focus="onFieldFocus($event)"
-        >
-          <mdui-button-icon slot="end-icon" @click.stop="copyInstallCommand">
-            <mdui-icon-content-copy></mdui-icon-content-copy>
-          </mdui-button-icon>
-        </mdui-text-field>
+      <div v-if="!connectionStatus.checking && !connectionStatus.ok" class="mt-3 p-3 rounded-3 bg-body-tertiary">
+        <p class="fw-medium mb-1">尚未安装 FlatpakCN 运行时？</p>
+        <p class="small text-body-secondary mb-2">在终端执行以下命令即可一键安装并开机自启：</p>
+        <CodeInput :code="installCommand" label="安装命令" />
       </div>
 
       <!-- 任务列表 -->
-      <div v-if="connectionStatus.ok" class="tasks-section">
-        <div class="tasks-header">
-          <span class="tasks-title">任务队列</span>
-          <span class="tasks-count" v-if="tasks.length">共 {{ tasks.length }} 个</span>
-          <mdui-button-icon v-if="tasksLoading" size="small">
-            <mdui-icon-sync class="spinning" slot="icon"></mdui-icon-sync>
-          </mdui-button-icon>
-          <mdui-button
+      <div v-if="connectionStatus.ok" class="mt-3">
+        <div class="d-flex align-items-center gap-2 border-top pt-3 mb-2">
+          <span class="fw-medium">任务队列</span>
+          <span v-if="tasks.length" class="small text-body-secondary">共 {{ tasks.length }} 个</span>
+          <span v-if="tasksLoading" class="spinner-border spinner-border-sm text-primary" role="status">
+            <span class="visually-hidden">加载中...</span>
+          </span>
+          <button
             v-if="tasks.length > 0"
-            class="tasks-clean-btn"
-            variant="text"
-            size="small"
-            color="error"
+            type="button"
+            class="btn btn-sm btn-link text-danger text-decoration-none ms-auto"
             @click="cleanupTasks"
           >
-            <mdui-icon-delete-sweep slot="icon"></mdui-icon-delete-sweep>
+            <i class="bi bi-trash3 me-1" aria-hidden="true"></i>
             清理
-          </mdui-button>
+          </button>
         </div>
 
-        <div v-if="tasks.length === 0 && !tasksLoading" class="tasks-empty">
+        <div v-if="tasks.length === 0 && !tasksLoading" class="text-center text-body-secondary py-4">
           暂无任务
         </div>
 
-        <div v-for="task in tasks" :key="task.id" class="task-item">
-          <component :is="taskTypeIconName(task.task_type)" class="task-type-icon"></component>
-          <div class="task-body">
-            <div class="task-top">
-              <span class="task-name">{{ taskAppName(task) }}</span>
-              <span class="task-type">{{ taskTypeLabel(task.task_type) }}</span>
-              <span class="task-status" :class="'status-' + task.status">
-                <component
-                  :is="taskStatusIconName(task.status)"
-                  class="status-icon"
-                  :class="{ spinning: task.status === 'running' }"
-                ></component>
+        <div
+          v-for="task in tasks"
+          :key="task.id"
+          class="d-flex gap-3 py-2 border-bottom"
+        >
+          <i
+            :class="['bi', taskTypeIconName(task.task_type), 'fs-5', 'opacity-75', 'mt-1']"
+            aria-hidden="true"
+          ></i>
+          <div class="flex-grow-1 min-w-0 d-flex flex-column gap-1">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+              <span class="fw-medium">{{ taskAppName(task) }}</span>
+              <span class="small text-body-secondary">{{ taskTypeLabel(task.task_type) }}</span>
+              <span
+                class="small ms-auto d-flex align-items-center gap-1"
+                :class="'text-' + taskStatusColor(task.status)"
+              >
+                <i
+                  :class="['bi', taskStatusIconName(task.status), { spinning: task.status === 'running' }]"
+                  aria-hidden="true"
+                ></i>
                 {{ taskStatusLabel(task.status) }}
               </span>
             </div>
-            <div v-if="task.status === 'running'" class="task-progress-track">
+
+            <div v-if="task.status === 'running'" class="progress" style="height: 4px">
               <div
-                class="task-progress-fill"
+                class="progress-bar"
                 :style="{ width: Math.min(task.progress || 0, 100) + '%' }"
               ></div>
             </div>
-            <div class="task-bottom">
-              <span class="task-id" :title="task.id">#{{ task.id.slice(0, 8) }}</span>
-              <span class="task-time">{{ new Date(task.created_at).toLocaleString('zh-CN') }}</span>
-              <!-- 取消按钮：仅对排队中/运行中的任务显示 -->
-              <mdui-button
+
+            <div class="d-flex align-items-center gap-3 small text-body-secondary">
+              <span class="font-monospace" :title="task.id">#{{ task.id.slice(0, 8) }}</span>
+              <span>{{ new Date(task.created_at).toLocaleString('zh-CN') }}</span>
+              <button
                 v-if="task.status === 'pending' || task.status === 'running'"
-                variant="text"
-                size="small"
-                class="cancel-task-btn"
+                type="button"
+                class="btn btn-sm btn-link text-danger text-decoration-none p-0"
                 @click="cancelTaskItem(task)"
               >
-                <mdui-icon-cancel slot="icon"></mdui-icon-cancel>
                 取消
-              </mdui-button>
-              <mdui-button
-                variant="text"
-                size="small"
-                class="view-log-btn"
+              </button>
+              <button
+                type="button"
+                class="btn btn-sm btn-link text-decoration-none p-0 ms-auto"
                 @click="openTaskTerminal(task)"
               >
-                <mdui-icon-visibility slot="icon"></mdui-icon-visibility>
+                <i class="bi bi-eye me-1" aria-hidden="true"></i>
                 日志
-              </mdui-button>
+              </button>
             </div>
           </div>
         </div>
       </div>
 
       <!-- 未连接时提示 -->
-      <div v-else class="offline-tip">
-        <p>连接运行时服务后可查看任务进度</p>
+      <div v-else class="text-center text-body-secondary py-4">
+        <p class="mb-0">连接运行时服务后可查看任务进度</p>
       </div>
 
-      <!-- 底部操作按钮 -->
-      <mdui-button slot="action" @click="closeStatusDialog">关闭</mdui-button>
-    </mdui-dialog>
+      <template #footer>
+        <button type="button" class="btn btn-primary" @click="closeStatusDialog">关闭</button>
+      </template>
+    </AppModal>
 
     <!-- 非 Linux 系统提示对话框（仅提示一次） -->
-    <mdui-dialog
-      v-if="systemNoticeDialog"
-      open
-      class="system-notice-dialog"
+    <AppModal
+      v-model="systemNoticeDialog"
+      headline="当前系统不受支持"
+      icon="bi-info-circle"
+      size="modal-sm"
       @close="dismissSystemNotice"
-      closeOnEsc
-      closeOnOverlayClick
     >
-      <mdui-icon-info slot="icon"></mdui-icon-info>
-      <span slot="headline">当前系统不受支持</span>
+      <p class="mb-0 text-body-secondary system-notice-text">
+        检测到当前系统不是 Linux。Flatpak 应用商店与 FlatpakCN 运行时仅在
+        Linux 系统上可用，应用安装、卸载与管理等功能可能无法正常工作。
+      </p>
 
-      <div class="system-notice-body">
-        <p>
-          检测到当前系统不是 Linux。Flatpak 应用商店与 FlatpakCN 运行时仅在
-          Linux 系统上可用，应用安装、卸载与管理等功能可能无法正常工作。
-        </p>
-      </div>
-
-      <mdui-button slot="action" @click="dismissSystemNotice">知道了</mdui-button>
-    </mdui-dialog>
+      <template #footer>
+        <button type="button" class="btn btn-primary" @click="dismissSystemNotice">知道了</button>
+      </template>
+    </AppModal>
 
     <!-- 实时终端日志对话框 -->
-    <mdui-dialog
-      v-if="terminalOpen"
-      open
-      class="terminal-dialog"
+    <AppModal
+      v-model="terminalOpen"
+      icon="bi-eye"
+      size="modal-lg"
+      scrollable
       @close="closeTerminal"
-      closeOnEsc
-      closeOnOverlayClick
     >
-      <mdui-icon-visibility slot="icon"></mdui-icon-visibility>
-      <span slot="headline">
+      <template #headline>
         任务日志
-        <span v-if="selectedTask" class="terminal-task-id">
+        <span v-if="selectedTask" class="small text-body-secondary fw-normal ms-2">
           #{{ selectedTask.id?.slice(0, 8) || '' }} {{ taskAppName(selectedTask) }}
         </span>
-      </span>
+      </template>
 
-      <div
-        class="terminal-view"
-        ref="terminalEl"
-      ></div>
+      <div class="terminal-view rounded-3" ref="terminalEl"></div>
 
-      <mdui-button slot="action" @click="closeTerminal">关闭</mdui-button>
-    </mdui-dialog>
+      <template #footer>
+        <button type="button" class="btn btn-primary" @click="closeTerminal">关闭</button>
+      </template>
+    </AppModal>
 
-    <!-- 页面切换加载动画 -->
-    <Transition name="loading-fade">
-      <div v-if="showLoading" class="loading-overlay">
-        <mdui-circular-progress></mdui-circular-progress>
+    <!-- 全局轻提示与对话框 -->
+    <ToastHost />
+    <DialogHost />
+
+    <!-- 页面切换加载遮罩（无过渡动画，直接出现/消失） -->
+    <div v-if="showLoading" class="loading-overlay">
+      <div class="spinner-border text-light" role="status">
+        <span class="visually-hidden">加载中...</span>
       </div>
-    </Transition>
-
-    <mdui-navigation-bar
-      :value="activeNav"
-      @change="onNavChange"
-      label-visibility="labeled"
-    >
-      <mdui-navigation-bar-item value="browse">
-        <mdui-icon-explore slot="icon"></mdui-icon-explore>
-        浏览
-      </mdui-navigation-bar-item>
-      <mdui-navigation-bar-item value="filter">
-        <mdui-icon-filter-alt slot="icon"></mdui-icon-filter-alt>
-        筛选
-      </mdui-navigation-bar-item>
-      <mdui-navigation-bar-item value="search">
-        <mdui-icon-search slot="icon"></mdui-icon-search>
-        搜索
-      </mdui-navigation-bar-item>
-      <mdui-navigation-bar-item value="manage">
-        <mdui-icon-manage-accounts slot="icon"></mdui-icon-manage-accounts>
-        管理
-      </mdui-navigation-bar-item>
-    </mdui-navigation-bar>
+    </div>
   </div>
 </template>
 
 <style scoped>
-* {
-  box-sizing: border-box;
+.min-w-0 {
+  min-width: 0;
 }
 
-.app-layout {
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
+/* 内容区最小高度 = 窗口高度 - 顶栏高度（.main-content 作为 flex 子项正好得到该高度）。
+   页脚排在内容区之后，不做贴底，需要滚动才能看到。 */
+.app-content {
+  min-height: 100%;
 }
 
-.main-content {
-  flex: 1;
-  overflow-y: auto;
-  padding: 24px;
+/* ===== 导航栏：顶部与移动端底部共用一套品牌蓝配色 ===== */
+.app-navbar {
+  /* 固定高度，避免被内容多的页面挤扁（flex 子项默认 flex-shrink: 1） */
+  flex-shrink: 0;
+  height: var(--app-navbar-height);
+  background-color: var(--app-primary);
+  color: #fff;
 }
 
-/* 浮动操作按钮 */
+.app-navbar__brand {
+  font-weight: 700;
+  font-size: 1.25rem;
+  color: #fff;
+  text-decoration: none;
+  line-height: 1;
+}
+
+.app-navbar__brand:hover {
+  color: #fff;
+}
+
+.app-navbar__link {
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 1rem;
+  padding: 0.5rem 0.875rem;
+  border-bottom: 2px solid transparent;
+}
+
+/* 提高优先级，避免被 Bootstrap 的 .navbar-nav .nav-link 覆盖 */
+.app-navbar .app-navbar__link {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.app-navbar .app-navbar__link:hover {
+  color: #fff;
+}
+
+.app-navbar .app-navbar__link.active {
+  color: #fff;
+  font-weight: 600;
+  border-bottom-color: #fff;
+}
+
+.app-navbar__status.btn-outline-light {
+  --bs-btn-color: #fff;
+  --bs-btn-border-color: rgba(255, 255, 255, 0.75);
+  --bs-btn-hover-bg: #fff;
+  --bs-btn-hover-border-color: #fff;
+  --bs-btn-hover-color: var(--app-primary);
+  --bs-btn-active-bg: rgba(255, 255, 255, 0.9);
+  --bs-btn-active-border-color: #fff;
+  --bs-btn-focus-shadow-rgb: 255, 255, 255;
+}
+
+/* 移动端底部导航：与顶栏共用品牌蓝配色，但高度用自己的变量
+   （多带一个类提升优先级，避免依赖样式书写顺序） */
+.app-bottom-nav {
+  height: var(--app-bottom-nav-height);
+}
+
+.app-navbar.app-bottom-nav {
+  height: var(--app-bottom-nav-height);
+}
+
+.app-bottom-nav__item {
+  position: relative;
+  color: rgba(255, 255, 255, 0.75);
+  /* 悬浮 / 按下 / 选中统一使用同一个背景色，交互反馈保持一致 */
+  --app-nav-item-bg: rgba(255, 255, 255, 0.12);
+  background-color: transparent;
+}
+
+.app-bottom-nav__item:hover,
+.app-bottom-nav__item:active,
+.app-bottom-nav__item.active {
+  color: #fff;
+  background-color: var(--app-nav-item-bg);
+}
+
+.app-bottom-nav__item.active {
+  font-weight: 600;
+}
+
+/* 选中指示条：放在底部，与顶栏的下划线位置呼应 */
+.app-bottom-nav__item.active::before {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 2.5rem;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: #fff;
+}
+
+.app-bottom-nav__label {
+  font-size: 0.7rem;
+  line-height: 1;
+}
+
+/* 浮动状态按钮（移动端，位于底部导航之上） */
 .status-fab {
   position: fixed;
-  right: 24px;
-  bottom: 124px;
-  z-index: 100;
-}
-
-.status-fab.ok {
-  --mdui-fab-color: #4caf50;
-}
-
-.status-fab.fail {
-  --mdui-fab-color: var(--mdui-color-error, #b3261e);
-}
-
-.status-fab.checking {
-  --mdui-fab-color: var(--mdui-color-secondary, #625b71);
-  animation: fab-pulse 1.5s infinite;
-}
-
-@keyframes fab-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(98, 91, 113, 0.4); }
-  50% { box-shadow: 0 0 0 12px rgba(98, 91, 113, 0); }
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-.spinning {
-  animation: spin 1s linear infinite;
-}
-
-/* 对话框 */
-.status-dialog {
-  --mdui-dialog-width: min(520px, calc(100vw - 32px));
-  --mdui-dialog-max-height: 80vh;
+  right: 1rem;
+  bottom: calc(var(--app-bottom-nav-height) + 1rem);
+  z-index: 1040;
+  width: 3rem;
+  height: 3rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  font-size: 1.25rem;
 }
 
 /* 连接状态区域 */
-.connection-section {
-  padding: 12px 24px;
-}
-
 .connection-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  border-radius: 8px;
-}
-
-.connection-row {
-  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
 .connection-row.state-ok {
-  background: var(--mdui-color-primary-container, #e7e0ec);
-  color: var(--mdui-color-on-primary-container, #4a4458);
+  background: var(--bs-success-bg-subtle);
+  color: var(--bs-success-text-emphasis);
 }
 
 .connection-row.state-fail {
-  background: var(--mdui-color-error-container, #f9dedc);
-  color: var(--mdui-color-on-error-container, #410e0b);
+  background: var(--bs-danger-bg-subtle);
+  color: var(--bs-danger-text-emphasis);
 }
 
 .connection-row.state-checking {
-  background: var(--mdui-color-surface-variant, #e7e0ec);
-  color: var(--mdui-color-on-surface-variant, #49454f);
+  background: var(--bs-secondary-bg);
+  color: var(--bs-secondary-color);
 }
 
-.connection-icon {
-  font-size: 24px;
-  flex-shrink: 0;
-}
-
-.connection-info {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.connection-label {
-  font-weight: 500;
-}
-
-.connection-icon,
-.connection-label,
-.connection-version,
-.connection-hint {
-  transition: opacity 0.2s ease;
-}
-
-.connection-version {
-  font-size: 0.8rem;
-  opacity: 0.7;
-}
-
-.connection-hint {
-  font-size: 0.8rem;
-  opacity: 0.7;
-}
-
-/* 一键安装提示 */
-.install-section {
-  margin-top: 12px;
-  padding: 16px;
-  border-radius: 12px;
-  background: var(--mdui-color-surface-container-high);
-}
-
-.install-title {
-  margin: 0 0 4px;
-  font-size: 0.9rem;
-  font-weight: 500;
-}
-
-.install-desc {
-  margin: 0 0 12px;
-  font-size: 0.8rem;
-  color: var(--mdui-color-on-surface-variant);
-}
-
-.install-cmd {
-  width: 100%;
-  font-family: 'Fira Code', 'Cascadia Code', 'JetBrains Mono', monospace;
-}
-
-/* 任务列表 */
-.tasks-section {
-  padding: 0 24px 16px;
-  max-height: 420px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.tasks-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--mdui-color-outline-variant, #cac4d0);
-}
-
-.tasks-title {
-  font-weight: 500;
-}
-
-.tasks-count {
-  font-size: 0.8rem;
-  opacity: 0.6;
-}
-
-/* 清理按钮靠右 */
-.tasks-clean-btn {
-  margin-left: auto;
-}
-
-.tasks-empty {
-  text-align: center;
-  padding: 32px 0;
-  opacity: 0.5;
-}
-
-.task-item {
-  display: flex;
-  gap: 10px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--mdui-color-outline-variant, #cac4d0);
-}
-
-.task-item:last-child {
-  border-bottom: none;
-}
-
-.task-type-icon {
-  font-size: 20px;
-  margin-top: 2px;
-  flex-shrink: 0;
-  opacity: 0.7;
-}
-
-.task-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.task-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.task-name {
-  font-weight: 500;
-  font-size: 0.95rem;
-}
-
-.task-type {
-  font-size: 0.8rem;
-  opacity: 0.6;
-}
-
-.task-status {
-  font-size: 0.8rem;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-}
-
-.status-icon {
-  font-size: 16px;
-}
-
-.task-status.status-running {
-  color: var(--mdui-color-primary, #6750a4);
-}
-
-.task-status.status-completed {
-  color: #4caf50;
-}
-
-.task-status.status-failed {
-  color: var(--mdui-color-error, #b3261e);
-}
-
-.task-status.status-pending {
-  color: var(--mdui-color-on-surface-variant, #49454f);
-}
-
-.task-status.status-cancelled {
-  color: var(--mdui-color-on-surface-variant, #49454f);
-}
-
-/* 进度条 */
-.task-progress-track {
-  height: 4px;
-  background: var(--mdui-color-surface-variant, #e7e0ec);
-  border-radius: 2px;
-  overflow: hidden;
-}
-
-.task-progress-fill {
-  height: 100%;
-  background: var(--mdui-color-primary, #6750a4);
-  border-radius: 2px;
-  transition: width 0.3s ease;
-}
-
-.task-bottom {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 0.75rem;
-  opacity: 0.5;
-}
-
-.task-id {
-  font-family: monospace;
-}
-
-/* 离线提示 */
-.offline-tip {
-  padding: 32px 24px;
-  text-align: center;
-  opacity: 0.6;
-}
-
-/* 页面切换加载动画 */
-.loading-overlay {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.3);
-  z-index: 9999;
-}
-
-.loading-fade-enter-active,
-.loading-fade-leave-active {
-  transition: opacity 0.2s ease;
-}
-
-.loading-fade-enter-from,
-.loading-fade-leave-to {
-  opacity: 0;
-}
-
-/* 取消任务按钮（红色调） */
-.cancel-task-btn {
-  color: var(--mdui-color-error);
-}
-
-/* 查看日志按钮 */
-.view-log-btn {
-  --mdui-button-text-color: var(--mdui-color-primary, #6750a4);
-  font-size: 0.8rem;
-  margin-left: auto;
-}
-
-/* 终端日志对话框 */
-.terminal-dialog {
-  --mdui-dialog-width: min(640px, calc(100vw - 32px));
-  --mdui-dialog-max-height: 80vh;
-}
-
-/* 非 Linux 系统提示对话框 */
-.system-notice-dialog {
-  --mdui-dialog-width: min(420px, calc(100vw - 32px));
-}
-
-.system-notice-body p {
-  margin: 0;
+.system-notice-text {
   line-height: 1.6;
-  color: var(--mdui-color-on-surface-variant, #49454f);
 }
 
-.terminal-task-id {
-  font-size: 0.8rem;
-  opacity: 0.6;
-  font-weight: normal;
-  margin-left: 8px;
-}
-
+/* 终端日志容器 */
 .terminal-view {
   background: #1e1e1e;
-  border-radius: 8px;
-  /* 固定高度，不随内容变化 */
   height: 420px;
   overflow: hidden;
-  padding: 8px;
+  padding: 0.5rem;
 }
 
-/* xterm 终端全宽渲染 */
-.terminal-view .xterm {
+.terminal-view :deep(.xterm) {
   height: 100%;
 }
 
-.terminal-view .xterm .xterm-viewport {
+.terminal-view :deep(.xterm-viewport) {
   background: #1e1e1e;
 }
 
-/* ===== 移动端适配 ===== */
 @media (max-width: 600px) {
-  /* 状态对话框：窄屏下占满可用宽度，给内容留出更多空间 */
-  .status-dialog {
-    --mdui-dialog-width: calc(100vw - 16px);
-    --mdui-dialog-max-height: 90vh;
-  }
-
-  /* 连接状态区：图标与文本上下堆叠，不再同一行 */
-  .connection-section {
-    padding: 8px 12px;
-  }
-
-  .connection-row {
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    row-gap: 6px;
-    padding: 12px;
-  }
-
-  .connection-info {
-    flex: none;
-    width: 100%;
-    min-width: 0;
-  }
-
-  .connection-label {
-    line-height: 1.4;
-  }
-
-  /* 刷新按钮在堆叠布局中水平居中 */
-  .connection-refresh-btn {
-    align-self: center;
-  }
-
-  /* 任务列表：缩窄留白 */
-  .tasks-section {
-    padding: 0 12px 12px;
-  }
-
-  /* 任务底部行（ID/时间/操作按钮）窄屏自动换行，避免溢出 */
-  .task-bottom {
-    flex-wrap: wrap;
-    row-gap: 4px;
+  .terminal-view {
+    height: 60vh;
   }
 }
 </style>

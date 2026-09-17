@@ -1,10 +1,21 @@
 import { reactive } from 'vue';
-import { setTheme as mduiSetTheme, setColorScheme as mduiSetColorScheme } from 'mdui';
+import { applyPrimaryColor, applyTheme, DEFAULT_PRIMARY, LEGACY_PRIMARY_COLORS, THEME_AUTO } from './theme.js';
+
+/**
+ * 读取本地保存的主色。
+ * 旧版本默认主色（靛蓝）等历史值按「未设置」处理，避免覆盖新的品牌色。
+ */
+function readColorScheme() {
+  const stored = localStorage.getItem('color_scheme');
+  if (!stored) return DEFAULT_PRIMARY;
+  if (LEGACY_PRIMARY_COLORS.includes(stored.toLowerCase())) return DEFAULT_PRIMARY;
+  return stored;
+}
 
 const config = reactive({
   apiBase: localStorage.getItem('api_base') || 'https://api.flatpak.cn',
-  theme: localStorage.getItem('theme') || 'auto',
-  colorScheme: localStorage.getItem('color_scheme') || '#3F51B5',
+  theme: localStorage.getItem('theme') || THEME_AUTO,
+  colorScheme: readColorScheme(),
 });
 
 export function setApiBase(url) {
@@ -15,13 +26,19 @@ export function setApiBase(url) {
 export function setTheme(theme) {
   config.theme = theme;
   localStorage.setItem('theme', theme);
-  mduiSetTheme(theme);
+  applyTheme(theme);
 }
 
 export function setColorScheme(hex) {
   config.colorScheme = hex;
   localStorage.setItem('color_scheme', hex);
-  mduiSetColorScheme(hex);
+  applyPrimaryColor(hex);
+}
+
+/** 启动时恢复主题与主色（在挂载前调用，避免闪烁） */
+export function initAppearance() {
+  applyTheme(config.theme);
+  applyPrimaryColor(config.colorScheme);
 }
 
 export function resolveUrl(path) {

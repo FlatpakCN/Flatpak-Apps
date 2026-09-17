@@ -1,13 +1,8 @@
 <script setup>
 import { ref, onMounted } from 'vue';
-import { snackbar } from 'mdui/functions/snackbar.js';
-import '@mdui/icons/link.js';
-import '@mdui/icons/link-off.js';
-import '@mdui/icons/add.js';
-import '@mdui/icons/delete.js';
-import '@mdui/icons/edit.js';
-import '@mdui/icons/check.js';
-import '@mdui/icons/refresh.js';
+import { snackbar } from '../services/toast.js';
+import AppModal from './AppModal.vue';
+import AppListSkeleton from './AppListSkeleton.vue';
 import { fetchRemotes, addRemote, deleteRemote, modifyRemote } from '../services/runtimeApi.js';
 import { friendlyErrorMessage } from '../services/errorText.js';
 
@@ -172,368 +167,315 @@ async function doEdit() {
 </script>
 
 <template>
-  <div class="manage-remotes">
+  <div class="app-page">
     <!-- 操作栏 -->
-    <div class="remotes-header">
-      <h2>远程仓库 ({{ remotes.length }})</h2>
-      <div class="header-actions">
-        <mdui-button variant="outlined" @click="loadRemotes">
-          <mdui-icon-refresh slot="icon"></mdui-icon-refresh>
+    <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
+      <h2 class="h5 mb-0">远程仓库 ({{ remotes.length }})</h2>
+      <div class="d-flex gap-2">
+        <button type="button" class="btn btn-outline-secondary" @click="loadRemotes">
+          <i class="bi bi-arrow-clockwise me-1" :class="{ spinning: loading }" aria-hidden="true"></i>
           刷新
-        </mdui-button>
-        <mdui-button variant="tonal" @click="openAddDialog">
-          <mdui-icon-add slot="icon"></mdui-icon-add>
+        </button>
+        <button type="button" class="btn btn-outline-primary" @click="openAddDialog">
+          <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
           添加仓库
-        </mdui-button>
+        </button>
       </div>
     </div>
 
-    <!-- 加载中 -->
-    <div v-if="loading" class="loading-state">
-      <mdui-linear-progress></mdui-linear-progress>
-    </div>
+    <!-- 加载中：骨架屏占位，保持与列表一致的高度 -->
+    <AppListSkeleton v-if="loading" :count="3" />
 
     <!-- 空状态 -->
-    <div v-else-if="remotes.length === 0" class="empty-state">
-      <mdui-icon-link-off class="empty-icon"></mdui-icon-link-off>
-      <p>暂无远程仓库</p>
-      <p class="empty-hint">添加 Flatpak 远程仓库后可搜索和安装应用</p>
+    <div v-else-if="remotes.length === 0" class="empty-state text-center py-5 text-body-secondary">
+      <i class="bi bi-link-45deg d-block mb-2 fs-1 opacity-50" aria-hidden="true"></i>
+      <p class="mb-1">暂无远程仓库</p>
+      <p class="small opacity-75 mb-0">添加 Flatpak 远程仓库后可搜索和安装应用</p>
     </div>
 
     <!-- 远程仓库列表 -->
-    <div v-else class="remotes-list">
-      <mdui-card
+    <div v-else class="d-flex flex-column gap-2">
+      <div
         v-for="remote in remotes"
         :key="remote.name"
-        variant="elevated"
-        class="remote-card"
-        clickable
+        class="card"
       >
-        <div class="remote-card-content">
-          <div class="remote-info">
-            <div class="remote-name">
-              <mdui-icon-link class="remote-icon"></mdui-icon-link>
+        <div class="card-body d-flex justify-content-between align-items-start gap-3">
+          <div class="d-flex flex-column gap-1 flex-grow-1 overflow-hidden">
+            <div class="d-flex align-items-center gap-1 fw-medium">
+              <i class="bi bi-link-45deg fs-5" aria-hidden="true"></i>
               {{ remote.name }}
             </div>
-            <div class="remote-url">{{ remote.url }}</div>
-            <div class="remote-meta">
+            <div class="small text-body-secondary font-monospace text-break">{{ remote.url }}</div>
+            <div class="d-flex flex-wrap gap-1 mt-1">
               <template v-if="remote.options.includes('system')">
-                <span class="meta-tag scope-system">system</span>
+                <span class="badge text-success bg-success-subtle">system</span>
               </template>
               <template v-else-if="remote.options.includes('user')">
-                <span class="meta-tag scope-user">user</span>
+                <span class="badge text-primary bg-primary-subtle">user</span>
               </template>
-              <span v-if="remote.collection_id" class="meta-tag">{{ remote.collection_id }}</span>
-              <span class="meta-tag">{{ remote.options.replace(/system|user/g, '').trim() }}</span>
+              <span v-if="remote.collection_id" class="badge text-body-secondary bg-body-tertiary">{{ remote.collection_id }}</span>
+              <span class="badge text-body-secondary bg-body-tertiary">{{ remote.options.replace(/system|user/g, '').trim() }}</span>
             </div>
           </div>
-          <div class="remote-actions">
+          <div class="d-flex gap-1 flex-shrink-0">
             <template v-if="confirmDelete === remote.name">
-              <mdui-button variant="text" @click="cancelDelete">取消</mdui-button>
-              <mdui-button
-                variant="text"
-                color="error"
-                :loading="deleting"
+              <button type="button" class="btn btn-link text-decoration-none" @click="cancelDelete">
+                取消
+              </button>
+              <button
+                type="button"
+                class="btn btn-link text-decoration-none text-danger"
+                :disabled="deleting"
                 @click="doDelete(remote.name)"
               >
+                <span v-if="deleting" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
                 确认删除
-              </mdui-button>
+              </button>
             </template>
             <template v-else>
-              <mdui-button
-                variant="text"
+              <button
+                type="button"
+                class="btn btn-link text-decoration-none"
                 @click="openEditDialog(remote)"
               >
-                <mdui-icon-edit slot="icon"></mdui-icon-edit>
+                <i class="bi bi-pencil me-1" aria-hidden="true"></i>
                 编辑
-              </mdui-button>
-              <mdui-button
-                variant="text"
-                color="error"
+              </button>
+              <button
+                type="button"
+                class="btn btn-link text-decoration-none text-danger"
                 @click="promptDelete(remote.name)"
               >
-                <mdui-icon-delete slot="icon"></mdui-icon-delete>
+                <i class="bi bi-trash me-1" aria-hidden="true"></i>
                 删除
-              </mdui-button>
+              </button>
             </template>
           </div>
         </div>
-      </mdui-card>
+      </div>
     </div>
 
     <!-- 添加仓库对话框 -->
-    <mdui-dialog v-if="addDialog" open @close="addDialog = false">
-      <div class="dialog-content">
-        <h3>添加远程仓库</h3>
-        <mdui-text-field
-          v-model="newName"
-          variant="filled"
-          label="仓库名称"
-          placeholder="例如：flathub"
-          class="dialog-field"
-        ></mdui-text-field>
-        <mdui-text-field
-          v-model="newUrl"
-          variant="filled"
-          label="仓库 URL"
-          placeholder="例如：https://dl.flathub.org/repo/"
-          class="dialog-field"
-        ></mdui-text-field>
-        <mdui-checkbox v-model="noGpgVerify">
-          跳过 GPG 验证 (no-gpg-verify)
-        </mdui-checkbox>
+    <AppModal v-model="addDialog" headline="添加远程仓库" icon="bi-plus-lg">
+      <div class="d-flex flex-column gap-3">
+        <div>
+          <label class="form-label" for="add-remote-name">仓库名称</label>
+          <input
+            id="add-remote-name"
+            v-model="newName"
+            type="text"
+            class="form-control"
+            placeholder="例如：flathub"
+          />
+        </div>
+        <div>
+          <label class="form-label" for="add-remote-url">仓库 URL</label>
+          <input
+            id="add-remote-url"
+            v-model="newUrl"
+            type="text"
+            class="form-control"
+            placeholder="例如：https://dl.flathub.org/repo/"
+          />
+        </div>
+        <div class="form-check">
+          <input
+            id="add-no-gpg-verify"
+            v-model="noGpgVerify"
+            type="checkbox"
+            class="form-check-input"
+          />
+          <label class="form-check-label" for="add-no-gpg-verify">
+            跳过 GPG 验证 (no-gpg-verify)
+          </label>
+        </div>
         <div class="scope-selector">
-          <label class="scope-label">安装范围</label>
-          <mdui-radio-group v-model="newScope">
-            <mdui-radio value="">默认</mdui-radio>
-            <mdui-radio value="user">用户级 (--user)</mdui-radio>
-            <mdui-radio value="system">系统级 (--system)</mdui-radio>
-          </mdui-radio-group>
+          <label class="form-label">安装范围</label>
+          <div class="form-check">
+            <input
+              id="add-scope-default"
+              v-model="newScope"
+              type="radio"
+              name="add-scope"
+              class="form-check-input"
+              value=""
+            />
+            <label class="form-check-label" for="add-scope-default">默认</label>
+          </div>
+          <div class="form-check">
+            <input
+              id="add-scope-user"
+              v-model="newScope"
+              type="radio"
+              name="add-scope"
+              class="form-check-input"
+              value="user"
+            />
+            <label class="form-check-label" for="add-scope-user">用户级 (--user)</label>
+          </div>
+          <div class="form-check">
+            <input
+              id="add-scope-system"
+              v-model="newScope"
+              type="radio"
+              name="add-scope"
+              class="form-check-input"
+              value="system"
+            />
+            <label class="form-check-label" for="add-scope-system">系统级 (--system)</label>
+          </div>
         </div>
       </div>
-      <div class="dialog-actions">
-        <mdui-button @click="addDialog = false">取消</mdui-button>
-        <mdui-button
-          variant="tonal"
-          :loading="adding"
-          :disabled="!newName.trim() || !newUrl.trim()"
+
+      <template #footer>
+        <button type="button" class="btn btn-outline-secondary" @click="addDialog = false">取消</button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="adding || !newName.trim() || !newUrl.trim()"
           @click="doAdd"
         >
+          <span v-if="adding" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
           添加
-        </mdui-button>
-      </div>
-    </mdui-dialog>
+        </button>
+      </template>
+    </AppModal>
 
     <!-- 编辑仓库对话框 -->
-    <mdui-dialog v-if="editDialog" open @close="editDialog = false; editTarget = null">
-      <div class="dialog-content">
-        <h3>编辑远程仓库</h3>
-        <mdui-text-field
-          v-model="editName"
-          variant="filled"
-          label="仓库名称"
-          placeholder="例如：flathub"
-          class="dialog-field"
-        ></mdui-text-field>
-        <mdui-text-field
-          v-model="editUrl"
-          variant="filled"
-          label="仓库 URL"
-          placeholder="例如：https://dl.flathub.org/repo/"
-          class="dialog-field"
-        ></mdui-text-field>
-        <mdui-checkbox v-model="editNoGpgVerify">
-          跳过 GPG 验证 (no-gpg-verify)
-        </mdui-checkbox>
+    <AppModal
+      v-model="editDialog"
+      headline="编辑远程仓库"
+      icon="bi-pencil"
+      @close="editTarget = null"
+    >
+      <div class="d-flex flex-column gap-3">
+        <div>
+          <label class="form-label" for="edit-remote-name">仓库名称</label>
+          <input
+            id="edit-remote-name"
+            v-model="editName"
+            type="text"
+            class="form-control"
+            placeholder="例如：flathub"
+          />
+        </div>
+        <div>
+          <label class="form-label" for="edit-remote-url">仓库 URL</label>
+          <input
+            id="edit-remote-url"
+            v-model="editUrl"
+            type="text"
+            class="form-control"
+            placeholder="例如：https://dl.flathub.org/repo/"
+          />
+        </div>
+        <div class="form-check">
+          <input
+            id="edit-no-gpg-verify"
+            v-model="editNoGpgVerify"
+            type="checkbox"
+            class="form-check-input"
+          />
+          <label class="form-check-label" for="edit-no-gpg-verify">
+            跳过 GPG 验证 (no-gpg-verify)
+          </label>
+        </div>
         <div class="scope-selector">
-          <label class="scope-label">安装范围</label>
-          <mdui-radio-group v-model="editScope">
-            <mdui-radio value="">不修改</mdui-radio>
-            <mdui-radio value="user">用户级 (--user)</mdui-radio>
-            <mdui-radio value="system">系统级 (--system)</mdui-radio>
-          </mdui-radio-group>
+          <label class="form-label">安装范围</label>
+          <div class="form-check">
+            <input
+              id="edit-scope-default"
+              v-model="editScope"
+              type="radio"
+              name="edit-scope"
+              class="form-check-input"
+              value=""
+            />
+            <label class="form-check-label" for="edit-scope-default">不修改</label>
+          </div>
+          <div class="form-check">
+            <input
+              id="edit-scope-user"
+              v-model="editScope"
+              type="radio"
+              name="edit-scope"
+              class="form-check-input"
+              value="user"
+            />
+            <label class="form-check-label" for="edit-scope-user">用户级 (--user)</label>
+          </div>
+          <div class="form-check">
+            <input
+              id="edit-scope-system"
+              v-model="editScope"
+              type="radio"
+              name="edit-scope"
+              class="form-check-input"
+              value="system"
+            />
+            <label class="form-check-label" for="edit-scope-system">系统级 (--system)</label>
+          </div>
         </div>
       </div>
-      <div class="dialog-actions">
-        <mdui-button @click="editDialog = false; editTarget = null">取消</mdui-button>
-        <mdui-button
-          variant="tonal"
-          :loading="editing"
-          :disabled="!editName.trim() || !editUrl.trim()"
+
+      <template #footer>
+        <button
+          type="button"
+          class="btn btn-outline-secondary"
+          @click="editDialog = false; editTarget = null"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="editing || !editName.trim() || !editUrl.trim()"
           @click="doEdit"
         >
+          <span v-if="editing" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
           保存
-        </mdui-button>
-      </div>
-    </mdui-dialog>
+        </button>
+      </template>
+    </AppModal>
 
     <!-- 强制删除确认对话框（源下有已安装应用时弹出） -->
-    <mdui-dialog v-if="forceConfirm" open @close="cancelForceDelete">
-      <div class="dialog-content">
-        <h3>删除远程仓库「{{ forceConfirm.name }}」</h3>
-        <p class="force-delete-warn">
+    <AppModal
+      :model-value="!!forceConfirm"
+      :headline="`删除远程仓库「${forceConfirm?.name ?? ''}」`"
+      icon="bi-exclamation-triangle"
+      size="modal-lg"
+      scrollable
+      @close="cancelForceDelete"
+    >
+      <template v-if="forceConfirm">
+        <p class="mb-3">
           该源下有 <strong>{{ forceConfirm.apps.length }}</strong> 个已安装应用，
           删除源后这些应用将无法从该源更新（应用本身仍可使用）。请确认是否强制删除？
         </p>
-        <div class="installed-apps-list">
-          <mdui-chip
+        <div class="d-flex flex-wrap gap-2">
+          <span
             v-for="app in forceConfirm.apps"
             :key="app"
-            variant="assist"
+            class="badge text-body-secondary bg-body-tertiary font-monospace"
           >
             {{ app }}
-          </mdui-chip>
+          </span>
         </div>
-      </div>
-      <div class="dialog-actions">
-        <mdui-button @click="cancelForceDelete">取消</mdui-button>
-        <mdui-button
-          variant="filled"
-          color="error"
-          :loading="forceDeleting"
+      </template>
+
+      <template #footer>
+        <button type="button" class="btn btn-outline-secondary" @click="cancelForceDelete">取消</button>
+        <button
+          type="button"
+          class="btn btn-danger"
+          :disabled="forceDeleting"
           @click="doForceDelete"
         >
+          <span v-if="forceDeleting" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
           确认强制删除
-        </mdui-button>
-      </div>
-    </mdui-dialog>
+        </button>
+      </template>
+    </AppModal>
   </div>
 </template>
-
-<style scoped>
-.manage-remotes {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.remotes-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.remotes-header h2 {
-  margin: 0;
-  font-size: 1.125rem;
-  font-weight: 500;
-}
-
-.header-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.loading-state {
-  padding: 16px 0;
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 48px 0;
-  color: var(--mdui-color-on-surface-variant, #49454f);
-}
-
-.empty-icon {
-  font-size: 48px;
-  opacity: 0.4;
-}
-
-.empty-hint {
-  font-size: 0.85rem;
-  opacity: 0.7;
-}
-
-.remotes-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.remote-card {
-  padding: 16px;
-}
-
-.remote-card-content {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.remote-info {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1;
-  min-width: 0;
-}
-
-.remote-name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 1rem;
-  font-weight: 500;
-}
-
-.remote-icon {
-  font-size: 20px;
-}
-
-.remote-url {
-  font-size: 0.8rem;
-  color: var(--mdui-color-on-surface-variant, #49454f);
-  font-family: monospace;
-}
-
-.remote-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 4px;
-}
-
-.meta-tag {
-  font-size: 0.7rem;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: var(--mdui-color-surface-container-high, #ece6f0);
-  color: var(--mdui-color-on-surface-variant, #49454f);
-}
-
-.scope-system {
-  background: #e8f5e9;
-  color: #2e7d32;
-}
-
-.scope-user {
-  background: #e3f2fd;
-  color: #1565c0;
-}
-
-.scope-selector {
-  margin-top: 12px;
-}
-
-.scope-label {
-  display: block;
-  font-size: 0.85rem;
-  font-weight: 500;
-  margin-bottom: 4px;
-  color: var(--mdui-color-on-surface-variant, #49454f);
-}
-
-.remote-actions {
-  display: flex;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.dialog-content {
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.dialog-content h3 {
-  margin: 0;
-  font-size: 1.125rem;
-  font-weight: 500;
-}
-
-.dialog-field {
-  width: 100%;
-}
-
-.dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 8px 16px 16px;
-}
-</style>

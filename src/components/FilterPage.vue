@@ -2,11 +2,9 @@
 import { ref, computed, watch, onMounted, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppCard from './AppCard.vue';
+import AppCardSkeleton from './AppCardSkeleton.vue';
 import Pagination from './Pagination.vue';
 import { useSearch, useCategories, useCategoryApps, useAppList } from '../composables/useApi.js';
-import '@mdui/icons/apps-outage.js';
-import '@mdui/icons/search.js';
-import '@mdui/icons/search-off.js';
 
 const router = useRouter();
 const route = useRoute();
@@ -26,6 +24,28 @@ const CATEGORY_NAMES = {
   system: '系统',
   utility: '工具',
 };
+
+/** 分类对应的图标（接口若返回未知分类则用兜底图标） */
+const CATEGORY_ICONS = {
+  all: 'bi-grid-3x3-gap',
+  audiovideo: 'bi-play-circle',
+  development: 'bi-code-slash',
+  education: 'bi-mortarboard',
+  game: 'bi-controller',
+  graphics: 'bi-palette',
+  healthfitness: 'bi-heart-pulse',
+  network: 'bi-globe2',
+  office: 'bi-briefcase',
+  science: 'bi-flask',
+  system: 'bi-cpu',
+  utility: 'bi-tools',
+};
+
+const DEFAULT_CATEGORY_ICON = 'bi-box-seam';
+
+function categoryIcon(cat) {
+  return CATEGORY_ICONS[cat] || DEFAULT_CATEGORY_ICON;
+}
 
 const ALL_CATEGORY = 'all';
 
@@ -205,7 +225,6 @@ function goToPage(page) {
   } else {
     router.push({ path: '/search', query: { keyword: keyword.value.trim(), page } });
   }
-  window.scrollTo(0, 0);
 }
 
 // 点击应用
@@ -215,123 +234,159 @@ function openApp(appId) {
 </script>
 
 <template>
-  <div class="filter-page">
+  <div class="filter-page app-page">
     <!-- ===== 分类浏览 ===== -->
     <template v-if="activeTab === 'category'">
-      <!-- 分类芯片 -->
-      <div class="category-chips">
-        <mdui-chip
-          variant="filter"
-          :selected="selectedCategory === ALL_CATEGORY"
-          @click="selectCategory(ALL_CATEGORY)"
-        >
-          {{ CATEGORY_NAMES[ALL_CATEGORY] }}
-        </mdui-chip>
-        <mdui-chip
-          v-for="cat in categories"
-          :key="cat"
-          variant="filter"
-          :selected="selectedCategory === cat"
-          @click="selectCategory(cat)"
-        >
-          {{ CATEGORY_NAMES[cat] || cat }}
-        </mdui-chip>
-      </div>
+      <!-- 桌面端：左侧分类栏 + 右侧结果；移动端：分类条在结果上方 -->
+      <div class="filter-layout">
+        <nav class="filter-sidebar" aria-label="应用分类">
+          <ul class="nav nav-pills flex-column category-chips">
+            <li class="nav-item">
+              <button
+                type="button"
+                class="nav-link d-flex align-items-center gap-2"
+                :class="{ active: selectedCategory === ALL_CATEGORY }"
+                :aria-pressed="selectedCategory === ALL_CATEGORY"
+                @click="selectCategory(ALL_CATEGORY)"
+              >
+                <i :class="['bi', categoryIcon(ALL_CATEGORY)]" aria-hidden="true"></i>
+                {{ CATEGORY_NAMES[ALL_CATEGORY] }}
+              </button>
+            </li>
+            <li v-for="cat in categories" :key="cat" class="nav-item">
+              <button
+                type="button"
+                class="nav-link d-flex align-items-center gap-2"
+                :class="{ active: selectedCategory === cat }"
+                :aria-pressed="selectedCategory === cat"
+                @click="selectCategory(cat)"
+              >
+                <i :class="['bi', categoryIcon(cat)]" aria-hidden="true"></i>
+                {{ CATEGORY_NAMES[cat] || cat }}
+              </button>
+            </li>
+          </ul>
+        </nav>
 
-      <!-- 结果统计 -->
-      <div v-if="catTotalHits > 0" class="result-stats">
-        共 {{ catTotalHits }} 个应用，第 {{ catPage }} / {{ catTotalPages }} 页
-      </div>
+        <div class="filter-results">
+          <!-- 结果统计（加载中显示骨架） -->
+          <div v-if="catResultLoading || appListLoading || catIconLoading" class="result-stats">
+            <div class="app-skeleton stats-skeleton"></div>
+          </div>
+          <div v-else-if="catTotalHits > 0" class="result-stats small text-body-secondary">
+            共 {{ catTotalHits }} 个应用，第 {{ catPage }} / {{ catTotalPages }} 页
+          </div>
 
-      <!-- 加载（catResultLoading 用于非全部应用，appListLoading 用于全部应用） -->
-      <div v-if="catResultLoading || appListLoading || catIconLoading" class="loading-state">
-        <mdui-circular-progress></mdui-circular-progress>
-      </div>
+          <!-- 加载中用骨架屏占位，保持与加载完成后一致的高度（catResultLoading 用于非全部应用，appListLoading 用于全部应用） -->
+          <AppCardSkeleton
+            v-if="catResultLoading || appListLoading || catIconLoading"
+            :count="24"
+          />
 
-      <!-- 结果 -->
-      <div v-else-if="catResults.length > 0" class="app-grid">
-        <AppCard
-          v-for="app in catResults"
-          :key="app.app_id || app.id"
-          :icon="app.icon || ''"
-          :title="app.name"
-          :desc="app.summary"
-          :app-id="app.app_id || app.id"
-          @click="openApp"
-        />
-      </div>
+          <!-- 结果 -->
+          <div
+            v-else-if="catResults.length > 0"
+            class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3"
+          >
+            <div v-for="app in catResults" :key="app.app_id || app.id" class="col">
+              <AppCard
+                :icon="app.icon || ''"
+                :title="app.name"
+                :desc="app.summary"
+                :app-id="app.app_id || app.id"
+                @click="openApp"
+              />
+            </div>
+          </div>
 
-      <!-- 空状态 -->
-      <div v-else class="empty-state">
-        <mdui-icon-apps-outage class="empty-icon"></mdui-icon-apps-outage>
-        <p>该分类下暂无应用</p>
-      </div>
+          <!-- 空状态 -->
+          <div v-else class="empty-state text-center py-5">
+            <i class="bi bi-grid-3x3-gap empty-icon d-block mb-2" aria-hidden="true"></i>
+            <p class="mb-0">该分类下暂无应用</p>
+          </div>
 
-      <!-- 分页 -->
-      <Pagination
-        v-if="catTotalPages > 1 && !(catResultLoading || appListLoading || catIconLoading)"
-        :page="catPage"
-        :total-pages="catTotalPages"
-        @update:page="goToPage"
-      />
+          <!-- 分页（加载中由分页组件自己显示骨架） -->
+          <Pagination
+            :page="catPage"
+            :total-pages="catTotalPages"
+            :loading="catResultLoading || appListLoading || catIconLoading"
+            @update:page="goToPage"
+          />
+        </div>
+      </div>
     </template>
 
     <!-- ===== 搜索页面 ===== -->
     <template v-if="activeTab === 'search'">
       <!-- 搜索框 -->
-      <mdui-text-field
-        ref="searchInputRef"
-        v-model="keyword"
-        label="搜索应用"
-        placeholder="输入关键词..."
-        variant="outlined"
-        clearable
-        autocomplete="off"
-        class="search-input"
-      >
-        <mdui-icon-search slot="icon"></mdui-icon-search>
-      </mdui-text-field>
+      <div class="search-input">
+        <label class="form-label" for="filter-search-input">搜索应用</label>
+        <div class="input-group">
+          <span class="input-group-text">
+            <i class="bi bi-search" aria-hidden="true"></i>
+          </span>
+          <input
+            id="filter-search-input"
+            ref="searchInputRef"
+            v-model="keyword"
+            type="text"
+            class="form-control"
+            placeholder="输入关键词..."
+            autocomplete="off"
+          />
+          <button
+            v-if="keyword"
+            type="button"
+            class="btn btn-outline-secondary app-icon-btn"
+            aria-label="清除"
+            @click="keyword = ''"
+          >
+            <i class="bi bi-x-lg" aria-hidden="true"></i>
+          </button>
+        </div>
+      </div>
 
-      <!-- 结果统计 -->
-      <div v-if="searchTotal > 0" class="result-stats">
+      <!-- 结果统计（加载中显示骨架） -->
+      <div v-if="searchLoading || searchIconLoading" class="result-stats">
+        <div class="app-skeleton stats-skeleton"></div>
+      </div>
+      <div v-else-if="searchTotal > 0" class="result-stats small text-body-secondary">
         共 {{ searchTotal }} 个结果，第 {{ searchPage }} / {{ searchTotalPages }} 页
       </div>
 
-      <!-- 加载 -->
-      <div v-if="searchLoading || searchIconLoading" class="loading-state">
-        <mdui-circular-progress></mdui-circular-progress>
-      </div>
+      <!-- 加载中用骨架屏占位 -->
+      <AppCardSkeleton v-if="searchLoading || searchIconLoading" :count="20" />
 
       <!-- 空状态 -->
-      <div v-else-if="keyword.trim() && searchResults.length === 0" class="empty-state">
-        <mdui-icon-search-off class="empty-icon"></mdui-icon-search-off>
-        <p>未找到匹配的应用</p>
+      <div v-else-if="keyword.trim() && searchResults.length === 0" class="empty-state text-center py-5">
+        <i class="bi bi-search empty-icon d-block mb-2" aria-hidden="true"></i>
+        <p class="mb-0">未找到匹配的应用</p>
       </div>
 
       <!-- 未搜索 -->
-      <div v-else-if="!keyword.trim()" class="empty-state">
-        <mdui-icon-search class="empty-icon"></mdui-icon-search>
-        <p>输入关键词开始搜索</p>
+      <div v-else-if="!keyword.trim()" class="empty-state text-center py-5">
+        <i class="bi bi-search empty-icon d-block mb-2" aria-hidden="true"></i>
+        <p class="mb-0">输入关键词开始搜索</p>
       </div>
 
       <!-- 结果 -->
-      <div v-else class="app-grid">
-        <AppCard
-          v-for="app in searchResults"
-          :key="app.app_id || app.id"
-          :icon="app.icon || ''"
-          :title="app.name"
-          :desc="app.summary"
-          :app-id="app.app_id || app.id"
-          @click="openApp"
-        />
+      <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
+        <div v-for="app in searchResults" :key="app.app_id || app.id" class="col">
+          <AppCard
+            :icon="app.icon || ''"
+            :title="app.name"
+            :desc="app.summary"
+            :app-id="app.app_id || app.id"
+            @click="openApp"
+          />
+        </div>
       </div>
 
-      <!-- 分页 -->
+      <!-- 分页（加载中由分页组件自己显示骨架） -->
       <Pagination
-        v-if="searchTotalPages > 1 && !(searchLoading || searchIconLoading)"
         :page="searchPage"
         :total-pages="searchTotalPages"
+        :loading="searchLoading || searchIconLoading"
         @update:page="goToPage"
       />
     </template>
@@ -339,54 +394,84 @@ function openApp(appId) {
 </template>
 
 <style scoped>
-.filter-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  max-width: 1200px;
-  margin-left: auto;
-  margin-right: auto;
-  min-height: 100vh;
+/* 分类切换：与首页/管理的标签保持同一套样式（Bootstrap 原生 nav-pills） */
+.category-chips {
+  gap: 0.25rem;
 }
 
-.category-chips {
+/* 侧栏中的分类按钮等宽（button 默认按内容宽度收缩，长短会不一致） */
+.category-chips .nav-link {
+  width: 100%;
+}
+
+/* 分类页布局：桌面端左栏分类（纵向）+ 右侧结果 */
+.filter-layout {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 1.25rem;
+}
+
+.filter-sidebar {
+  flex: 0 0 11rem;
+  position: sticky;
+  top: 0.5rem;
+  max-height: calc(100vh - var(--app-navbar-height) - 1rem);
+  overflow-y: auto;
+}
+
+.filter-results {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* 移动端：分类移到结果上方，变成一条可横向滚动的标签条 */
+@media (max-width: 767.98px) {
+  .filter-layout {
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .filter-sidebar {
+    flex: none;
+    width: 100%;
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .category-chips {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 0.5rem;
+    overflow-x: auto;
+    padding-bottom: 0.25rem;
+  }
+
+  .category-chips .nav-link {
+    width: auto;
+    white-space: nowrap;
+  }
 }
 
 .search-input {
   width: 100%;
 }
 
-.result-stats {
-  font-size: 0.875rem;
-  color: var(--mdui-color-on-surface-variant, #49454f);
-}
-
-.loading-state {
-  display: flex;
-  justify-content: center;
-  padding: 48px 0;
+/* 结果统计的骨架：与一行小字同高 */
+.stats-skeleton {
+  width: 12rem;
+  height: 1rem;
 }
 
 .empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 48px 0;
-  color: var(--mdui-color-on-surface-variant, #49454f);
+  color: var(--bs-secondary-color);
 }
 
 .empty-icon {
-  font-size: 48px;
+  font-size: 3rem;
   opacity: 0.4;
-}
-
-.app-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 12px;
 }
 </style>
