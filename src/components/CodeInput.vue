@@ -116,11 +116,11 @@ async function copyCode() {
       :aria-label="label || undefined"
       tabindex="0"
       @click="selectAll"
-    ><span
+    ><code class="code-text"><span
       v-for="(token, i) in tokens"
       :key="i"
       :class="token.type === 'space' ? null : `code-tok code-tok--${token.type}`"
-    >{{ token.text }}</span></pre>
+    >{{ token.text }}</span></code></pre>
     <button
       type="button"
       class="btn btn-outline-secondary copy-btn"
@@ -141,7 +141,10 @@ async function copyCode() {
 }
 
 .code-input {
-  display: block;
+  /* flex 只为把单行命令在拉伸后的高度里上下居中
+     （内容盒比行盒高出的部分默认会全部落在下方） */
+  display: flex;
+  align-items: center;
   flex: 1 1 auto;
   width: 1%;
   min-width: 0;
@@ -154,9 +157,16 @@ async function copyCode() {
   border: 1px solid var(--bs-border-color);
   border-radius: var(--bs-border-radius);
   color: var(--bs-body-color);
-  white-space: pre;
   overflow-x: auto;
   cursor: text;
+}
+
+.code-text {
+  /* 保持自然宽度，超出由外层横向滚动 */
+  flex: 0 0 auto;
+  font: inherit;
+  color: inherit;
+  white-space: pre;
 }
 
 .code-input:focus-visible {
