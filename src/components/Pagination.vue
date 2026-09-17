@@ -55,7 +55,7 @@ function openDialog() {
 function confirmPage() {
   const p = Number(inputPage.value);
   if (!Number.isInteger(p) || p < 1 || p > props.totalPages) {
-    inputError.value = `请输入 1 ~ ${props.totalPages} 之间的页码`;
+    inputError.value = `请输入 1 ~ ${props.totalPages} 之间的整数`;
     return;
   }
   dialogOpen.value = false;
@@ -129,6 +129,7 @@ function confirmPage() {
         type="number"
         min="1"
         :max="totalPages"
+        step="1"
         @keyup.enter="confirmPage"
       />
       <div v-if="inputError" class="invalid-feedback d-block">{{ inputError }}</div>
