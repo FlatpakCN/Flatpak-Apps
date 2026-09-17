@@ -759,6 +759,10 @@ onUnmounted(() => {
   color: #fff;
   text-decoration: none;
   line-height: 1;
+  /* 品牌字号比菜单大，flex 居中对齐时基线会比菜单低约 0.3×(20-16)px，
+     这里往上补偿，让标题与菜单文字落在同一条基线上 */
+  position: relative;
+  top: -2px;
 }
 
 .app-navbar__brand:hover {
