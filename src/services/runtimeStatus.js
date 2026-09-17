@@ -6,6 +6,9 @@
  */
 import { computed, ref } from 'vue';
 
+/** 运行时项目仓库地址 */
+export const RUNTIME_REPO_URL = 'https://cnb.cool/FlatpakCN/Flatpak-Runtime';
+
 /** 一键安装运行时的命令 */
 export const RUNTIME_INSTALL_COMMAND =
   'curl -fsSL https://cnb.cool/FlatpakCN/Flatpak-Runtime/-/git/raw/master/scripts/install.sh | sudo sh';

@@ -5,7 +5,12 @@ import ManageApps from './ManageApps.vue';
 import ManageRemotes from './ManageRemotes.vue';
 import ManageSettings from './ManageSettings.vue';
 import CodeInput from './CodeInput.vue';
-import { RUNTIME_INSTALL_COMMAND, runtimeKnownDown, useRuntimeStatus } from '../services/runtimeStatus.js';
+import {
+  RUNTIME_INSTALL_COMMAND,
+  RUNTIME_REPO_URL,
+  runtimeKnownDown,
+  useRuntimeStatus,
+} from '../services/runtimeStatus.js';
 
 const router = useRouter();
 const route = useRoute();
@@ -68,7 +73,10 @@ function switchTab(tab) {
         <div class="card-body d-flex flex-column gap-3">
           <div class="d-flex align-items-center gap-2">
             <i class="bi bi-exclamation-circle fs-5 text-warning" aria-hidden="true"></i>
-            <span class="fw-medium">尚未安装 FlatpakCN 运行时</span>
+            <span class="fw-medium">
+              尚未安装
+              <a :href="RUNTIME_REPO_URL" target="_blank" rel="noopener">FlatpakCN 运行时</a>
+            </span>
           </div>
           <p class="mb-0 text-body-secondary small">
             应用安装、卸载与远程仓库管理都依赖本机运行时。在终端执行以下命令即可一键安装并开机自启：

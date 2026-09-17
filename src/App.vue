@@ -9,6 +9,7 @@ import AppFooter from './components/AppFooter.vue';
 import CodeInput from './components/CodeInput.vue';
 import {
   RUNTIME_INSTALL_COMMAND,
+  RUNTIME_REPO_URL,
   checkRuntime,
   startRuntimePolling,
   stopRuntimePolling,
@@ -586,7 +587,10 @@ onUnmounted(() => {
 
       <!-- 未安装运行时时的一键安装提示 -->
       <div v-if="!connectionStatus.checking && !connectionStatus.ok" class="mt-3 p-3 rounded-3 bg-body-tertiary">
-        <p class="fw-medium mb-1">尚未安装 FlatpakCN 运行时？</p>
+        <p class="fw-medium mb-1">
+              尚未安装
+              <a :href="RUNTIME_REPO_URL" target="_blank" rel="noopener">FlatpakCN 运行时</a>？
+            </p>
         <p class="small text-body-secondary mb-2">在终端执行以下命令即可一键安装并开机自启：</p>
         <CodeInput :code="installCommand" label="安装命令" />
       </div>

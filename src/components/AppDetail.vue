@@ -7,7 +7,7 @@ import { useAppstream } from '../composables/useApi.js';
 import { resolveUrl } from '../services/config.js';
 import { fetchHealth, fetchInstalledList, fetchRemotes, runApp } from '../services/runtimeApi.js';
 import { useTaskMonitor } from '../composables/useTaskMonitor.js';
-import { RUNTIME_INSTALL_COMMAND } from '../services/runtimeStatus.js';
+import { RUNTIME_INSTALL_COMMAND, RUNTIME_REPO_URL } from '../services/runtimeStatus.js';
 import AppModal from './AppModal.vue';
 import CodeInput from './CodeInput.vue';
 
@@ -670,7 +670,10 @@ async function onRunClick() {
           <hr class="my-3" />
 
           <div>
-            <p class="fw-medium mb-1">尚未安装 FlatpakCN 运行时？</p>
+            <p class="fw-medium mb-1">
+              尚未安装
+              <a :href="RUNTIME_REPO_URL" target="_blank" rel="noopener">FlatpakCN 运行时</a>？
+            </p>
             <p class="text-body-secondary small mb-2">在终端执行以下命令即可一键安装并开机自启：</p>
             <CodeInput :code="runtimeInstallCommand" label="安装运行时" />
           </div>
