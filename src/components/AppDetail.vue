@@ -647,7 +647,11 @@ async function onRunClick() {
         icon="bi-terminal"
         size="modal-lg"
       >
-        <p class="text-body-secondary small">在安装之前，请确保按照 Linux 发行版的设置指南进行操作</p>
+        <p class="text-body-secondary small">
+          在安装之前，请确保按照 Linux 发行版的
+          <a href="https://flatpak.cn/distro" target="_blank" rel="noopener">设置指南</a>
+          进行操作
+        </p>
 
         <div class="d-flex flex-column gap-3">
           <div>
