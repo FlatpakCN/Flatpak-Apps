@@ -40,6 +40,8 @@ const apps = ref([]);
 const currentPage = ref(1);
 const loading = ref(true);
 const loadingMore = ref(false);
+/** 收藏集加载失败时的提示（与「暂无应用」区分开，避免误导排查方向） */
+const loadError = ref('');
 
 function hasMore() {
   return apps.value.length % PAGE_SIZE === 0 && apps.value.length > 0;
@@ -72,6 +74,7 @@ async function loadApps(page, append = false) {
   } else {
     loadingMore.value = true;
   }
+  if (page === 1) loadError.value = '';
   try {
     const list = await fetchCollection(TYPE_MAP[activeTab.value], page, PAGE_SIZE);
 
@@ -88,6 +91,8 @@ async function loadApps(page, append = false) {
     currentPage.value = page;
   } catch (e) {
     console.error('获取收藏集失败', e);
+    loadError.value = e?.message || '请求失败';
+    if (!append) apps.value = [];
   } finally {
     loading.value = false;
     loadingMore.value = false;
@@ -203,7 +208,17 @@ onMounted(() => {
     <AppCardSkeleton v-if="loading" :count="PAGE_SIZE" />
 
     <template v-else>
-      <div v-if="apps.length === 0" class="empty-state text-center py-5">
+      <!-- 加载失败：区别于「暂无应用」，并提供重试 -->
+      <div v-if="loadError && apps.length === 0" class="empty-state text-center py-5">
+        <i class="bi bi-exclamation-triangle empty-icon d-block mb-2" aria-hidden="true"></i>
+        <p class="mb-1">加载失败，请稍后重试</p>
+        <p class="small mb-3">{{ loadError }}</p>
+        <button type="button" class="btn btn-outline-primary btn-sm" @click="loadApps(1)">
+          重试
+        </button>
+      </div>
+
+      <div v-else-if="apps.length === 0" class="empty-state text-center py-5">
         <i class="bi bi-grid-3x3-gap empty-icon d-block mb-2" aria-hidden="true"></i>
         <p class="mb-0">该分类下暂无应用</p>
       </div>
