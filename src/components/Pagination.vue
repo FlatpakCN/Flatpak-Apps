@@ -52,6 +52,30 @@ function openDialog() {
   dialogOpen.value = true;
 }
 
+/**
+ * 输入时实时过滤：只保留整数，并夹在 1 ~ totalPages 之间。
+ * min/max 只约束原生上下箭头与表单校验，拦不住手动键入，所以这里再兜一层。
+ */
+function onPageInput(event) {
+  const el = event.target;
+  // 取第一段连续数字：小数（2.7 → 2）、负号（-5 → 5）、科学计数（1e3 → 1）都会被截断
+  const matched = String(el.value).match(/\d+/);
+  inputError.value = '';
+
+  // 没有数字（空值、"-"、"abc" 等）：一并清掉，避免残留上一次的页码
+  if (!matched) {
+    inputPage.value = '';
+    el.value = '';
+    return;
+  }
+
+  const n = Math.min(Math.max(Number(matched[0]), 1), props.totalPages);
+  inputPage.value = n;
+  // 只在确实需要纠正时才回写：number 输入框被程序化赋值后光标会跳到开头，
+  // 正常键入（值本来就合法）不动它，才不会出现 "2"+"7" 变成 "72" 这种情况
+  if (el.value !== String(n)) el.value = String(n);
+}
+
 function confirmPage() {
   const p = Number(inputPage.value);
   if (!Number.isInteger(p) || p < 1 || p > props.totalPages) {
@@ -124,12 +148,13 @@ function confirmPage() {
       <label class="form-label" for="pagination-input">页码</label>
       <input
         id="pagination-input"
-        v-model="inputPage"
+        :value="inputPage"
         class="form-control"
         type="number"
         min="1"
         :max="totalPages"
         step="1"
+        @input="onPageInput"
         @keyup.enter="confirmPage"
       />
       <div v-if="inputError" class="invalid-feedback d-block">{{ inputError }}</div>
