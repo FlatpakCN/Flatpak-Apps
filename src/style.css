@@ -262,9 +262,10 @@ a {
    scroll 的阴影层固定在容器两侧），无需监听滚动事件。
    没有溢出时遮盖层正好盖住阴影，所以不会多出阴影。 */
 .scroll-x-shadow {
-  --scroll-x-shadow-size: 0.875rem;
+  --scroll-x-shadow-size: 1rem;
   --scroll-x-shadow-cover: 2.5rem;
-  --scroll-x-shadow-color: rgba(0, 0, 0, 0.2);
+  /* 明色模式：偏重的黑色，保证在浅底上看得清 */
+  --scroll-x-shadow-color: rgba(0, 0, 0, 0.38);
 
   background-image:
     /* 两侧遮盖层（随内容滚动，到头时盖住阴影） */
@@ -281,9 +282,9 @@ a {
   background-attachment: local, local, scroll, scroll;
 }
 
-/* 暗色模式下阴影要更重才看得出来 */
+/* 暗色模式：底色本身就深，黑色阴影要更重才压得出来 */
 [data-bs-theme='dark'] .scroll-x-shadow {
-  --scroll-x-shadow-color: rgba(0, 0, 0, 0.6);
+  --scroll-x-shadow-color: rgba(0, 0, 0, 0.85);
 }
 
 /* 空状态 */
