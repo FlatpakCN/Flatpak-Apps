@@ -240,7 +240,7 @@ function openApp(appId) {
       <!-- 桌面端：左侧分类栏 + 右侧结果；移动端：分类条在结果上方 -->
       <div class="filter-layout">
         <nav class="filter-sidebar" aria-label="应用分类">
-          <ul class="nav nav-pills flex-column category-chips">
+          <ul class="nav nav-pills category-chips">
             <li class="nav-item">
               <button
                 type="button"
@@ -394,8 +394,11 @@ function openApp(appId) {
 </template>
 
 <style scoped>
-/* 分类切换：与首页/管理的标签保持同一套样式（Bootstrap 原生 nav-pills） */
+/* 分类切换：与首页/管理的标签保持同一套样式（Bootstrap 原生 nav-pills）。
+   方向由这里控制，不要用 Bootstrap 的 .flex-column —— 那个工具类带 !important，
+   会让移动端媒体查询里的 flex-direction 失效 */
 .category-chips {
+  flex-direction: column;
   gap: 0.25rem;
 }
 
@@ -442,12 +445,11 @@ function openApp(appId) {
     overflow: visible;
   }
 
+  /* 分类按自然宽度一排排换行，全部可见，不用横向滚动 */
   .category-chips {
     flex-direction: row;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 0.5rem;
-    overflow-x: auto;
-    padding-bottom: 0.25rem;
   }
 
   .category-chips .nav-link {
