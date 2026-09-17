@@ -10,7 +10,6 @@ const navLinks = [
 
 const relatedLinks = [
   { label: 'FlatpakCN 官网', icon: 'bi-arrow-up-right', href: 'https://flatpak.cn', external: true },
-  { label: '网站地图', icon: 'bi-diagram-3', href: '/sitemap.xml', external: false },
   { label: 'Flatpak 官网', icon: 'bi-arrow-up-right', href: 'https://flatpak.org/', external: true },
   { label: 'Flathub', icon: 'bi-arrow-up-right', href: 'https://flathub.org/', external: true },
   { label: '云原生构建（CNB）', icon: 'bi-git', href: 'https://cnb.cool/FlatpakCN/Flatpak-Apps', external: true },
@@ -35,7 +34,7 @@ const beian = {
 
     <div class="container-xl position-relative">
       <div class="row g-4">
-        <!-- 品牌 -->
+        <!-- 品牌：左侧占更大比例 -->
         <div class="col-12 col-md-6 col-lg-4 text-center text-md-start">
           <div class="d-flex align-items-center justify-content-center justify-content-md-start gap-2 fw-bold footer-brand">
             <img src="/logo-white.svg" alt="Flatpak" height="36" />
@@ -46,47 +45,51 @@ const beian = {
           </p>
         </div>
 
-        <!-- 站内导航 -->
-        <div class="col-6 col-md-3 col-lg-2">
-          <h6 class="footer-title">导航</h6>
-          <ul class="list-unstyled mb-0">
-            <li v-for="link in navLinks" :key="link.to">
-              <router-link :to="link.to" class="footer-link">
-                <i :class="['bi', link.icon, 'me-2']" aria-hidden="true"></i>{{ link.label }}
-              </router-link>
-            </li>
-          </ul>
-        </div>
+        <div class="col-12 col-md-6 col-lg-8">
+          <div class="footer-columns">
+            <!-- 站内导航 -->
+            <div>
+              <h6 class="footer-title">导航</h6>
+              <ul class="list-unstyled mb-0">
+                <li v-for="link in navLinks" :key="link.to">
+                  <router-link :to="link.to" class="footer-link">
+                    <i :class="['bi', link.icon, 'me-2']" aria-hidden="true"></i>{{ link.label }}
+                  </router-link>
+                </li>
+              </ul>
+            </div>
 
-        <!-- 相关链接 -->
-        <div class="col-6 col-md-3 col-lg-3">
-          <h6 class="footer-title">相关链接</h6>
-          <ul class="list-unstyled mb-0">
-            <li v-for="link in relatedLinks" :key="link.href">
-              <a
-                :href="link.href"
-                class="footer-link"
-                :target="link.external ? '_blank' : undefined"
-                :rel="link.external ? 'noopener' : undefined"
-              >
-                <i :class="['bi', link.icon, 'me-2']" aria-hidden="true"></i>{{ link.label }}
-              </a>
-            </li>
-          </ul>
-        </div>
+            <!-- 相关链接 -->
+            <div>
+              <h6 class="footer-title">相关链接</h6>
+              <ul class="list-unstyled mb-0">
+                <li v-for="link in relatedLinks" :key="link.href">
+                  <a
+                    :href="link.href"
+                    class="footer-link"
+                    :target="link.external ? '_blank' : undefined"
+                    :rel="link.external ? 'noopener' : undefined"
+                  >
+                    <i :class="['bi', link.icon, 'me-2']" aria-hidden="true"></i>{{ link.label }}
+                  </a>
+                </li>
+              </ul>
+            </div>
 
-        <!-- 友情链接（第三列） -->
-        <div v-if="friendLinks.length" class="col-12 col-md-6 col-lg-3">
-          <h6 class="footer-title">
-            <i class="bi bi-link-45deg me-2" aria-hidden="true"></i>友情链接
-          </h6>
-          <ul class="list-unstyled mb-0">
-            <li v-for="link in friendLinks" :key="link.url">
-              <a :href="link.url" target="_blank" rel="noopener" class="footer-link">
-                <i :class="['bi', link.icon, 'me-2']" aria-hidden="true"></i>{{ link.name }}
-              </a>
-            </li>
-          </ul>
+            <!-- 友情链接（第三列） -->
+            <div v-if="friendLinks.length">
+              <h6 class="footer-title">
+                <i class="bi bi-link-45deg me-2" aria-hidden="true"></i>友情链接
+              </h6>
+              <ul class="list-unstyled mb-0">
+                <li v-for="link in friendLinks" :key="link.url">
+                  <a :href="link.url" target="_blank" rel="noopener" class="footer-link">
+                    <i :class="['bi', link.icon, 'me-2']" aria-hidden="true"></i>{{ link.name }}
+                  </a>
+                </li>
+              </ul>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -112,6 +115,19 @@ const beian = {
 </template>
 
 <style scoped>
+/* 品牌右侧的三个链接列：等宽平分剩余空间，窄屏自动换行 */
+.footer-columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+}
+
+.footer-columns > * {
+  flex: 1 1 0;
+  /* 小于这个宽度就换行，避免挤成一团 */
+  min-width: 8rem;
+}
+
 /* 页脚：黑底白字，参考 FlatpakCN 官网 */
 .app-footer {
   position: relative;
