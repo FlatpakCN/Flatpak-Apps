@@ -430,10 +430,13 @@ function openApp(appId) {
   gap: 1rem;
 }
 
-/* 移动端：分类移到结果上方，变成一条可横向滚动的标签条 */
+/* 移动端：分类移到结果上方，改成按自然宽度换行的标签条 */
 @media (max-width: 767.98px) {
   .filter-layout {
     flex-direction: column;
+    /* 桌面端用 flex-start 防止侧栏被拉伸；改成纵向后必须恢复 stretch，
+       否则子项会按内容宽度收缩，空状态之类的居中内容会跑到左边 */
+    align-items: stretch;
     gap: 1rem;
   }
 
