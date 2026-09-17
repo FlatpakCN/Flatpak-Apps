@@ -313,6 +313,59 @@ function nextScreenshot() {
   goToScreenshot(activeScreenshot.value + 1);
 }
 
+// ===== 截图轮播：触摸滑动（与首页轮播同一套阈值和判定） =====
+let touchStartX = 0;
+let touchStartY = 0;
+let touchDeltaX = 0;
+let isSwiping = false;
+const swipeThreshold = 50; // 触发切换的最小滑动距离
+
+/** 拖拽过程中的横向偏移（px），跟手用 */
+const shotDragOffset = ref(0);
+
+function onShotTouchStart(e) {
+  if (screenshots.value.length < 2) return;
+  const touch = e.touches[0];
+  touchStartX = touch.clientX;
+  touchStartY = touch.clientY;
+  touchDeltaX = 0;
+  isSwiping = false;
+  shotDragOffset.value = 0;
+  // 拖拽期间关掉过渡，保证跟手
+  trackNoTransition.value = true;
+}
+
+function onShotTouchMove(e) {
+  if (screenshots.value.length < 2) return;
+  const touch = e.touches[0];
+  const deltaX = touch.clientX - touchStartX;
+  const deltaY = touch.clientY - touchStartY;
+
+  // 先判断是否横向滑动（横向位移大于纵向且超过 5px），否则交给页面纵向滚动
+  if (!isSwiping) {
+    if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > 5) isSwiping = true;
+    else return;
+  }
+
+  e.preventDefault();
+  touchDeltaX = deltaX;
+  shotDragOffset.value = deltaX;
+}
+
+function onShotTouchEnd() {
+  if (screenshots.value.length < 2) return;
+
+  // 归零偏移并恢复过渡：达到阈值就切换，否则自动回弹到当前张
+  shotDragOffset.value = 0;
+  trackNoTransition.value = false;
+
+  if (!isSwiping) return;
+  isSwiping = false;
+
+  if (touchDeltaX < -swipeThreshold) nextScreenshot();
+  else if (touchDeltaX > swipeThreshold) prevScreenshot();
+}
+
 async function onInstallClick() {
   // 未连接运行时时，直接打开手动安装对话框
   if (!connectionOk.value) {
@@ -626,7 +679,11 @@ async function onRunClick() {
           <div
             class="screenshot-track"
             :class="{ 'screenshot-track--no-transition': trackNoTransition }"
-            :style="{ transform: `translateX(-${activeScreenshot * 100}%)` }"
+            :style="{ transform: `translateX(calc(-${activeScreenshot * 100}% + ${shotDragOffset}px))` }"
+            @touchstart.passive="onShotTouchStart"
+            @touchmove="onShotTouchMove"
+            @touchend="onShotTouchEnd"
+            @touchcancel="onShotTouchEnd"
           >
             <div v-for="(shot, i) in screenshots" :key="i" class="screenshot-slide">
               <img
@@ -975,6 +1032,8 @@ async function onRunClick() {
   position: relative;
   overflow: hidden;
   background: var(--shot-bg);
+  /* 横向滑动交给轮播手势，纵向仍可滚动页面 */
+  touch-action: pan-y;
 }
 
 .screenshot-track {
