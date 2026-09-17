@@ -618,10 +618,6 @@ async function onRunClick() {
             <CodeInput :code="runtimeInstallCommand" label="安装运行时" />
           </div>
         </template>
-
-        <template #footer>
-          <button type="button" class="btn btn-primary" @click="commandDialogOpen = false">关闭</button>
-        </template>
       </AppModal>
 
       <!-- 截图：轮播框 -->
