@@ -478,7 +478,7 @@ onUnmounted(() => {
       <div class="container-xl flex-nowrap">
         <router-link class="app-navbar__brand d-flex align-items-center gap-2 me-4" to="/">
           <img src="/logo-white.svg" alt="" width="26" height="26" />
-          Flatpak Apps
+          Apps
         </router-link>
 
         <ul class="navbar-nav flex-row">
