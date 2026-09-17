@@ -7,6 +7,7 @@ import { useAppstream } from '../composables/useApi.js';
 import { resolveUrl } from '../services/config.js';
 import { fetchHealth, fetchInstalledList, fetchRemotes, runApp } from '../services/runtimeApi.js';
 import { useTaskMonitor } from '../composables/useTaskMonitor.js';
+import { RUNTIME_INSTALL_COMMAND } from '../services/runtimeStatus.js';
 import AppModal from './AppModal.vue';
 import CodeInput from './CodeInput.vue';
 
@@ -54,7 +55,7 @@ const showSkeleton = computed(
 );
 
 // 一键安装运行时的命令（未连接运行时时展示）
-const runtimeInstallCommand = 'curl -fsSL https://cnb.cool/FlatpakCN/Flatpak-Runtime/-/git/raw/master/scripts/install.sh | sudo sh';
+const runtimeInstallCommand = RUNTIME_INSTALL_COMMAND;
 
 async function loadApp() {
   activeScreenshot.value = 0;

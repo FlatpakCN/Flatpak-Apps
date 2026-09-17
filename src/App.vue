@@ -7,6 +7,13 @@ import '@xterm/xterm/css/xterm.css';
 import AppModal from './components/AppModal.vue';
 import AppFooter from './components/AppFooter.vue';
 import CodeInput from './components/CodeInput.vue';
+import {
+  RUNTIME_INSTALL_COMMAND,
+  checkRuntime,
+  startRuntimePolling,
+  stopRuntimePolling,
+  useRuntimeStatus,
+} from './services/runtimeStatus.js';
 import ToastHost from './components/ToastHost.vue';
 import DialogHost from './components/DialogHost.vue';
 
@@ -105,46 +112,10 @@ onUnmounted(() => {
   stopLoading();
 });
 
-// ===== 运行时状态（所有页面可见） =====
-const connectionStatus = ref({ checking: true, ok: false, version: '' });
-let healthTimer = null;
-// 连续失败计数：单次瞬时失败不翻转状态，避免连接状态闪烁
-let consecutiveFailures = 0;
-
-function getApiBase() {
-  return localStorage.getItem('runtime_api_base') || 'http://127.0.0.1:52013';
-}
-
-/**
- * 健康检查
- * @param {object} [options]
- * @param {boolean} [options.immediate] - 手动刷新时立即反馈（不受连续失败阈值限制）
- */
-async function checkConnection({ immediate = false } = {}) {
-  try {
-    const base = getApiBase();
-    const res = await fetch(`${base}/api/health`);
-    const body = await res.json();
-    if (body.success) {
-      consecutiveFailures = 0;
-      connectionStatus.value.ok = true;
-      try {
-        const verRes = await fetch(`${base}/api/version`);
-        const verBody = await verRes.json();
-        if (verBody.success) {
-          connectionStatus.value.version = verBody.data.version || '';
-        }
-      } catch {}
-    } else {
-      consecutiveFailures += 1;
-      if (immediate || consecutiveFailures >= 2) connectionStatus.value.ok = false;
-    }
-  } catch {
-    consecutiveFailures += 1;
-    if (immediate || consecutiveFailures >= 2) connectionStatus.value.ok = false;
-  }
-  connectionStatus.value.checking = false;
-}
+// ===== 运行时状态（共享状态，见 services/runtimeStatus.js）=====
+const connectionStatus = useRuntimeStatus();
+const checkConnection = checkRuntime;
+const getApiBase = () => localStorage.getItem('runtime_api_base') || 'http://127.0.0.1:52013';
 
 /** 浮动按钮配色：连接中 / 已连接 / 未连接 */
 const fabClass = computed(() => {
@@ -170,7 +141,7 @@ const statusText = computed(() => {
 });
 
 // 未安装运行时时展示的一键安装命令
-const installCommand = 'curl -fsSL https://cnb.cool/FlatpakCN/Flatpak-Runtime/-/git/raw/master/scripts/install.sh | sudo sh';
+const installCommand = RUNTIME_INSTALL_COMMAND;
 
 // ===== 任务队列 =====
 const statusDialog = ref(false);
@@ -484,12 +455,11 @@ function closeTerminal() {
 }
 
 onMounted(() => {
-  checkConnection();
-  healthTimer = setInterval(checkConnection, 30000);
+  startRuntimePolling();
 });
 
 onUnmounted(() => {
-  if (healthTimer) clearInterval(healthTimer);
+  stopRuntimePolling();
   if (tasksPoller) clearInterval(tasksPoller);
 });
 </script>
