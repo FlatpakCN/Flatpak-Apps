@@ -6,8 +6,13 @@ import AppCard from './AppCard.vue';
 import AppCardSkeleton from './AppCardSkeleton.vue';
 import DailyPickCard from './DailyPickCard.vue';
 import { fetchCollection, fetchDailyPick } from '../services/api.js';
+import { useHorizontalScrollHint } from '../composables/useHorizontalScrollHint.js';
 
 const router = useRouter();
+
+// 标签条横向滚动：被遮挡时两侧显示渐隐遮罩
+const tabsEl = ref(null);
+const { canScrollStart, canScrollEnd, update: updateScrollHint } = useHorizontalScrollHint(tabsEl);
 
 // Tab → collection type 映射
 const TYPE_MAP = {
@@ -163,19 +168,36 @@ onMounted(() => {
       </div>
     </div>
 
-    <ul class="nav nav-pills flex-nowrap overflow-auto browse-tabs scroll-x-shadow">
-      <li v-for="tab in TABS" :key="tab.value" class="nav-item">
-        <button
-          type="button"
-          class="nav-link text-nowrap d-flex align-items-center gap-2"
-          :class="{ active: activeTab === tab.value }"
-          @click="switchTab(tab.value)"
-        >
-          <i :class="['bi', tab.icon]" aria-hidden="true"></i>
-          {{ tab.label }}
-        </button>
-      </li>
-    </ul>
+    <!-- 横向滚动标签：被遮挡时两侧渐隐（虚化） -->
+    <div class="scroll-fade">
+      <ul
+        ref="tabsEl"
+        class="nav nav-pills flex-nowrap overflow-auto browse-tabs"
+        @scroll.passive="updateScrollHint"
+      >
+        <li v-for="tab in TABS" :key="tab.value" class="nav-item">
+          <button
+            type="button"
+            class="nav-link text-nowrap d-flex align-items-center gap-2"
+            :class="{ active: activeTab === tab.value }"
+            @click="switchTab(tab.value)"
+          >
+            <i :class="['bi', tab.icon]" aria-hidden="true"></i>
+            {{ tab.label }}
+          </button>
+        </li>
+      </ul>
+      <span
+        class="scroll-fade__mask scroll-fade__mask--start"
+        :class="{ 'is-visible': canScrollStart }"
+        aria-hidden="true"
+      ></span>
+      <span
+        class="scroll-fade__mask scroll-fade__mask--end"
+        :class="{ 'is-visible': canScrollEnd }"
+        aria-hidden="true"
+      ></span>
+    </div>
 
     <!-- 加载中用骨架屏占位，保持与加载完成后一致的高度，避免切换标签时页面跳动 -->
     <AppCardSkeleton v-if="loading" :count="PAGE_SIZE" />

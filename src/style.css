@@ -257,34 +257,51 @@ a {
   gap: 1rem;
 }
 
-/* 横向滚动容器：内容被遮挡时，左右两侧自动出现滚动阴影。
-   纯 CSS 实现（background-attachment: local 的遮盖层随内容滚动，
-   scroll 的阴影层固定在容器两侧），无需监听滚动事件。
-   没有溢出时遮盖层正好盖住阴影，所以不会多出阴影。 */
-.scroll-x-shadow {
-  --scroll-x-shadow-size: 1rem;
-  --scroll-x-shadow-cover: 2.5rem;
-  /* 明色模式：偏重的黑色，保证在浅底上看得清 */
-  --scroll-x-shadow-color: rgba(0, 0, 0, 0.38);
-
-  background-image:
-    /* 两侧遮盖层（随内容滚动，到头时盖住阴影） */
-    linear-gradient(to right, var(--bs-body-bg) 40%, rgba(var(--bs-body-bg-rgb), 0)),
-    linear-gradient(to left, var(--bs-body-bg) 40%, rgba(var(--bs-body-bg-rgb), 0)),
-    /* 阴影本体（固定在容器两侧） */
-    radial-gradient(farthest-side at 0% 50%, var(--scroll-x-shadow-color), rgba(0, 0, 0, 0)),
-    radial-gradient(farthest-side at 100% 50%, var(--scroll-x-shadow-color), rgba(0, 0, 0, 0));
-  background-position: 0 0, 100% 0, 0 0, 100% 0;
-  background-repeat: no-repeat;
-  background-size:
-    var(--scroll-x-shadow-cover) 100%, var(--scroll-x-shadow-cover) 100%,
-    var(--scroll-x-shadow-size) 100%, var(--scroll-x-shadow-size) 100%;
-  background-attachment: local, local, scroll, scroll;
+/* 横向滚动 + 两侧渐隐（虚化）
+   注意：必须用「盖在内容之上」的遮罩，不能用容器自身的 background 渐变
+   —— 容器的背景画在子元素之下，只会出现在标签之间的空隙里，做不出虚化。
+   用法：外层 .scroll-fade 定位参考，滚动容器与两个遮罩为兄弟节点，
+   遮罩的 .is-visible 由 useHorizontalScrollHint 控制。 */
+.scroll-fade {
+  position: relative;
 }
 
-/* 暗色模式：底色本身就深，黑色阴影要更重才压得出来 */
-[data-bs-theme='dark'] .scroll-x-shadow {
-  --scroll-x-shadow-color: rgba(0, 0, 0, 0.85);
+.scroll-fade__mask {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3.5rem;
+  z-index: 2;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+/* 多段渐变让衰减更接近虚化的观感，而不是一条硬边 */
+.scroll-fade__mask--start {
+  left: 0;
+  background-image: linear-gradient(
+    to right,
+    var(--bs-body-bg) 0%,
+    rgba(var(--bs-body-bg-rgb), 0.85) 30%,
+    rgba(var(--bs-body-bg-rgb), 0.4) 65%,
+    rgba(var(--bs-body-bg-rgb), 0) 100%
+  );
+}
+
+.scroll-fade__mask--end {
+  right: 0;
+  background-image: linear-gradient(
+    to left,
+    var(--bs-body-bg) 0%,
+    rgba(var(--bs-body-bg-rgb), 0.85) 30%,
+    rgba(var(--bs-body-bg-rgb), 0.4) 65%,
+    rgba(var(--bs-body-bg-rgb), 0) 100%
+  );
+}
+
+.scroll-fade__mask.is-visible {
+  opacity: 1;
 }
 
 /* 空状态 */
