@@ -943,9 +943,10 @@ async function onRunClick() {
     flex: 0 0 18rem;
   }
 
-  /* 第一个标题（可能是推荐应用，也可能是热门应用）行高 = 返回按钮高度，
-     与「应用详情」中心对齐；下边距 = 主内容各区块间距，使列表首行与信息卡顶边齐平 */
-  .detail-sidebar > .detail-sidebar__title:first-child {
+  /* 两个板块标题行高统一（都等于返回按钮高度），
+     首个标题因此与「应用详情」中心对齐；下边距 = 主内容各区块间距，
+     使紧随其后的列表首行与信息卡顶边齐平 */
+  .detail-sidebar > .detail-sidebar__title {
     line-height: 2.25rem;
     margin-bottom: 1rem;
   }
