@@ -2,11 +2,10 @@
 import { snackbar } from './services/toast.js';
 import { useRouter, useRoute } from 'vue-router';
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
-import { Terminal } from '@xterm/xterm';
-import '@xterm/xterm/css/xterm.css';
 import AppModal from './components/AppModal.vue';
 import AppFooter from './components/AppFooter.vue';
 import CodeInput from './components/CodeInput.vue';
+import TermView from './components/TermView.vue';
 import {
   RUNTIME_INSTALL_COMMAND,
   RUNTIME_REPO_URL,
@@ -315,41 +314,15 @@ function taskStatusColor(status) {
   return map[status] || 'secondary';
 }
 
-// ===== 实时终端日志（xterm.js 终端模拟器）=====
+// ===== 实时终端日志（原生轻量终端视图 TermView，替代 xterm.js）=====
 const terminalOpen = ref(false);
 const selectedTask = ref(null);
-const terminalEl = ref(null);
+const termView = ref(null);
 let taskWs = null;
-let xtermInstance = null;
 
-/** 创建/重建 xterm 终端实例（打开对话框时调用） */
-async function ensureTerminal() {
-  await nextTick();
-  if (!terminalEl.value) return null;
-  if (xtermInstance) {
-    xtermInstance.dispose();
-    xtermInstance = null;
-  }
-  const term = new Terminal({
-    convertEol: true,          // \n 转 \r\n，避免换行异常
-    scrollback: 5000,          // 保留足够回滚
-    disableStdin: true,        // 只读终端
-    cursorBlink: false,
-    fontSize: 13,
-    theme: { background: '#1e1e1e', foreground: '#d4d4d4' },
-    allowProposedApi: false,
-  });
-  term.open(terminalEl.value);
-  xtermInstance = term;
-  return term;
-}
-
-/** 写入终端并自动滚动到底部 */
+/** 写入终端（ANSI 着色、\r 进度条覆写、自动滚动由 TermView 内部处理） */
 function termWrite(text) {
-  if (xtermInstance && text) {
-    xtermInstance.write(text);
-    xtermInstance.scrollToBottom();
-  }
+  termView.value?.write(text);
 }
 
 async function openTaskTerminal(task) {
@@ -359,7 +332,9 @@ async function openTaskTerminal(task) {
   }
   selectedTask.value = task;
   terminalOpen.value = true;
-  await ensureTerminal();
+  // 等模态框内容挂载后清空上一个任务的日志
+  await nextTick();
+  termView.value?.clear();
 
   // 已结束的任务：任务列表接口不含 stdout/stderr，需拉取详情接口获取完整日志
   // （status 来自后端小写序列化，此处统一转小写再比较，防御性兼容）
@@ -399,7 +374,7 @@ async function openTaskTerminal(task) {
           if (initStdout) termWrite(initStdout);
           if (initStderr) termWrite(`\x1b[31m${initStderr}\x1b[0m`);
         } else if (msg.type === 'task_update') {
-          // 原始输出流（含 \r 进度条、ANSI），原样写入，xterm 原生渲染
+          // 原始输出流（含 \r 进度条、ANSI），原样写入，TermView 原生渲染
           if (msg.data.message) termWrite(msg.data.message);
         } else if (msg.type === 'task_final') {
           const finalStdout = msg.data.stdout || '';
@@ -450,16 +425,7 @@ function closeTerminal() {
     taskWs.close();
     taskWs = null;
   }
-  // 延迟销毁终端实例，避免动画期间报错
-  setTimeout(() => {
-    if (!terminalOpen.value) {
-      if (xtermInstance) {
-        xtermInstance.dispose();
-        xtermInstance = null;
-      }
-      selectedTask.value = null;
-    }
-  }, 500);
+  selectedTask.value = null;
 }
 
 onMounted(() => {
@@ -717,7 +683,7 @@ onUnmounted(() => {
         </span>
       </template>
 
-      <div class="terminal-view rounded-3" ref="terminalEl"></div>
+      <TermView ref="termView" class="terminal-view rounded-3" />
 
       <template #footer>
         <button type="button" class="btn btn-primary" @click="closeTerminal">关闭</button>
@@ -891,20 +857,9 @@ onUnmounted(() => {
   line-height: 1.6;
 }
 
-/* 终端日志容器 */
+/* 终端日志容器：只保留外框尺寸，配色/滚动在 TermView 内部 */
 .terminal-view {
-  background: #1e1e1e;
   height: 420px;
-  overflow: hidden;
-  padding: 0.5rem;
-}
-
-.terminal-view :deep(.xterm) {
-  height: 100%;
-}
-
-.terminal-view :deep(.xterm-viewport) {
-  background: #1e1e1e;
 }
 
 @media (max-width: 600px) {
