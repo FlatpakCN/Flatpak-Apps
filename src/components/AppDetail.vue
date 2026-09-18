@@ -298,7 +298,13 @@ const linkItems = computed(() => {
 });
 
 function goBack() {
-  router.back();
+  // 站内有上一页时原路返回（vue-router 把上一页路径记在 history.state.back），
+  // 直接打开详情页（新标签页 / 应用首屏）没有可返回的页面，则回首页
+  if (window.history.state?.back) {
+    router.back();
+  } else {
+    router.push({ name: 'browse' });
+  }
 }
 
 /** 展开的版本历史下标（-1 表示全部收起） */
