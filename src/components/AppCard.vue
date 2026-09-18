@@ -42,6 +42,7 @@ function onKeydown(event) {
     :class="{ 'app-card--clickable': appId }"
     :role="appId ? 'button' : undefined"
     :tabindex="appId ? 0 : undefined"
+    :title="title"
     @click="onClick"
     @keydown="onKeydown"
   >
@@ -53,7 +54,13 @@ function onKeydown(event) {
 
       <div class="flex-grow-1 min-w-0">
         <div class="app-card__title line-clamp-1">{{ title }}</div>
-        <div v-if="desc" class="app-card__desc text-body-secondary line-clamp-2">{{ desc }}</div>
+        <div
+          v-if="desc"
+          class="app-card__desc text-body-secondary line-clamp-2"
+          :title="desc"
+        >
+          {{ desc }}
+        </div>
       </div>
     </div>
   </div>
@@ -61,27 +68,26 @@ function onKeydown(event) {
 
 <style scoped>
 .app-card {
+  border: 0;
   border-radius: var(--app-radius);
-  /* 常驻阴影，卡片不再靠 hover 位移来体现层次 */
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.06);
-  /* 悬浮/按下的颜色与阴影变化带过渡 */
-  transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  /* 常驻阴影，与首页轮播统一（--app-shadow），卡片不靠 hover 位移体现层次 */
+  box-shadow: var(--app-shadow);
+  /* 悬浮/按下的底色变化带过渡（与 Bootstrap 的 .list-group-item-action 一致） */
+  transition: background-color 0.15s ease-in-out, border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
 }
 
 .app-card--clickable {
   cursor: pointer;
 }
 
-/* 悬浮：浅主色背景 + 加深阴影（不做上下位移，也不改边框颜色） */
+/* 悬浮 / 按下：沿用 Bootstrap 列表组链接的底色
+   （--bs-tertiary-bg → --bs-secondary-bg，明暗主题自动适配，不再用主色淡底） */
 .app-card--clickable:hover {
-  background-color: rgba(var(--app-primary-rgb), 0.12);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1), 0 4px 14px rgba(var(--app-primary-rgb), 0.18);
+  background-color: var(--bs-tertiary-bg);
 }
 
-/* 按下：主色背景更明显，阴影收紧 */
 .app-card--clickable:active {
-  background-color: rgba(var(--app-primary-rgb), 0.22);
-  box-shadow: 0 1px 3px rgba(var(--app-primary-rgb), 0.25);
+  background-color: var(--bs-secondary-bg);
 }
 
 /* 键盘聚焦 */

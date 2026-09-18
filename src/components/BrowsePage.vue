@@ -223,7 +223,7 @@ onMounted(() => {
         <p class="mb-0">该分类下暂无应用</p>
       </div>
 
-      <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
+      <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-4 g-3">
         <div
           v-for="app in apps"
           :key="app.app_id || app.id"

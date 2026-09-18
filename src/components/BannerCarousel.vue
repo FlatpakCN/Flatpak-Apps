@@ -430,7 +430,7 @@ const activeDot = computed(() => {
   background: var(--bs-secondary-bg);
   height: 200px;
   border-radius: var(--app-radius);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--app-shadow);
   touch-action: pan-y;
 }
 

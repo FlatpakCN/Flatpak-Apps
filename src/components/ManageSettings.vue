@@ -1,12 +1,17 @@
 <script setup>
 import { ref, watch } from 'vue';
-import config, { setApiBase, setTheme } from '../services/config.js';
+import config, {
+  DEFAULT_API_BASE,
+  DEFAULT_RUNTIME_API_BASE,
+  setApiBase,
+  setTheme,
+} from '../services/config.js';
 import { setRuntimeBase } from '../services/runtimeApi.js';
 
 const apiUrl = ref(config.apiBase);
 
 // 运行时 API 地址
-const runtimeApiUrl = ref(localStorage.getItem('runtime_api_base') || 'http://127.0.0.1:52013');
+const runtimeApiUrl = ref(localStorage.getItem('runtime_api_base') || DEFAULT_RUNTIME_API_BASE);
 
 // API 地址自动保存
 watch(apiUrl, (val) => {
@@ -39,9 +44,9 @@ function resetAll() {
     return;
   }
   resetConfirm.value = false;
-  apiUrl.value = 'http://localhost:3000';
+  apiUrl.value = DEFAULT_API_BASE;
   setApiBase(apiUrl.value);
-  runtimeApiUrl.value = 'http://127.0.0.1:52013';
+  runtimeApiUrl.value = DEFAULT_RUNTIME_API_BASE;
   setRuntimeBase(runtimeApiUrl.value);
   setTheme('auto');
 }
@@ -124,8 +129,7 @@ function resetAll() {
     <div class="d-flex justify-content-end">
       <button
         type="button"
-        class="btn"
-        :class="resetConfirm ? 'btn-danger' : 'btn-outline-secondary'"
+        class="btn btn-danger"
         @click="resetAll"
       >
         <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>
@@ -138,6 +142,12 @@ function resetAll() {
 <style scoped>
 .settings-wrap {
   max-width: 600px;
+}
+
+/* 设置项卡片：与全站统一，去掉 Bootstrap 默认边框，使用统一阴影 */
+.card {
+  border: 0;
+  box-shadow: var(--app-shadow);
 }
 
 /* 外观切换：与首页/分类/管理页签保持同一套样式（Bootstrap 原生 nav-pills） */

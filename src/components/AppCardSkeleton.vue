@@ -11,7 +11,7 @@ defineProps({
 </script>
 
 <template>
-  <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3" aria-busy="true">
+  <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-4 g-3" aria-busy="true">
     <div v-for="n in count" :key="n" class="col">
       <div class="card h-100">
         <div class="card-body d-flex align-items-center gap-3">
@@ -29,6 +29,12 @@ defineProps({
 </template>
 
 <style scoped>
+/* 与 AppCard 同款阴影与边框处理，加载前后观感一致 */
+.card {
+  border: 0;
+  box-shadow: var(--app-shadow);
+}
+
 .skeleton-icon {
   width: 3rem;
   height: 3rem;

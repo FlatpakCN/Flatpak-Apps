@@ -100,11 +100,17 @@ const catTotalHits = ref(0);
 
 // 搜索
 const keyword = ref('');
+/** 分类 / 全部应用每页条数（与首页一致） */
+const BROWSE_PAGE_SIZE = 24;
+
+/** 搜索每页条数（首页 / 筛选为 24，搜索少一些：xl 3 列 4 行、xxl 4 列 3 行） */
+const SEARCH_PAGE_SIZE = 12;
+
 const searchInputRef = ref(null);
 const searchResults = ref([]);
 const searchPage = ref(1);
 const searchTotal = ref(0);
-const searchPageSize = ref(20);
+const searchPageSize = ref(SEARCH_PAGE_SIZE);
 
 // 从路由读取状态
 const activeTab = computed(() => {
@@ -165,10 +171,11 @@ async function doCategoryBrowse(page = 1, cat) {
   catIconLoading.value = true;
   try {
     if (c === ALL_CATEGORY) {
-      await loadAppList({ page, pageSize: 24, detail: 1 });
+      await loadAppList({ page, pageSize: BROWSE_PAGE_SIZE, detail: 1 });
       catResults.value = appListData.value.list || [];
       catTotalHits.value = appListData.value.total || 0;
-      catTotalPages.value = Math.ceil(appListData.value.total / (appListData.value.pageSize || 24)) || 0;
+      catTotalPages.value =
+        Math.ceil(appListData.value.total / (appListData.value.pageSize || BROWSE_PAGE_SIZE)) || 0;
       catPage.value = appListData.value.page || page;
     } else {
       await loadCategoryApps(c, page);
@@ -194,11 +201,11 @@ async function doSearch(page = 1, q) {
   }
   searchIconLoading.value = true;
   try {
-    await loadSearch({ keyword: kw, page, pageSize: 20 });
+    await loadSearch({ keyword: kw, page, pageSize: SEARCH_PAGE_SIZE });
     searchResults.value = searchData.value.list || [];
     searchTotal.value = searchData.value.total || 0;
     searchPage.value = searchData.value.page || page;
-    searchPageSize.value = searchData.value.pageSize || 20;
+    searchPageSize.value = searchData.value.pageSize || SEARCH_PAGE_SIZE;
     // 等待所有图标下载完再展示
     await preloadIcons(searchResults.value);
   } finally {
@@ -280,13 +287,13 @@ function openApp(appId) {
           <!-- 加载中用骨架屏占位，保持与加载完成后一致的高度（catResultLoading 用于非全部应用，appListLoading 用于全部应用） -->
           <AppCardSkeleton
             v-if="catResultLoading || appListLoading || catIconLoading"
-            :count="24"
+            :count="BROWSE_PAGE_SIZE"
           />
 
           <!-- 结果 -->
           <div
             v-else-if="catResults.length > 0"
-            class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3"
+            class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-4 g-3"
           >
             <div v-for="app in catResults" :key="app.app_id || app.id" class="col">
               <AppCard
@@ -337,7 +344,7 @@ function openApp(appId) {
           <button
             v-if="keyword"
             type="button"
-            class="btn btn-outline-secondary app-icon-btn"
+            class="btn app-icon-btn"
             aria-label="清除"
             @click="keyword = ''"
           >
@@ -355,7 +362,7 @@ function openApp(appId) {
       </div>
 
       <!-- 加载中用骨架屏占位 -->
-      <AppCardSkeleton v-if="searchLoading || searchIconLoading" :count="20" />
+      <AppCardSkeleton v-if="searchLoading || searchIconLoading" :count="SEARCH_PAGE_SIZE" />
 
       <!-- 空状态 -->
       <div v-else-if="keyword.trim() && searchResults.length === 0" class="empty-state text-center py-5">
@@ -370,7 +377,7 @@ function openApp(appId) {
       </div>
 
       <!-- 结果 -->
-      <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
+      <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-4 g-3">
         <div v-for="app in searchResults" :key="app.app_id || app.id" class="col">
           <AppCard
             :icon="app.icon || ''"
@@ -461,8 +468,49 @@ function openApp(appId) {
   }
 }
 
+/* 搜索框：限宽居中（PC 上铺满整行太长），加高并加一点阴影 */
 .search-input {
   width: 100%;
+  max-width: 40rem;
+  margin-inline: auto;
+}
+
+.search-input .form-label {
+  /* 只让标签居中，不影响输入内容的对齐 */
+  text-align: center;
+}
+
+.search-input .input-group {
+  /* input-group 自身默认没有圆角，直接加阴影会露出直角，这里补上 */
+  border-radius: var(--bs-border-radius);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+/* 加高：输入框与两侧的图标、清除按钮一起抬 */
+.search-input .form-control,
+.search-input .input-group-text,
+.search-input .btn {
+  padding-top: 0.625rem;
+  padding-bottom: 0.625rem;
+}
+
+/* 清除按钮跟随搜索框高度：.app-icon-btn 固定 2.25rem，
+   在抬高后的输入框里会矮一截且顶部对齐；
+   配色与左侧的 input-group-text 保持一致（浅底 + 常规文字色） */
+.search-input .app-icon-btn {
+  align-self: stretch;
+  width: 2.75rem;
+  height: auto;
+  padding: 0;
+  background-color: var(--bs-tertiary-bg);
+  border: var(--bs-border-width) solid var(--bs-border-color);
+  /* 与左侧 input-group-text 共用同一个文字色变量 */
+  color: var(--app-input-addon-color);
+}
+
+.search-input .app-icon-btn:hover {
+  background-color: var(--bs-secondary-bg);
+  color: var(--app-input-addon-color);
 }
 
 /* 结果统计的骨架：与一行小字同高 */

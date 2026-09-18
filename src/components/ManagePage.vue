@@ -101,7 +101,10 @@ function switchTab(tab) {
 .runtime-missing {
   width: 100%;
   max-width: 600px;
+  /* 与设置项卡片一致：无边框 + 统一阴影 */
+  border: 0;
   border-radius: var(--app-radius);
+  box-shadow: var(--app-shadow);
 }
 
 /* 各标签页内容高度差异较大，给一个高度下限避免切换时页面塌陷、跳动 */

@@ -989,10 +989,11 @@ async function onRunClick() {
   opacity: 0.4;
 }
 
-/* 顶部信息卡：阴影与圆角同 AppCard 保持一致 */
+/* 顶部信息卡：边框、阴影与圆角同 AppCard 保持一致（AppCard 已去边框） */
 .info-card {
+  border: 0;
   border-radius: var(--app-radius);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.06);
+  box-shadow: var(--app-shadow);
 }
 
 .info-icon {
@@ -1039,6 +1040,8 @@ async function onRunClick() {
   position: relative;
   overflow: hidden;
   background: var(--shot-bg);
+  /* 与首页轮播、信息卡统一阴影 */
+  box-shadow: var(--app-shadow);
   /* 横向滑动交给轮播手势，纵向仍可滚动页面 */
   touch-action: pan-y;
 }

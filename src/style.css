@@ -14,6 +14,10 @@
   --app-primary-soft: rgba(0, 68, 158, 0.14);
 
   --app-radius: 0.75rem;
+  /* 卡片 / 面板统一阴影（首页轮播、每日应用、AppCard、详情页信息卡与截图轮播共用） */
+  --app-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  /* 输入框附加组件（input-group-text）的文字色，搜索框的清除按钮复用同一个来源 */
+  --app-input-addon-color: var(--bs-body-color);
   /* 页面底色：卡片 / 浮层统一用 --bs-body-bg（白 / #212529）作为表层色，
      页面底色往相反方向让开一档，明暗模式下都能看出卡片与背景的色差 */
   --app-page-bg: #f1f3f5;
@@ -29,6 +33,7 @@
 [data-bs-theme='dark'] {
   --app-page-bg: #141619;
   --app-page-bg-rgb: 20, 22, 25;
+  --app-input-addon-color: #adb5bd;
 }
 
 html,
@@ -138,8 +143,9 @@ body,
   --bs-btn-disabled-border-color: #495057;
 }
 
-[data-bs-theme='dark'] .input-group-text {
-  color: #adb5bd;
+/* 附加组件的文字色（深色模式在 :root 的暗色覆盖里统一取值） */
+.input-group-text {
+  color: var(--app-input-addon-color);
 }
 
 [data-bs-theme='dark'] .page-link {
@@ -192,6 +198,11 @@ body,
 .nav-pills {
   --bs-nav-pills-link-active-bg: var(--app-primary);
   --bs-nav-pills-link-active-color: var(--app-primary-contrast);
+}
+
+/* 选中态的标签页：阴影与卡片 / 轮播统一（首页、分类、管理、外观切换共用） */
+.nav-pills .nav-link.active {
+  box-shadow: var(--app-shadow);
 }
 
 .nav-tabs {

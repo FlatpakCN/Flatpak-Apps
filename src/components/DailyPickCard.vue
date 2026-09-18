@@ -154,11 +154,11 @@ function onKeydown(event) {
 </template>
 
 <style scoped>
-/* 默认（与轮播并排的纯色面板）：不加边框和阴影，与轮播幻灯片观感一致；
-   未取到主色（加载中 / 图片取色失败）时用次级底色兜底，避免整块看不见 */
+/* 与首页轮播同款的纯色面板：不加边框，阴影沿用轮播那条，两者并排时观感一致；
+   未取到主色（加载中 / 图片取色失败）时用表层底色兜底，避免整块看不见 */
 .daily-pick {
   border: 0;
-  box-shadow: none;
+  box-shadow: var(--app-shadow);
   background-color: var(--bs-body-bg);
   border-radius: var(--app-radius);
   transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
@@ -257,12 +257,7 @@ function onKeydown(event) {
 
 /* ===== 版式二（<540px）：上下两栏后的「整行矮卡片」，横向，与 AppCard 一致 ===== */
 @media (max-width: 539.98px) {
-  /* 单独一行时只加阴影，边框与并排时同样不加 */
-  .daily-pick {
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.06);
-  }
-
-  /* 单独一行时悬浮加深阴影 */
+  /* 单独一行时悬浮加深阴影（常驻阴影与并排时一致，不再单独覆盖） */
   .daily-pick--clickable:hover {
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1), 0 4px 14px rgba(var(--app-primary-rgb), 0.18);
   }
