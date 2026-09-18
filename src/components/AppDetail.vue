@@ -863,27 +863,9 @@ async function onRunClick() {
 
     <!-- 右侧应用侧栏（宽屏并排，窄屏排到内容下方） -->
     <aside class="detail-sidebar">
-      <h2 class="h6 fw-semibold detail-sidebar__title">热门应用</h2>
-      <div class="detail-sidebar__list">
-        <AppListSkeleton v-if="sidebarLoading" :count="SIDEBAR_APP_COUNT" compact />
-        <AppCard
-          v-for="item in sidebarApps"
-          v-else
-          :key="item.app_id || item.id"
-          compact
-          :icon="item.icon || ''"
-          :title="item.name"
-          :desc="item.summary"
-          :app-id="item.app_id || item.id"
-          @click="(id) => router.push({ name: 'app-detail', params: { appId: id } })"
-        />
-      </div>
-
-      <!-- 管理员标记为推荐的应用；后端无数据（或接口不可用）时整块隐藏 -->
+      <!-- 推荐应用：后台「收藏集 App 列表管理 → 推荐应用」维护的列表 -->
       <template v-if="recommendedLoading || recommendedApps.length">
-        <h2 class="h6 fw-semibold detail-sidebar__title detail-sidebar__title--sub">
-          推荐应用
-        </h2>
+        <h2 class="h6 fw-semibold detail-sidebar__title">推荐应用</h2>
         <div class="detail-sidebar__list">
           <AppListSkeleton v-if="recommendedLoading" :count="SIDEBAR_APP_COUNT" compact />
           <AppCard
@@ -899,6 +881,27 @@ async function onRunClick() {
           />
         </div>
       </template>
+
+      <h2
+        class="h6 fw-semibold detail-sidebar__title"
+        :class="{ 'detail-sidebar__title--sub': recommendedLoading || recommendedApps.length }"
+      >
+        热门应用
+      </h2>
+      <div class="detail-sidebar__list">
+        <AppListSkeleton v-if="sidebarLoading" :count="SIDEBAR_APP_COUNT" compact />
+        <AppCard
+          v-for="item in sidebarApps"
+          v-else
+          :key="item.app_id || item.id"
+          compact
+          :icon="item.icon || ''"
+          :title="item.name"
+          :desc="item.summary"
+          :app-id="item.app_id || item.id"
+          @click="(id) => router.push({ name: 'app-detail', params: { appId: id } })"
+        />
+      </div>
     </aside>
   </div>
 </template>
@@ -940,9 +943,9 @@ async function onRunClick() {
     flex: 0 0 18rem;
   }
 
-  /* 标题行高 = 返回按钮高度，使其与「应用详情」中心对齐；
-     下边距 = 主内容各区块间距，使列表首行与信息卡顶边齐平 */
-  .detail-sidebar > .detail-sidebar__title:not(.detail-sidebar__title--sub) {
+  /* 第一个标题（可能是推荐应用，也可能是热门应用）行高 = 返回按钮高度，
+     与「应用详情」中心对齐；下边距 = 主内容各区块间距，使列表首行与信息卡顶边齐平 */
+  .detail-sidebar > .detail-sidebar__title:first-child {
     line-height: 2.25rem;
     margin-bottom: 1rem;
   }
