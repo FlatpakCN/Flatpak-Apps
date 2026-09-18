@@ -49,7 +49,8 @@ const beian = {
           <div class="footer-columns">
             <!-- 站内导航 -->
             <div>
-              <h6 class="footer-title">导航</h6>
+              <!-- 标题不用 h 标签：避免破坏页面标题层级顺序（heading-order 审计项） -->
+              <div class="footer-title">导航</div>
               <ul class="list-unstyled mb-0">
                 <li v-for="link in navLinks" :key="link.to">
                   <router-link :to="link.to" class="footer-link">
@@ -61,7 +62,7 @@ const beian = {
 
             <!-- 相关链接 -->
             <div>
-              <h6 class="footer-title">相关链接</h6>
+              <div class="footer-title">相关链接</div>
               <ul class="list-unstyled mb-0">
                 <li v-for="link in relatedLinks" :key="link.href">
                   <a
@@ -78,9 +79,9 @@ const beian = {
 
             <!-- 友情链接（第三列） -->
             <div v-if="friendLinks.length">
-              <h6 class="footer-title">
+              <div class="footer-title">
                 <i class="bi bi-link-45deg me-2" aria-hidden="true"></i>友情链接
-              </h6>
+              </div>
               <ul class="list-unstyled mb-0">
                 <li v-for="link in friendLinks" :key="link.url">
                   <a :href="link.url" target="_blank" rel="noopener" class="footer-link">

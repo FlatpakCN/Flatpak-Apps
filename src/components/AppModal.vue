@@ -10,7 +10,7 @@
  *   headline —— 自定义标题内容（默认显示 headline 属性）
  *   footer   —— 底部按钮区
  */
-import { watch, onBeforeUnmount, useSlots } from 'vue';
+import { watch, onBeforeUnmount, useSlots, useId } from 'vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -29,6 +29,9 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue', 'close']);
 const slots = useSlots();
+
+/** 对话框的可访问名称指向标题（aria-dialog-name 审计项） */
+const titleId = useId();
 
 function close() {
   emit('update:modelValue', false);
@@ -70,6 +73,7 @@ onBeforeUnmount(unlockBody);
       tabindex="-1"
       role="dialog"
       aria-modal="true"
+      :aria-labelledby="titleId"
       @click.self="closeOnOverlayClick && close()"
     >
       <div
@@ -78,7 +82,7 @@ onBeforeUnmount(unlockBody);
       >
         <div class="modal-content">
           <div class="modal-header">
-            <h5 class="modal-title d-flex align-items-center gap-2 text-break">
+            <h5 class="modal-title d-flex align-items-center gap-2 text-break" :id="titleId">
               <i v-if="icon" :class="['bi', icon]"></i>
               <slot name="headline">{{ headline }}</slot>
             </h5>
