@@ -861,13 +861,13 @@ async function onRunClick() {
 
     </div>
 
-    <!-- 右侧应用侧栏（宽屏并排，窄屏排到内容下方） -->
+    <!-- 右侧应用侧栏（宽屏并排单列，窄屏排到内容下方后自动分成多列） -->
     <aside class="detail-sidebar">
       <!-- 推荐应用：后台「收藏集 App 列表管理 → 推荐应用」维护的列表 -->
       <template v-if="recommendedLoading || recommendedApps.length">
         <h2 class="h6 fw-semibold detail-sidebar__title">推荐应用</h2>
         <div class="detail-sidebar__list">
-          <AppListSkeleton v-if="recommendedLoading" :count="SIDEBAR_APP_COUNT" compact />
+          <AppListSkeleton v-if="recommendedLoading" :count="SIDEBAR_APP_COUNT" compact flat />
           <AppCard
             v-for="item in recommendedApps"
             v-else
@@ -889,7 +889,7 @@ async function onRunClick() {
         热门应用
       </h2>
       <div class="detail-sidebar__list">
-        <AppListSkeleton v-if="sidebarLoading" :count="SIDEBAR_APP_COUNT" compact />
+        <AppListSkeleton v-if="sidebarLoading" :count="SIDEBAR_APP_COUNT" compact flat />
         <AppCard
           v-for="item in sidebarApps"
           v-else
@@ -917,8 +917,11 @@ async function onRunClick() {
 }
 
 .detail-sidebar__list {
-  display: flex;
-  flex-direction: column;
+  /* 按可用宽度自动决定每行卡片数：宽屏侧栏固定 18rem 仍是单列，
+     窄屏侧栏换行到主内容下方后按 16rem 最小列宽自动分成多列。
+     min(16rem, 100%) 兜底极窄视口，避免最小列宽超出容器。 */
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
   gap: 0.5rem;
 }
 
