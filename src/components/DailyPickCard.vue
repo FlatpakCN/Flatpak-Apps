@@ -224,6 +224,14 @@ function onKeydown(event) {
   overflow: hidden;
 }
 
+/* 图标必须撑满并等比缩放：漏掉这条时 <img> 会按原始尺寸（128px）渲染，
+   再被外框的 overflow: hidden 裁掉，看起来就是"图标被放大并截了一块" */
+.daily-pick__icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
 .daily-pick__fallback {
   font-size: 1.75rem;
   color: var(--bs-secondary-color);
