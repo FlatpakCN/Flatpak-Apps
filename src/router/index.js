@@ -1,8 +1,10 @@
 import { createRouter, createWebHistory } from 'vue-router';
+// 首页保持同步加载（落地页要最快出内容），其余页面按需分包
 import BrowsePage from '../components/BrowsePage.vue';
-import FilterPage from '../components/FilterPage.vue';
-import ManagePage from '../components/ManagePage.vue';
-import AppDetail from '../components/AppDetail.vue';
+
+const FilterPage = () => import('../components/FilterPage.vue');
+const ManagePage = () => import('../components/ManagePage.vue');
+const AppDetail = () => import('../components/AppDetail.vue');
 
 const routes = [
   {

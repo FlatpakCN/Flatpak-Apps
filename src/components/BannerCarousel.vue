@@ -120,13 +120,25 @@ onBeforeMount(() => {
   fallbackSlides.value = props.slides;
 });
 
+/** 截图目标宽度：slide-image 约占 hero 一半（~600px），按 2x DPR 估算 */
+const SHOT_TARGET_WIDTH = 800;
+
+/**
+ * 选「刚好覆盖展示需求」的最小尺寸截图，避免为小图区域加载原图
+ * （此前取最大尺寸，首页 6 张轮播图直接拉了 3.8MB 的原始 PNG）。
+ * 返回 { src, width, height }，供 <img> 同时输出宽高属性。
+ */
 function pickScreenshot(app) {
   const screenshots = app?.screenshots;
-  if (!Array.isArray(screenshots) || screenshots.length === 0) return '';
+  if (!Array.isArray(screenshots) || screenshots.length === 0) return null;
   const shot = screenshots.find(s => s.default === true) || screenshots[0];
-  if (!Array.isArray(shot.sizes) || shot.sizes.length === 0) return '';
-  const sizes = [...shot.sizes].sort((a, b) => (b.width * b.height) - (a.width * a.height));
-  return sizes[0]?.src || '';
+  if (!Array.isArray(shot.sizes) || shot.sizes.length === 0) return null;
+  const sorted = [...shot.sizes]
+    .filter(s => s.src)
+    .sort((a, b) => (a.width || 0) - (b.width || 0));
+  if (sorted.length === 0) return null;
+  const fit = sorted.find(s => (s.width || 0) >= SHOT_TARGET_WIDTH);
+  return fit || sorted[sorted.length - 1];
 }
 
 function pickIcon(app) {
@@ -151,7 +163,11 @@ async function buildSlide(app) {
   };
   // 直接使用每周精选返回的完整数据（已含 screenshots/icons）
   const screenshot = pickScreenshot(app);
-  if (screenshot) slide.screenshot = resolveUrl(screenshot);
+  if (screenshot) {
+    slide.screenshot = resolveUrl(screenshot.src);
+    slide.shotWidth = screenshot.width || 0;
+    slide.shotHeight = screenshot.height || 0;
+  }
   const icon = pickIcon(app);
   if (icon) slide.icon = resolveUrl(icon);
   // 从图标提取主色调（带本地缓存）
@@ -367,10 +383,17 @@ const activeDot = computed(() => {
             <p v-if="slide.desc">{{ slide.desc }}</p>
           </div>
           <div class="slide-image" v-if="slideImage(slide)">
+            <!-- 首屏可见的第一张真实幻灯片（displaySlides[1]）高优加载，
+                 其余（含首尾克隆页）懒加载，避免一次拉全量截图 -->
             <img
               v-if="!failedImages.has(slideImage(slide))"
               :src="slideImage(slide)"
               :alt="slide.title"
+              :width="slide.shotWidth || undefined"
+              :height="slide.shotHeight || undefined"
+              :loading="i === 1 ? 'eager' : 'lazy'"
+              :fetchpriority="i === 1 ? 'high' : undefined"
+              decoding="async"
               @error="markImageFailed(slideImage(slide))"
             />
             <div v-else class="img-placeholder">

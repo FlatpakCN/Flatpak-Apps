@@ -4,6 +4,8 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- 首屏数据接口提前建连（DNS + TLS），缩短轮播/列表数据的首拉延迟 -->
+    <link rel="preconnect" href="https://api.flatpak.cn" crossorigin />
     <title>Flatpak Apps</title>
     <meta name="description" content="FlathubCN Apps - Linux 应用商店，浏览和搜索 Flatpak 应用">
     <meta name="keywords" content="Flathub,Linux,Flatpak,应用商店">
@@ -30,8 +32,27 @@
         }
       })();
     </script>
-    <script charset="UTF-8" id="LA_COLLECT" src="//sdk.51.la/js-sdk-pro.min.js"></script>
-    <script>LA.init({id:"3R3LTySKqkdj0LnC",ck:"3R3LTySKqkdj0LnC",autoTrack:true,hashMode:true,screenRecord:true})</script>
+    <script>
+      // 51.la 统计：页面加载完成后再异步加载 SDK，不阻塞首屏渲染
+      // （同步加载曾是 render-blocking 扣分项，且派生的录屏/事件 SDK 体积不小）
+      window.addEventListener('load', function () {
+        var s = document.createElement('script');
+        s.charset = 'UTF-8';
+        s.id = 'LA_COLLECT';
+        s.src = '//sdk.51.la/js-sdk-pro.min.js';
+        s.async = true;
+        s.onload = function () {
+          window.LA && window.LA.init({
+            id: '3R3LTySKqkdj0LnC',
+            ck: '3R3LTySKqkdj0LnC',
+            autoTrack: true,
+            hashMode: true,
+            screenRecord: true,
+          });
+        };
+        document.head.appendChild(s);
+      });
+    </script>
   </head>
   <body>
     <div id="app"></div>
