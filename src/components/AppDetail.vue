@@ -6,9 +6,12 @@ import { alert } from '../services/dialog.js';
 import { useAppstream } from '../composables/useApi.js';
 import { resolveUrl } from '../services/config.js';
 import { fetchHealth, fetchInstalledList, fetchRemotes, runApp } from '../services/runtimeApi.js';
+import { fetchCollection } from '../services/api.js';
 import { useTaskMonitor } from '../composables/useTaskMonitor.js';
 import { RUNTIME_INSTALL_COMMAND, RUNTIME_REPO_URL } from '../services/runtimeStatus.js';
 import AppModal from './AppModal.vue';
+import AppCard from './AppCard.vue';
+import AppListSkeleton from './AppListSkeleton.vue';
 import CodeInput from './CodeInput.vue';
 
 const router = useRouter();
@@ -152,7 +155,53 @@ async function resolveRuntimeStatus() {
   });
 }
 
-onMounted(loadApp);
+// ===== 右侧「热门应用」侧栏 =====
+/** 侧栏展示的热门应用数量 */
+const SIDEBAR_APP_COUNT = 6;
+
+const sidebarApps = ref([]);
+const sidebarLoading = ref(true);
+
+/** 推荐应用（管理员在后台标记 is_recommended） */
+const recommendedApps = ref([]);
+const recommendedLoading = ref(true);
+
+/** 侧栏图标地址（与 AppCard 的判定保持一致，非法则回退占位图标） */
+function sidebarIcon(item) {
+  const url = resolveUrl(item.icon || '');
+  return url.startsWith('http') || url.startsWith('/') ? url : '';
+}
+
+async function loadSidebarApps() {
+  try {
+    const list = await fetchCollection('popular', 1, SIDEBAR_APP_COUNT);
+    sidebarApps.value = list.slice(0, SIDEBAR_APP_COUNT);
+  } catch (e) {
+    console.warn('获取热门应用失败', e);
+    sidebarApps.value = [];
+  } finally {
+    sidebarLoading.value = false;
+  }
+}
+
+async function loadRecommendedApps() {
+  try {
+    const list = await fetchCollection('recommended', 1, SIDEBAR_APP_COUNT);
+    recommendedApps.value = list.slice(0, SIDEBAR_APP_COUNT);
+  } catch (e) {
+    // 后端尚未提供 recommended 收藏集时静默隐藏该块
+    console.warn('获取推荐应用失败', e);
+    recommendedApps.value = [];
+  } finally {
+    recommendedLoading.value = false;
+  }
+}
+
+onMounted(() => {
+  loadApp();
+  loadSidebarApps();
+  loadRecommendedApps();
+});
 watch(appId, loadApp);
 
 const resolvedIcon = computed(() => resolveUrl(app.value?.icon || ''));
@@ -427,8 +476,9 @@ async function onRunClick() {
 
 <template>
   <div class="app-detail app-page">
+    <div class="detail-main">
     <!-- 顶部返回栏 -->
-    <div class="d-flex align-items-center gap-2">
+    <div class="detail-topbar d-flex align-items-center gap-2">
       <button type="button" class="btn back-btn" aria-label="返回" @click="goBack">
         <i class="bi bi-arrow-left" aria-hidden="true"></i>
       </button>
@@ -808,10 +858,96 @@ async function onRunClick() {
         </div>
       </section>
     </template>
+
+    </div>
+
+    <!-- 右侧应用侧栏（宽屏并排，窄屏排到内容下方） -->
+    <aside class="detail-sidebar">
+      <h2 class="h6 fw-semibold detail-sidebar__title">热门应用</h2>
+      <div class="detail-sidebar__list">
+        <AppListSkeleton v-if="sidebarLoading" :count="SIDEBAR_APP_COUNT" compact />
+        <AppCard
+          v-for="item in sidebarApps"
+          v-else
+          :key="item.app_id || item.id"
+          compact
+          :icon="item.icon || ''"
+          :title="item.name"
+          :desc="item.summary"
+          :app-id="item.app_id || item.id"
+          @click="(id) => router.push({ name: 'app-detail', params: { appId: id } })"
+        />
+      </div>
+
+      <!-- 管理员标记为推荐的应用；后端无数据（或接口不可用）时整块隐藏 -->
+      <template v-if="recommendedLoading || recommendedApps.length">
+        <h2 class="h6 fw-semibold detail-sidebar__title detail-sidebar__title--sub">
+          推荐应用
+        </h2>
+        <div class="detail-sidebar__list">
+          <AppListSkeleton v-if="recommendedLoading" :count="SIDEBAR_APP_COUNT" compact />
+          <AppCard
+            v-for="item in recommendedApps"
+            v-else
+            :key="item.app_id || item.id"
+            compact
+            :icon="item.icon || ''"
+            :title="item.name"
+            :desc="item.summary"
+            :app-id="item.app_id || item.id"
+            @click="(id) => router.push({ name: 'app-detail', params: { appId: id } })"
+          />
+        </div>
+      </template>
+    </aside>
   </div>
 </template>
 
 <style scoped>
+/* 侧栏标题下边距（窄屏无对齐要求，紧凑一些；宽屏规则在下方媒体查询里覆盖） */
+.detail-sidebar__title {
+  margin-bottom: 0.5rem;
+}
+
+.detail-sidebar__title--sub {
+  margin-top: 1rem;
+}
+
+.detail-sidebar__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+/* 左列：返回栏 + 全部详情内容，纵向排列并保持原来的间距 */
+.detail-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 1rem;
+}
+
+/* 宽屏：主内容与右侧侧栏并排。
+   返回栏放在左列内，侧栏标题自然与「应用详情」处于同一行 */
+@media (min-width: 992px) {
+  .app-detail {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  .detail-sidebar {
+    flex: 0 0 18rem;
+  }
+
+  /* 标题行高 = 返回按钮高度，使其与「应用详情」中心对齐；
+     下边距 = 主内容各区块间距，使列表首行与信息卡顶边齐平 */
+  .detail-sidebar > .detail-sidebar__title:not(.detail-sidebar__title--sub) {
+    line-height: 2.25rem;
+    margin-bottom: 1rem;
+  }
+}
+
 .min-w-0 {
   min-width: 0;
 }

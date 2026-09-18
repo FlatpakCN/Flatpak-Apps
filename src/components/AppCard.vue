@@ -8,6 +8,8 @@ const props = defineProps({
   desc: { type: String, default: '' },
   /** 可选，传入 app_id 时用 API 图标地址 */
   appId: { type: String, default: '' },
+  /** 紧凑版：更小的图标与内边距、摘要只留一行（详情页侧栏使用） */
+  compact: { type: Boolean, default: false },
 });
 
 // 解析图标：优先用传入的 icon
@@ -39,7 +41,7 @@ function onKeydown(event) {
 <template>
   <div
     class="card app-card h-100"
-    :class="{ 'app-card--clickable': appId }"
+    :class="{ 'app-card--clickable': appId, 'app-card--compact': compact }"
     :role="appId ? 'button' : undefined"
     :tabindex="appId ? 0 : undefined"
     :title="title"
@@ -95,6 +97,33 @@ function onKeydown(event) {
   outline: none;
   border-color: var(--app-primary);
   box-shadow: 0 0 0 0.25rem rgba(var(--app-primary-rgb), 0.25);
+}
+
+/* 紧凑版：详情页侧栏用，整体小一号 */
+.app-card--compact .card-body {
+  padding: 0.5rem 0.75rem;
+  gap: 0.625rem;
+}
+
+.app-card--compact .app-card__icon {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.5rem;
+}
+
+.app-card--compact .app-card__placeholder {
+  font-size: 1.25rem;
+}
+
+.app-card--compact .app-card__title {
+  font-size: 0.9375rem;
+}
+
+.app-card--compact .app-card__desc {
+  font-size: 0.8125rem;
+  /* 摘要只留一行，行高固定，保证每行等高 */
+  -webkit-line-clamp: 1;
+  min-height: calc(1.4 * 0.8125rem);
 }
 
 .app-card__icon {

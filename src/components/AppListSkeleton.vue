@@ -6,12 +6,14 @@
  */
 defineProps({
   count: { type: Number, default: 4 },
+  /** 紧凑版：与 AppCard 的 compact 变体对齐 */
+  compact: { type: Boolean, default: false },
 });
 </script>
 
 <template>
   <div class="d-flex flex-column gap-2" aria-busy="true">
-    <div v-for="n in count" :key="n" class="card">
+    <div v-for="n in count" :key="n" class="card" :class="{ 'card--compact': compact }">
       <div class="card-body d-flex align-items-center gap-3">
         <div class="app-skeleton skeleton-icon flex-shrink-0"></div>
         <div class="app-skeleton-text flex-grow-1">
@@ -26,6 +28,27 @@ defineProps({
 </template>
 
 <style scoped>
+/* 紧凑版：与 AppCard compact 的内边距、图标尺寸一致 */
+.card--compact .card-body {
+  padding: 0.5rem 0.75rem;
+  gap: 0.625rem;
+}
+
+.card--compact .skeleton-icon {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.5rem;
+}
+
+.card--compact .app-skeleton-text {
+  min-height: 0;
+}
+
+.card--compact .skeleton-line-sm:nth-of-type(3),
+.card--compact .app-skeleton-text > :nth-child(3) {
+  display: none;
+}
+
 .skeleton-icon {
   width: 3rem;
   height: 3rem;
