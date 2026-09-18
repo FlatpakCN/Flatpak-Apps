@@ -5,6 +5,7 @@
  * 由 App.vue 在挂载时启动轮询，避免各页面重复请求。
  */
 import { computed, ref } from 'vue';
+import { DEFAULT_RUNTIME_API_BASE } from './config.js';
 
 /** 运行时项目仓库地址 */
 export const RUNTIME_REPO_URL = 'https://cnb.cool/FlatpakCN/Flatpak-Runtime';
@@ -27,7 +28,7 @@ let consecutiveFailures = 0;
 let timer = null;
 
 export function getRuntimeBase() {
-  return localStorage.getItem('runtime_api_base') || 'http://127.0.0.1:52013';
+  return localStorage.getItem('runtime_api_base') || DEFAULT_RUNTIME_API_BASE;
 }
 
 /**

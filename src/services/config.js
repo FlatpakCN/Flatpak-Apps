@@ -12,8 +12,14 @@ function readColorScheme() {
   return stored;
 }
 
+/** 默认的 Flathub API 地址（恢复默认设置时也用它，避免多处写死不一致） */
+export const DEFAULT_API_BASE = 'https://api.flatpak.cn';
+
+/** 默认的运行时 API 地址 */
+export const DEFAULT_RUNTIME_API_BASE = 'http://127.0.0.1:52013';
+
 const config = reactive({
-  apiBase: localStorage.getItem('api_base') || 'https://api.flatpak.cn',
+  apiBase: localStorage.getItem('api_base') || DEFAULT_API_BASE,
   theme: localStorage.getItem('theme') || THEME_AUTO,
   colorScheme: readColorScheme(),
 });
