@@ -1,13 +1,11 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, onBeforeMount } from 'vue';
-import { useRouter } from 'vue-router';
 import { fetchAppOfTheWeek } from '../services/api.js';
 import { resolveUrl } from '../services/config.js';
 import { getIconColor } from '../services/iconColorCache.js';
 import { lighten, mixColor, readableTextColor } from '../services/theme.js';
 import { useDarkMode } from '../composables/useDarkMode.js';
 
-const router = useRouter();
 const { isDark } = useDarkMode();
 
 const props = defineProps({
@@ -254,12 +252,6 @@ onUnmounted(() => {
   clearTimeout(resumeTimer);
 });
 
-function onSlideClick(slide) {
-  if (slide.app_id) {
-    router.push({ name: 'app-detail', params: { appId: slide.app_id } });
-  }
-}
-
 // 触摸滑动支持
 let touchStartX = 0;
 let touchStartY = 0;
@@ -348,13 +340,15 @@ const activeDot = computed(() => {
         @touchmove="onTouchMove"
         @touchend="onTouchEnd"
       >
-        <div
+        <!-- 带 app_id 的幻灯片是站内真实链接（<a>）：爬虫可抓取，中键/Ctrl 新标签打开 -->
+        <component
+          :is="slide.app_id ? 'router-link' : 'div'"
+          :to="slide.app_id ? { name: 'app-detail', params: { appId: slide.app_id } } : undefined"
           v-for="(slide, i) in displaySlides"
           :key="i"
           class="carousel-slide"
           :class="{ 'carousel-slide--clickable': slide.app_id }"
           :style="slideStyle(slide)"
-          @click="onSlideClick(slide)"
         >
           <div class="slide-content">
             <img
@@ -384,7 +378,7 @@ const activeDot = computed(() => {
               <span>{{ slide.title }}</span>
             </div>
           </div>
-        </div>
+        </component>
       </div>
 
       <!-- 指示器 -->
@@ -458,6 +452,9 @@ const activeDot = computed(() => {
   min-height: 100%;
   display: flex;
   flex-direction: column;
+  /* 渲染成 <a> 时去掉下划线与链接色，观感与原来的 div 一致 */
+  text-decoration: none;
+  color: inherit;
 }
 
 .carousel-slide--clickable {

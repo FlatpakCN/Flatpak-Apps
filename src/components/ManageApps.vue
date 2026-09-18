@@ -1,6 +1,5 @@
 <script setup>
 import { ref, onMounted } from 'vue';
-import { useRouter } from 'vue-router';
 import { snackbar } from '../services/toast.js';
 import AppModal from './AppModal.vue';
 import AppListSkeleton from './AppListSkeleton.vue';
@@ -14,8 +13,6 @@ import {
 import { fetchAppstreamBatch } from '../composables/useApi.js';
 import { resolveUrl } from '../services/config.js';
 import { friendlyErrorMessage } from '../services/errorText.js';
-
-const router = useRouter();
 
 // 已安装应用列表
 const installedApps = ref([]);
@@ -138,10 +135,6 @@ async function doRun(app) {
 
 // ============ 查看信息 ============
 
-function goToDetail(appId) {
-  router.push({ name: 'app-detail', params: { appId } });
-}
-
 async function showInfo(appId) {
   infoLoading.value = true;
   infoDialog.value = true;
@@ -204,7 +197,11 @@ function closeLog() {
     <div v-else class="app-list d-flex flex-column gap-2">
       <div v-for="app in installedApps" :key="appKey(app)" class="card app-card">
         <div class="card-body d-flex align-items-start gap-3">
-          <div class="app-icon-wrapper" @click="goToDetail(app.app_id)">
+          <!-- 图标是进详情页的站内真实链接 -->
+          <router-link
+            class="app-icon-wrapper"
+            :to="{ name: 'app-detail', params: { appId: app.app_id } }"
+          >
             <img
               v-if="appIcon(app.app_id)"
               :src="appIcon(app.app_id)"
@@ -217,7 +214,7 @@ function closeLog() {
             <div v-else class="app-icon-placeholder">
               <i class="bi bi-box-seam" aria-hidden="true"></i>
             </div>
-          </div>
+          </router-link>
           <div class="app-info d-flex flex-column flex-grow-1 min-w-0">
             <div class="app-name fw-medium line-clamp-1">{{ app.name || app.app_id }}<span v-if="appstreamMap[app.app_id]?.name && appstreamMap[app.app_id]?.name !== (app.name || app.app_id)" class="localized-name">（{{ appstreamMap[app.app_id].name }}）</span></div>
             <div class="app-id-text text-body-secondary font-monospace text-truncate">{{ app.app_id }}</div>
@@ -334,9 +331,12 @@ function closeLog() {
 <style scoped>
 /* 应用图标（点击图标进入详情，沿用原卡片中图标区可点击的行为） */
 .app-icon-wrapper {
+  display: block;
   width: 3rem;
   height: 3rem;
   flex-shrink: 0;
+  /* 渲染成 <a> 后去掉链接默认样式 */
+  text-decoration: none;
   cursor: pointer;
 }
 

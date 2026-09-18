@@ -22,31 +22,16 @@ const isImageUrl = computed(() => {
   const url = resolvedIcon.value;
   return url && (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:') || url.startsWith('/'));
 });
-
-const emit = defineEmits(['click']);
-
-function onClick() {
-  if (props.appId) emit('click', props.appId);
-}
-
-function onKeydown(event) {
-  if (!props.appId) return;
-  if (event.key === 'Enter' || event.key === ' ') {
-    event.preventDefault();
-    onClick();
-  }
-}
 </script>
 
 <template>
-  <div
+  <!-- 站内真实链接（<a href="/app/xxx">）：对爬虫可见、支持中键/Ctrl 新标签打开；无 app-id 时退回纯展示 div -->
+  <component
+    :is="appId ? 'router-link' : 'div'"
+    :to="appId ? { name: 'app-detail', params: { appId } } : undefined"
     class="card app-card h-100"
     :class="{ 'app-card--clickable': appId, 'app-card--compact': compact }"
-    :role="appId ? 'button' : undefined"
-    :tabindex="appId ? 0 : undefined"
     :title="title"
-    @click="onClick"
-    @keydown="onKeydown"
   >
     <div class="card-body d-flex align-items-center gap-3">
       <div class="app-card__icon flex-shrink-0">
@@ -65,11 +50,14 @@ function onKeydown(event) {
         </div>
       </div>
     </div>
-  </div>
+  </component>
 </template>
 
 <style scoped>
 .app-card {
+  /* 渲染成 <a> 时去掉下划线与链接色，观感与原来的 div 一致 */
+  text-decoration: none;
+  color: inherit;
   border: 0;
   border-radius: var(--app-radius);
   /* 常驻阴影，与首页轮播统一（--app-shadow），卡片不靠 hover 位移体现层次 */

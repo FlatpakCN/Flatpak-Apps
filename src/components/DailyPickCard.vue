@@ -20,7 +20,6 @@ const props = defineProps({
   loading: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['open']);
 const { isDark } = useDarkMode();
 
 const resolvedIcon = computed(() => resolveUrl(props.pick?.icon || ''));
@@ -99,31 +98,16 @@ const badgeClass = computed(() => {
   const diff = Math.min(Math.abs(ha - hb), 360 - Math.abs(ha - hb));
   return diff < 40 ? 'text-bg-danger' : 'text-bg-primary';
 });
-
-/** 整张卡片可点击，点击后打开该应用详情 */
-function onOpen() {
-  if (!props.pick?.app_id) return;
-  emit('open', props.pick.app_id);
-}
-
-function onKeydown(event) {
-  if (!props.pick?.app_id) return;
-  if (event.key === 'Enter' || event.key === ' ') {
-    event.preventDefault();
-    onOpen();
-  }
-}
 </script>
 
 <template>
-  <div
+  <!-- 有每日精选时整张卡片是站内真实链接（<a>）：爬虫可抓取，中键/Ctrl 新标签打开 -->
+  <component
+    :is="pick?.app_id ? 'router-link' : 'div'"
+    :to="pick?.app_id ? { name: 'app-detail', params: { appId: pick.app_id } } : undefined"
     class="card daily-pick flex-grow-1"
     :class="{ 'daily-pick--clickable': !!pick, 'daily-pick--tinted': !!cardStyle }"
     :style="cardStyle"
-    :role="pick ? 'button' : undefined"
-    :tabindex="pick ? 0 : undefined"
-    @click="onOpen"
-    @keydown="onKeydown"
     @mouseenter="hovered = true"
     @mouseleave="hovered = false; pressed = false"
     @mousedown="pressed = true"
@@ -150,7 +134,7 @@ function onKeydown(event) {
         </div>
       </div>
     </div>
-  </div>
+  </component>
 </template>
 
 <style scoped>
@@ -162,6 +146,9 @@ function onKeydown(event) {
   background-color: var(--bs-body-bg);
   border-radius: var(--app-radius);
   transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  /* 渲染成 <a> 时去掉下划线与链接色，观感与原来的 div 一致（着色文字由 cardStyle 覆盖） */
+  text-decoration: none;
+  color: inherit;
 }
 
 

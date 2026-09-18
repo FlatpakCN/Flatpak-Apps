@@ -44,26 +44,20 @@ watch(
   },
   { immediate: true },
 );
-
-function switchTab(tab) {
-  if (tab === activeTab.value) return;
-  router.push(`/manage/${tab}`);
-}
 </script>
 
 <template>
   <div class="manage-page app-page">
     <ul class="nav nav-pills flex-nowrap overflow-auto manage-tabs">
       <li v-for="tab in tabs" :key="tab.value" class="nav-item">
-        <button
-          type="button"
+        <router-link
           class="nav-link d-flex align-items-center gap-2 text-nowrap"
           :class="{ active: activeTab === tab.value }"
-          @click="switchTab(tab.value)"
+          :to="`/manage/${tab.value}`"
         >
           <i :class="['bi', tab.icon]" aria-hidden="true"></i>
           {{ tab.label }}
-        </button>
+        </router-link>
       </li>
     </ul>
 

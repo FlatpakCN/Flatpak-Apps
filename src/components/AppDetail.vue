@@ -883,7 +883,6 @@ async function onRunClick() {
             :title="item.name"
             :desc="item.summary"
             :app-id="item.app_id || item.id"
-            @click="(id) => router.push({ name: 'app-detail', params: { appId: id } })"
           />
         </div>
       </template>
@@ -905,7 +904,6 @@ async function onRunClick() {
           :title="item.name"
           :desc="item.summary"
           :app-id="item.app_id || item.id"
-          @click="(id) => router.push({ name: 'app-detail', params: { appId: id } })"
         />
       </div>
     </aside>

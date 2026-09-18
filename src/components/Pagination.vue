@@ -7,6 +7,9 @@ const props = defineProps({
   totalPages: { type: Number, required: true },
   /** 加载中：显示分页骨架屏，避免分页整块消失导致高度跳动 */
   loading: { type: Boolean, default: false },
+  /** 页码 → 路由目标。传入后页码渲染成真实 <a> 链接（SEO 友好），
+      翻页由路由变化驱动；不传则退回按钮 + update:page 事件 */
+  pageTo: { type: Function, default: null },
 });
 
 const emit = defineEmits(['update:page']);
@@ -98,9 +101,20 @@ function confirmPage() {
 
   <nav v-else-if="totalPages > 1" class="app-pagination" aria-label="分页">
     <ul class="pagination mb-0 flex-wrap justify-content-center">
-      <!-- 上一页 -->
+      <!-- 上一页：禁用态渲染 span（不可点也不再是链接） -->
       <li class="page-item" :class="{ disabled: page <= 1 }">
-        <button class="page-link" type="button" aria-label="上一页" @click="goTo(page - 1)">
+        <span v-if="page <= 1" class="page-link" aria-hidden="true">
+          <i class="bi bi-chevron-left" aria-hidden="true"></i>
+        </span>
+        <router-link
+          v-else-if="pageTo"
+          class="page-link"
+          :to="pageTo(page - 1)"
+          aria-label="上一页"
+        >
+          <i class="bi bi-chevron-left" aria-hidden="true"></i>
+        </router-link>
+        <button v-else class="page-link" type="button" aria-label="上一页" @click="goTo(page - 1)">
           <i class="bi bi-chevron-left" aria-hidden="true"></i>
         </button>
       </li>
@@ -123,6 +137,11 @@ function confirmPage() {
         >
           …
         </button>
+        <!-- 当前页：非链接，避免指向自身 -->
+        <span v-else-if="item === page" class="page-link" aria-current="page">{{ item }}</span>
+        <router-link v-else-if="pageTo" class="page-link" :to="pageTo(item)">
+          {{ item }}
+        </router-link>
         <button
           v-else
           class="page-link"
@@ -136,7 +155,18 @@ function confirmPage() {
 
       <!-- 下一页 -->
       <li class="page-item" :class="{ disabled: page >= totalPages }">
-        <button class="page-link" type="button" aria-label="下一页" @click="goTo(page + 1)">
+        <span v-if="page >= totalPages" class="page-link" aria-hidden="true">
+          <i class="bi bi-chevron-right" aria-hidden="true"></i>
+        </span>
+        <router-link
+          v-else-if="pageTo"
+          class="page-link"
+          :to="pageTo(page + 1)"
+          aria-label="下一页"
+        >
+          <i class="bi bi-chevron-right" aria-hidden="true"></i>
+        </router-link>
+        <button v-else class="page-link" type="button" aria-label="下一页" @click="goTo(page + 1)">
           <i class="bi bi-chevron-right" aria-hidden="true"></i>
         </button>
       </li>

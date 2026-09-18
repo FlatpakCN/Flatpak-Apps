@@ -1,14 +1,11 @@
 <script setup>
 import { ref, onMounted } from 'vue';
-import { useRouter } from 'vue-router';
 import BannerCarousel from './BannerCarousel.vue';
 import AppCard from './AppCard.vue';
 import AppCardSkeleton from './AppCardSkeleton.vue';
 import DailyPickCard from './DailyPickCard.vue';
 import { fetchCollection, fetchDailyPick } from '../services/api.js';
 import { useHorizontalScrollHint } from '../composables/useHorizontalScrollHint.js';
-
-const router = useRouter();
 
 // 标签条横向滚动：被遮挡时两侧显示渐隐遮罩
 const tabsEl = ref(null);
@@ -146,11 +143,6 @@ async function loadDailyPick() {
   }
 }
 
-function openDailyPick(appId) {
-  if (!appId) return;
-  router.push({ name: 'app-detail', params: { appId } });
-}
-
 onMounted(() => {
   loadApps(1);
   loadDailyPick();
@@ -168,7 +160,6 @@ onMounted(() => {
         <DailyPickCard
           :pick="dailyPick"
           :loading="dailyLoading"
-          @open="openDailyPick"
         />
       </div>
     </div>
@@ -234,7 +225,6 @@ onMounted(() => {
             :title="app.name"
             :desc="app.summary"
             :app-id="app.app_id || app.id"
-            @click="(appId) => router.push({ name: 'app-detail', params: { appId } })"
           />
         </div>
       </div>

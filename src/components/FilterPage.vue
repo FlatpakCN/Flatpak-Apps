@@ -158,13 +158,6 @@ function syncFromRoute() {
   }
 }
 
-// 选择分类
-function selectCategory(cat) {
-  if (cat === selectedCategory.value) return;
-  selectedCategory.value = cat;
-  router.push({ path: `/filter/${cat}`, query: { page: 1 } });
-}
-
 // 按分类浏览
 async function doCategoryBrowse(page = 1, cat) {
   const c = cat || selectedCategory.value || ALL_CATEGORY;
@@ -225,18 +218,17 @@ watch(keyword, (val) => {
   }, 400);
 });
 
-// 翻页
+// 翻页（跳页对话框等程序化跳转走这里；分页条上的页码由 Pagination 渲染成真实链接）
 function goToPage(page) {
-  if (activeTab.value === 'category') {
-    router.push({ path: route.path, query: { page } });
-  } else {
-    router.push({ path: '/search', query: { keyword: keyword.value.trim(), page } });
-  }
+  router.push(pageTo(page));
 }
 
-// 点击应用
-function openApp(appId) {
-  router.push({ name: 'app-detail', params: { appId } });
+/** 分页条每一页的链接目标：翻页后由路由变化统一驱动数据加载 */
+function pageTo(p) {
+  if (activeTab.value === 'category') {
+    return { path: route.path, query: { page: p } };
+  }
+  return { path: '/search', query: { keyword: keyword.value.trim(), page: p } };
 }
 </script>
 
@@ -249,28 +241,27 @@ function openApp(appId) {
         <nav class="filter-sidebar" aria-label="应用分类">
           <ul class="nav nav-pills category-chips">
             <li class="nav-item">
-              <button
-                type="button"
+              <!-- 分类切换是站内真实链接：分类页可被爬虫顺着链接发现 -->
+              <router-link
                 class="nav-link d-flex align-items-center gap-2"
                 :class="{ active: selectedCategory === ALL_CATEGORY }"
-                :aria-pressed="selectedCategory === ALL_CATEGORY"
-                @click="selectCategory(ALL_CATEGORY)"
+                :aria-current="selectedCategory === ALL_CATEGORY ? 'page' : undefined"
+                :to="`/filter/${ALL_CATEGORY}`"
               >
                 <i :class="['bi', categoryIcon(ALL_CATEGORY)]" aria-hidden="true"></i>
                 {{ CATEGORY_NAMES[ALL_CATEGORY] }}
-              </button>
+              </router-link>
             </li>
             <li v-for="cat in categories" :key="cat" class="nav-item">
-              <button
-                type="button"
+              <router-link
                 class="nav-link d-flex align-items-center gap-2"
                 :class="{ active: selectedCategory === cat }"
-                :aria-pressed="selectedCategory === cat"
-                @click="selectCategory(cat)"
+                :aria-current="selectedCategory === cat ? 'page' : undefined"
+                :to="`/filter/${cat}`"
               >
                 <i :class="['bi', categoryIcon(cat)]" aria-hidden="true"></i>
                 {{ CATEGORY_NAMES[cat] || cat }}
-              </button>
+              </router-link>
             </li>
           </ul>
         </nav>
@@ -301,7 +292,6 @@ function openApp(appId) {
                 :title="app.name"
                 :desc="app.summary"
                 :app-id="app.app_id || app.id"
-                @click="openApp"
               />
             </div>
           </div>
@@ -317,6 +307,7 @@ function openApp(appId) {
             :page="catPage"
             :total-pages="catTotalPages"
             :loading="catResultLoading || appListLoading || catIconLoading"
+            :page-to="pageTo"
             @update:page="goToPage"
           />
         </div>
@@ -384,7 +375,6 @@ function openApp(appId) {
             :title="app.name"
             :desc="app.summary"
             :app-id="app.app_id || app.id"
-            @click="openApp"
           />
         </div>
       </div>
@@ -394,6 +384,7 @@ function openApp(appId) {
         :page="searchPage"
         :total-pages="searchTotalPages"
         :loading="searchLoading || searchIconLoading"
+        :page-to="pageTo"
         @update:page="goToPage"
       />
     </template>
