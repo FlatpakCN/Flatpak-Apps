@@ -7,6 +7,7 @@ import {
   fetchInstalledList,
   removeApp,
   submitRemoveTask,
+  submitInstallTask,
   submitUpdateTask,
   fetchTaskDetail,
   fetchUpdates,
@@ -54,6 +55,13 @@ async function loadApps() {
   try {
     const data = await fetchInstalledList({ app: true });
     installedApps.value = data.apps ?? [];
+    // 运行时列表（惰性展示用，随列表一起刷新）
+    try {
+      const rdata = await fetchInstalledList({ runtime: true });
+      runtimes.value = rdata.apps ?? [];
+    } catch {
+      runtimes.value = [];
+    }
     // 批量获取已安装应用的 appstream 详情（图标、简介等）
     const appIds = installedApps.value.map(a => a.app_id).filter(Boolean);
     if (appIds.length > 0) {
@@ -84,7 +92,10 @@ function appIcon(appId) {
   return resolveUrl(icon);
 }
 
-onMounted(loadApps);
+onMounted(() => {
+  loadApps();
+  maybeAutoCheckUpdates();
+});
 
 onUnmounted(() => {
   // 离开页面停止更新任务轮询（任务本身在后端继续执行）
@@ -212,18 +223,34 @@ const searchQuery = ref('');
 /** 'all' | 'user' | 'system' */
 const scopeFilter = ref('all');
 
-const filteredApps = computed(() => {
+/** 页面模式：apps 应用 / runtimes 运行时 */
+const pageMode = ref('apps');
+/** 运行时列表（runtime 模式） */
+const runtimes = ref([]);
+
+/** 通用过滤：应用按 name/app_id，运行时按 ref */
+const filteredList = computed(() => {
+  const list = pageMode.value === 'apps' ? installedApps.value : runtimes.value;
   const kw = searchQuery.value.trim().toLowerCase();
-  return installedApps.value.filter((app) => {
-    if (scopeFilter.value !== 'all' && (app.installation || 'system') !== scopeFilter.value) {
+  return list.filter((item) => {
+    if (scopeFilter.value !== 'all' && (item.installation || 'system') !== scopeFilter.value) {
       return false;
     }
     if (!kw) return true;
-    const name = (app.name || '').toLowerCase();
-    const appId = (app.app_id || '').toLowerCase();
-    return name.includes(kw) || appId.includes(kw);
+    const name = (item.name || '').toLowerCase();
+    const id = (item.app_id || '').toLowerCase();
+    return name.includes(kw) || id.includes(kw);
   });
 });
+
+/** 切换应用/运行时模式（运行时列表惰性加载） */
+async function switchMode(mode) {
+  if (pageMode.value === mode) return;
+  pageMode.value = mode;
+  if (mode === 'runtimes' && runtimes.value.length === 0 && !loading.value) {
+    await loadApps();
+  }
+}
 
 // ============ 更新管理 ============
 const checkingUpdates = ref(false);
@@ -233,27 +260,45 @@ const updates = ref([]);
 const updatesChecked = ref(false);
 /** 没有更新时的提示模态框 */
 const noUpdatesDialog = ref(false);
+const UPDATES_CHECK_INTERVAL = 24 * 60 * 60 * 1000;
+const LAST_CHECK_KEY = 'last_update_check_at';
 const updating = ref(false);
 const updateProgress = ref(0);
 let updatePoller = null;
 
-/** 检查可更新的应用（remote-ls 较慢，手动触发） */
-async function checkUpdates() {
+/** 检查可更新的应用（remote-ls 较慢，手动触发；超 24h 自动静默检查一次） */
+async function checkUpdates(silent = false) {
   if (checkingUpdates.value || updating.value) return;
   checkingUpdates.value = true;
   try {
     updates.value = await fetchUpdates();
     updatesChecked.value = true;
-    // 没有可更新应用时用模态框明确告知结果
-    if (updates.value.length === 0) {
+    try {
+      localStorage.setItem(LAST_CHECK_KEY, String(Date.now()));
+    } catch { /* 忽略存储失败 */ }
+    // 没有可更新应用时用模态框明确告知结果（自动检查不弹框打扰）
+    if (updates.value.length === 0 && !silent) {
       noUpdatesDialog.value = true;
     }
   } catch (e) {
     console.error('检查更新失败', e);
-    snackbar({ message: friendlyErrorMessage(e, '检查更新失败'), placement: 'bottom' });
+    // 自动静默检查失败不打扰（网络抖动常见），下次进入页面重试
+    if (!silent) {
+      snackbar({ message: friendlyErrorMessage(e, '检查更新失败'), placement: 'bottom' });
+    }
   } finally {
     checkingUpdates.value = false;
   }
+}
+
+/** 距上次检查超过 24h 且从未在本页检查过时，自动检查一次 */
+function maybeAutoCheckUpdates() {
+  try {
+    const last = Number(localStorage.getItem(LAST_CHECK_KEY) || 0);
+    if (!last || Date.now() - last > UPDATES_CHECK_INTERVAL) {
+      checkUpdates(true);
+    }
+  } catch { /* 存储不可用时跳过 */ }
 }
 
 /** 轮询更新任务直到结束，结束后刷新列表与更新状态 */
@@ -300,33 +345,160 @@ async function startUpdate(appIds) {
     snackbar({ message: friendlyErrorMessage(e, '提交更新任务失败'), placement: 'bottom' });
   }
 }
+
+// ============ 应用列表导出 / 导入（换机迁移） ============
+const importInputRef = ref(null);
+const importDialog = ref(null); // { apps: [{app_id, installation}] }
+const importing = ref(false);
+const importProgress = ref({ done: 0, total: 0 });
+
+/** 导出已安装应用列表为 JSON 文件 */
+function exportApps() {
+  const data = {
+    version: 1,
+    exported_at: new Date().toISOString(),
+    apps: installedApps.value.map((a) => ({
+      app_id: a.app_id,
+      installation: a.installation || 'system',
+    })),
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `flatpak-apps-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function triggerImport() {
+  importInputRef.value?.click();
+}
+
+/** 读取导入文件，解析后弹确认框展示清单 */
+function onImportFile(event) {
+  const file = event.target.files?.[0];
+  event.target.value = '';
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(reader.result);
+      const apps = Array.isArray(parsed?.apps)
+        ? parsed.apps.filter((a) => a && typeof a.app_id === 'string')
+        : [];
+      if (apps.length === 0) {
+        snackbar({ message: '导入文件中没有有效的应用列表', placement: 'bottom' });
+        return;
+      }
+      importDialog.value = { apps };
+    } catch {
+      snackbar({ message: '导入文件格式错误', placement: 'bottom' });
+    }
+  };
+  reader.readAsText(file);
+}
+
+/** 确认导入：逐个从 flathub 提交安装任务（后端任务队列并发执行） */
+async function doImport() {
+  if (!importDialog.value || importing.value) return;
+  importing.value = true;
+  const apps = importDialog.value.apps;
+  importProgress.value = { done: 0, total: apps.length };
+  let ok = 0;
+  for (const app of apps) {
+    try {
+      await submitInstallTask({
+        remote: 'flathub',
+        app_id: app.app_id,
+        non_interactive: true,
+        installation: app.installation === 'user' ? 'user' : 'system',
+      });
+      ok += 1;
+    } catch (e) {
+      console.error(`提交 ${app.app_id} 安装任务失败`, e);
+    }
+    importProgress.value = { done: importProgress.value.done + 1, total: apps.length };
+  }
+  importing.value = false;
+  importDialog.value = null;
+  snackbar({ message: `已提交 ${ok}/${apps.length} 个安装任务，可在任务状态中查看进度`, placement: 'bottom' });
+}
 </script>
 
 <template>
   <div class="manage-apps app-page">
-    <!-- 已安装应用列表 -->
+    <!-- 列表头部：模式切换 + 操作按钮 -->
     <div class="list-header d-flex justify-content-between align-items-center gap-2 flex-wrap">
-      <h2 class="h5 fw-medium mb-0">
-        已安装的应用
-        <template v-if="searchQuery.trim() || scopeFilter !== 'all'">
-          ({{ filteredApps.length }}/{{ installedApps.length }})
-        </template>
-        <template v-else>({{ installedApps.length }})</template>
-      </h2>
+      <div class="d-flex align-items-center gap-3">
+        <h2 class="h5 fw-medium mb-0">
+          {{ pageMode === 'apps' ? '已安装的应用' : '运行时' }}
+          <template v-if="searchQuery.trim() || scopeFilter !== 'all'">
+            ({{ filteredList.length }}/{{ pageMode === 'apps' ? installedApps.length : runtimes.length }})
+          </template>
+          <template v-else>({{ pageMode === 'apps' ? installedApps.length : runtimes.length }})</template>
+        </h2>
+        <ul class="nav nav-pills manage-scope-tabs">
+          <li class="nav-item">
+            <button
+              type="button"
+              class="nav-link"
+              :class="{ active: pageMode === 'apps' }"
+              @click="switchMode('apps')"
+            >应用</button>
+          </li>
+          <li class="nav-item">
+            <button
+              type="button"
+              class="nav-link"
+              :class="{ active: pageMode === 'runtimes' }"
+              @click="switchMode('runtimes')"
+            >运行时</button>
+          </li>
+        </ul>
+      </div>
       <div class="d-flex gap-2 flex-wrap">
-        <button
-          type="button"
-          class="btn btn-outline-primary"
-          :disabled="checkingUpdates || updating"
-          @click="checkUpdates"
-        >
-          <i
-            class="bi bi-arrow-down-up-circle me-1"
-            :class="{ spinning: checkingUpdates }"
-            aria-hidden="true"
-          ></i>
-          {{ checkingUpdates ? '检查中…' : '检查更新' }}
-        </button>
+        <template v-if="pageMode === 'apps'">
+          <button
+            type="button"
+            class="btn btn-outline-primary"
+            :disabled="checkingUpdates || updating"
+            @click="checkUpdates"
+          >
+            <i
+              class="bi bi-arrow-down-up-circle me-1"
+              :class="{ spinning: checkingUpdates }"
+              aria-hidden="true"
+            ></i>
+            {{ checkingUpdates ? '检查中…' : '检查更新' }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-outline-secondary"
+            title="导出已安装应用列表（JSON）"
+            :disabled="installedApps.length === 0"
+            @click="exportApps"
+          >
+            <i class="bi bi-box-arrow-up" aria-hidden="true"></i>
+            导出
+          </button>
+          <button
+            type="button"
+            class="btn btn-outline-secondary"
+            title="从 JSON 文件导入并安装应用"
+            @click="triggerImport"
+          >
+            <i class="bi bi-box-arrow-in-down" aria-hidden="true"></i>
+            导入
+          </button>
+          <input
+            ref="importInputRef"
+            type="file"
+            accept="application/json,.json"
+            class="d-none"
+            @change="onImportFile"
+          />
+        </template>
         <button type="button" class="btn btn-outline-secondary" @click="loadApps">
           <i
             class="bi bi-arrow-clockwise me-1"
@@ -387,8 +559,8 @@ async function startUpdate(appIds) {
       </ul>
     </div>
 
-    <!-- 更新卡片：检查到可更新应用时显示 -->
-    <div v-if="updatesChecked && updates.length > 0" class="card border-primary-subtle">
+    <!-- 更新卡片：检查到可更新应用时显示（仅应用模式） -->
+    <div v-if="pageMode === 'apps' && updatesChecked && updates.length > 0" class="card border-primary-subtle">
       <div class="card-body d-flex flex-column gap-2">
         <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
           <span class="fw-medium">
@@ -435,21 +607,20 @@ async function startUpdate(appIds) {
 
     <!-- 空状态（区分「没有安装」与「筛选无结果」） -->
     <div
-      v-else-if="filteredApps.length === 0 && installedApps.length > 0"
+      v-else-if="filteredList.length === 0 && (pageMode === 'apps' ? installedApps.length : runtimes.length) > 0"
       class="empty-state text-center py-5"
     >
       <i class="bi bi-funnel empty-icon d-block mb-2" aria-hidden="true"></i>
       <p class="mb-0">没有符合筛选条件的应用</p>
     </div>
-    <div v-else-if="filteredApps.length === 0" class="empty-state text-center py-5">
+    <div v-else-if="filteredList.length === 0" class="empty-state text-center py-5">
       <i class="bi bi-grid-3x3-gap empty-icon d-block mb-2" aria-hidden="true"></i>
-      <p class="mb-0">暂无已安装的应用</p>
-      <p class="empty-hint mb-0">安装应用后可在此管理</p>
+      <p class="mb-0">{{ pageMode === 'apps' ? '暂无已安装的应用' : '暂无已安装的运行时' }}</p>
     </div>
 
     <!-- 应用列表 -->
-    <div v-else class="app-list d-flex flex-column gap-2">
-      <div v-for="app in filteredApps" :key="appKey(app)" class="card app-card">
+    <div v-else-if="pageMode === 'apps'" class="app-list d-flex flex-column gap-2">
+      <div v-for="app in filteredList" :key="appKey(app)" class="card app-card">
         <div class="card-body d-flex align-items-start gap-3">
           <!-- 图标是进详情页的站内真实链接 -->
           <router-link
@@ -478,6 +649,7 @@ async function startUpdate(appIds) {
               <span v-if="app.branch" class="badge fw-normal text-body-secondary bg-body-tertiary">{{ app.branch }}</span>
               <span v-if="app.origin" class="badge fw-normal text-body-secondary bg-body-tertiary">{{ app.origin }}</span>
               <span v-if="app.installation" class="badge fw-normal text-body-secondary bg-body-tertiary">{{ app.installation === 'user' ? '用户' : '系统' }}</span>
+              <span v-if="app.size" class="badge fw-normal text-body-secondary bg-body-tertiary" title="安装占用"><i class="bi bi-hdd me-1" aria-hidden="true"></i>{{ app.size }}</span>
             </div>
           </div>
           <div class="app-actions d-flex align-items-center gap-1 flex-shrink-0">
@@ -550,6 +722,56 @@ async function startUpdate(appIds) {
       </div>
     </div>
 
+    <!-- 运行时列表（runtime 模式）：轻量卡片，仅提供查看与卸载 -->
+    <div v-else-if="pageMode === 'runtimes'" class="app-list d-flex flex-column gap-2">
+      <div v-for="rt in filteredList" :key="appKey(rt)" class="card app-card">
+        <div class="card-body d-flex align-items-center gap-3">
+          <div class="app-icon-placeholder">
+            <i class="bi bi-layers" aria-hidden="true"></i>
+          </div>
+          <div class="app-info d-flex flex-column flex-grow-1 min-w-0">
+            <div class="app-name fw-medium line-clamp-1">{{ rt.name || rt.app_id }}</div>
+            <div class="app-id-text text-body-secondary font-monospace text-truncate">{{ rt.app_id }}</div>
+            <div class="app-meta d-flex flex-wrap gap-1 mt-1">
+              <span v-if="rt.branch" class="badge fw-normal text-body-secondary bg-body-tertiary">{{ rt.branch }}</span>
+              <span v-if="rt.origin" class="badge fw-normal text-body-secondary bg-body-tertiary">{{ rt.origin }}</span>
+              <span v-if="rt.installation" class="badge fw-normal text-body-secondary bg-body-tertiary">{{ rt.installation === 'user' ? '用户' : '系统' }}</span>
+              <span v-if="rt.size" class="badge fw-normal text-body-secondary bg-body-tertiary" title="安装占用"><i class="bi bi-hdd me-1" aria-hidden="true"></i>{{ rt.size }}</span>
+            </div>
+          </div>
+          <div class="app-actions d-flex align-items-center gap-1 flex-shrink-0">
+            <template v-if="confirmRemove === appKey(rt)">
+              <button type="button" class="btn btn-sm btn-outline-secondary" @click="cancelRemove">取消</button>
+              <button
+                type="button"
+                class="btn btn-sm btn-danger"
+                :disabled="operating && operatingAppId === appKey(rt)"
+                @click="doRemove(rt)"
+              >
+                <span
+                  v-if="operating && operatingAppId === appKey(rt)"
+                  class="spinner-border spinner-border-sm me-1"
+                  aria-hidden="true"
+                ></span>
+                确认卸载
+              </button>
+            </template>
+            <button
+              v-else
+              type="button"
+              class="btn btn-link app-icon-btn text-decoration-none text-danger"
+              title="卸载运行时"
+              aria-label="卸载运行时"
+              :disabled="operating"
+              @click="promptRemove(rt)"
+            >
+              <i class="bi bi-trash" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 没有更新：模态框提示 -->
     <AppModal
       v-model="noUpdatesDialog"
@@ -565,6 +787,55 @@ async function startUpdate(appIds) {
       <template #footer>
         <button type="button" class="btn btn-primary" @click="noUpdatesDialog = false">
           知道了
+        </button>
+      </template>
+    </AppModal>
+
+    <!-- 导入确认对话框 -->
+    <AppModal
+      :model-value="!!importDialog"
+      headline="导入并安装应用"
+      icon="bi-box-arrow-in-down"
+      size="modal-sm"
+      @close="importDialog = null"
+    >
+      <template v-if="importDialog">
+        <p class="text-body-secondary small">
+          文件包含 {{ importDialog.apps.length }} 个应用，将逐个从 flathub 提交安装任务
+          （保留原安装范围），任务进度可在状态按钮中查看。
+        </p>
+        <div v-if="importing" class="progress" style="height: 6px;">
+          <div
+            class="progress-bar progress-bar-striped progress-bar-animated"
+            :style="{ width: `${Math.round((importProgress.done / importProgress.total) * 100)}%` }"
+            role="progressbar"
+            :aria-valuenow="importProgress.done"
+            aria-valuemin="0"
+            :aria-valuemax="importProgress.total"
+          ></div>
+        </div>
+        <p v-if="importing" class="small text-body-secondary mb-0">
+          提交中 {{ importProgress.done }}/{{ importProgress.total }}
+        </p>
+      </template>
+
+      <template #footer>
+        <button
+          type="button"
+          class="btn btn-outline-secondary"
+          :disabled="importing"
+          @click="importDialog = null"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="importing"
+          @click="doImport"
+        >
+          <span v-if="importing" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+          开始安装
         </button>
       </template>
     </AppModal>
