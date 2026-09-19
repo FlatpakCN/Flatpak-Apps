@@ -197,7 +197,7 @@ async function doEdit() {
     <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
       <h2 class="h5 mb-0">远程仓库 ({{ remotes.length }})</h2>
       <div class="btn-group">
-        <button type="button" class="btn btn-secondary" @click="loadRemotes">
+        <button type="button" class="btn btn-success" @click="loadRemotes">
           <i class="bi bi-arrow-clockwise me-1" :class="{ spinning: loading }" aria-hidden="true"></i>
           刷新
         </button>
@@ -219,7 +219,7 @@ async function doEdit() {
     </div>
 
     <!-- 远程仓库列表 -->
-    <div v-else class="d-flex flex-column gap-2">
+    <div v-else class="d-flex flex-column gap-2 app-remote-list">
       <div
         v-for="remote in remotes"
         :key="remote.name"
@@ -247,21 +247,21 @@ async function doEdit() {
             <div v-if="confirmDelete === remote.name" class="btn-group">
               <button
                 type="button"
-                class="btn btn-danger app-confirm-btn"
+                class="btn btn-danger app-action-btn"
                 :disabled="deleting"
                 @click="doDelete(remote.name)"
               >
                 <span v-if="deleting" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
                 <i v-else class="bi bi-trash me-1" aria-hidden="true"></i>删除
               </button>
-              <button type="button" class="btn btn-secondary app-confirm-btn" @click="cancelDelete">
+              <button type="button" class="btn btn-secondary app-action-btn" @click="cancelDelete">
                 <i class="bi bi-x-lg me-1" aria-hidden="true"></i>取消
               </button>
             </div>
             <div v-else class="btn-group">
               <button
                 type="button"
-                class="btn btn-info app-confirm-btn"
+                class="btn btn-primary app-action-btn"
                 @click="openEditDialog(remote)"
               >
                 <i class="bi bi-pencil me-1" aria-hidden="true"></i>
@@ -269,7 +269,7 @@ async function doEdit() {
               </button>
               <button
                 type="button"
-                class="btn btn-danger app-confirm-btn"
+                class="btn btn-danger app-action-btn"
                 @click="promptDelete(remote.name)"
               >
                 <i class="bi bi-trash me-1" aria-hidden="true"></i>
@@ -526,8 +526,15 @@ async function doEdit() {
 </template>
 
 <style scoped>
+/* 列表卡片：对齐 AppCard 观感（无边框、圆角、常驻阴影） */
+.app-remote-list .card {
+  border: 0;
+  border-radius: var(--app-radius);
+  box-shadow: var(--app-shadow);
+}
+
 /* 卡片操作/确认按钮：与应用页操作组同高（2.25rem），带图标与文字 */
-.app-confirm-btn {
+.app-action-btn {
   display: inline-flex;
   align-items: center;
   height: 2.25rem;

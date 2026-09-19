@@ -579,7 +579,7 @@ async function doImport() {
             批量管理
           </button>
         </template>
-        <button type="button" class="btn btn-secondary" @click="loadApps">
+        <button type="button" class="btn btn-success" @click="loadApps">
           <i
             class="bi bi-arrow-clockwise me-1"
             :class="{ spinning: loading }"
@@ -779,7 +779,7 @@ async function doImport() {
     <!-- 应用列表 -->
     <div v-else-if="pageMode === 'apps'" class="app-list d-flex flex-column gap-2">
       <div v-for="app in filteredList" :key="appKey(app)" class="card app-card">
-        <div class="card-body d-flex align-items-start gap-3">
+        <div class="card-body d-flex align-items-center gap-3">
           <!-- 批量模式下的勾选框 -->
           <input
             v-if="batchMode"
@@ -825,7 +825,7 @@ async function doImport() {
             <div v-if="confirmRemove === appKey(app)" class="btn-group">
               <button
                 type="button"
-                class="btn btn-danger app-confirm-btn"
+                class="btn btn-danger app-action-btn"
                 :disabled="operating && operatingAppId === appKey(app)"
                 @click="doRemove(app)"
               >
@@ -839,14 +839,14 @@ async function doImport() {
               <button
                 v-if="userDataMap[app.app_id]"
                 type="button"
-                class="btn btn-danger app-confirm-btn"
+                class="btn btn-danger app-action-btn"
                 title="卸载应用并清理其用户数据"
                 :disabled="operating && operatingAppId === appKey(app)"
                 @click="doRemove(app, true)"
               >
                 <i class="bi bi-eraser me-1" aria-hidden="true"></i>卸载并删数据
               </button>
-              <button type="button" class="btn btn-secondary app-confirm-btn" @click="cancelRemove">
+              <button type="button" class="btn btn-secondary app-action-btn" @click="cancelRemove">
                 <i class="bi bi-x-lg me-1" aria-hidden="true"></i>取消
               </button>
             </div>
@@ -854,42 +854,38 @@ async function doImport() {
             <div v-else class="btn-group">
               <button
                 type="button"
-                class="btn btn-success app-icon-btn"
+                class="btn btn-success app-action-btn"
                 title="运行"
-                aria-label="运行"
                 :disabled="operating"
                 @click="doRun(app)"
               >
-                <i class="bi bi-play-fill" aria-hidden="true"></i>
+                <i class="bi bi-play-fill me-1" aria-hidden="true"></i>运行
               </button>
               <button
                 type="button"
-                class="btn btn-primary app-icon-btn"
+                class="btn btn-primary app-action-btn"
                 title="克隆多开"
-                aria-label="克隆多开"
                 :disabled="operating"
                 @click="openCloneDialog(app)"
               >
-                <i class="bi bi-collection-play" aria-hidden="true"></i>
+                <i class="bi bi-collection-play me-1" aria-hidden="true"></i>克隆
               </button>
               <button
                 type="button"
-                class="btn btn-info app-icon-btn"
+                class="btn btn-secondary app-action-btn"
                 title="查看信息"
-                aria-label="查看信息"
                 @click="showInfo(app.app_id)"
               >
-                <i class="bi bi-info-circle" aria-hidden="true"></i>
+                <i class="bi bi-info-circle me-1" aria-hidden="true"></i>信息
               </button>
               <button
                 type="button"
-                class="btn btn-danger app-icon-btn"
+                class="btn btn-danger app-action-btn"
                 title="卸载"
-                aria-label="卸载"
                 :disabled="operating"
                 @click="promptRemove(app)"
               >
-                <i class="bi bi-trash" aria-hidden="true"></i>
+                <i class="bi bi-trash me-1" aria-hidden="true"></i>卸载
               </button>
             </div>
           </div>
@@ -918,7 +914,7 @@ async function doImport() {
             <div v-if="confirmRemove === appKey(rt)" class="btn-group">
               <button
                 type="button"
-                class="btn btn-danger app-confirm-btn"
+                class="btn btn-danger app-action-btn"
                 :disabled="operating && operatingAppId === appKey(rt)"
                 @click="doRemove(rt)"
               >
@@ -929,20 +925,19 @@ async function doImport() {
                 ></span>
                 <i v-else class="bi bi-trash me-1" aria-hidden="true"></i>卸载
               </button>
-              <button type="button" class="btn btn-secondary app-confirm-btn" @click="cancelRemove">
+              <button type="button" class="btn btn-secondary app-action-btn" @click="cancelRemove">
                 <i class="bi bi-x-lg me-1" aria-hidden="true"></i>取消
               </button>
             </div>
             <button
               v-else
               type="button"
-              class="btn btn-danger app-icon-btn"
+              class="btn btn-danger app-action-btn"
               title="卸载运行时"
-              aria-label="卸载运行时"
               :disabled="operating"
               @click="promptRemove(rt)"
             >
-              <i class="bi bi-trash" aria-hidden="true"></i>
+              <i class="bi bi-trash me-1" aria-hidden="true"></i>卸载
             </button>
           </div>
         </div>
@@ -1205,11 +1200,18 @@ async function doImport() {
 }
 
 /* 卸载确认按钮：与操作按钮组（app-icon-btn 2.25rem）同高，带图标与文字 */
-.app-confirm-btn {
+.app-action-btn {
   display: inline-flex;
   align-items: center;
   height: 2.25rem;
   padding: 0 0.625rem;
+}
+
+/* 列表卡片：对齐 AppCard 观感（无边框、圆角、常驻阴影） */
+.app-list .card {
+  border: 0;
+  border-radius: var(--app-radius);
+  box-shadow: var(--app-shadow);
 }
 
 /* 搜索框与范围筛选 tab：与列表头部协调的紧凑尺寸 */
