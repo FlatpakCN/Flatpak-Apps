@@ -527,24 +527,6 @@ async function doImport() {
           </template>
           <template v-else>({{ pageMode === 'apps' ? installedApps.length : runtimes.length }})</template>
         </h2>
-        <ul class="nav nav-pills manage-scope-tabs">
-          <li class="nav-item">
-            <button
-              type="button"
-              class="nav-link"
-              :class="{ active: pageMode === 'apps' }"
-              @click="switchMode('apps')"
-            >应用</button>
-          </li>
-          <li class="nav-item">
-            <button
-              type="button"
-              class="nav-link"
-              :class="{ active: pageMode === 'runtimes' }"
-              @click="switchMode('runtimes')"
-            >运行时</button>
-          </li>
-        </ul>
       </div>
       <div class="btn-group flex-wrap">
         <template v-if="pageMode === 'apps'">
@@ -608,8 +590,26 @@ async function doImport() {
       </div>
     </div>
 
-    <!-- 搜索与范围筛选 -->
+    <!-- 搜索与范围筛选（模式 tabs 独立成行，随宽度自动换行） -->
     <div class="d-flex gap-2 flex-wrap align-items-center">
+      <ul class="nav nav-pills manage-scope-tabs">
+        <li class="nav-item">
+          <button
+            type="button"
+            class="nav-link"
+            :class="{ active: pageMode === 'apps' }"
+            @click="switchMode('apps')"
+          >应用</button>
+        </li>
+        <li class="nav-item">
+          <button
+            type="button"
+            class="nav-link"
+            :class="{ active: pageMode === 'runtimes' }"
+            @click="switchMode('runtimes')"
+          >运行时</button>
+        </li>
+      </ul>
       <div class="input-group manage-search">
         <span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
         <input
