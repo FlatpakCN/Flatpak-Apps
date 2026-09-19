@@ -207,9 +207,14 @@ function closeLog() {
 const cloneDialog = ref(null);
 const cloneCopyData = ref(false);
 const cloneStarting = ref(false);
+/** 副本模式：持久化桌面副本（应用网格出现独立图标）而非临时双开 */
+const copyMode = ref('clone'); // 'clone' | 'desktop'
+const copyName = ref('');
 
 function openCloneDialog(app) {
   cloneCopyData.value = false;
+  copyMode.value = 'clone';
+  copyName.value = app.name ? `${app.name} 副本` : '';
   cloneDialog.value = app;
 }
 
@@ -217,14 +222,24 @@ async function doClone() {
   if (!cloneDialog.value || cloneStarting.value) return;
   cloneStarting.value = true;
   try {
-    const result = await runApp(cloneDialog.value.app_id, [], {
-      clone: true,
-      copy_data: cloneCopyData.value,
-    });
-    snackbar({
-      message: `克隆实例已启动${result.pid ? `（PID ${result.pid}）` : ''}`,
-      placement: 'bottom',
-    });
+    if (copyMode.value === 'desktop') {
+      const result = await runApp(cloneDialog.value.app_id, [], {
+        persistent: true,
+        copy_data: cloneCopyData.value,
+        display_name: copyName.value.trim() || undefined,
+        remote: cloneDialog.value.origin || 'flathub',
+      });
+      snackbar({ message: result.message || '桌面副本已创建', placement: 'bottom' });
+    } else {
+      const result = await runApp(cloneDialog.value.app_id, [], {
+        clone: true,
+        copy_data: cloneCopyData.value,
+      });
+      snackbar({
+        message: `克隆实例已启动${result.pid ? `（PID ${result.pid}）` : ''}`,
+        placement: 'bottom',
+      });
+    }
     cloneDialog.value = null;
   } catch (e) {
     console.error('克隆启动失败', e);
@@ -1023,10 +1038,34 @@ async function doImport() {
       @close="cloneDialog = null"
     >
       <template v-if="cloneDialog">
+        <div class="d-flex gap-3 mb-2">
+          <div class="form-check">
+            <input id="mode-clone" v-model="copyMode" type="radio" value="clone" class="form-check-input" />
+            <label class="form-check-label small" for="mode-clone">临时双开</label>
+          </div>
+          <div class="form-check">
+            <input id="mode-desktop" v-model="copyMode" type="radio" value="desktop" class="form-check-input" />
+            <label class="form-check-label small" for="mode-desktop">桌面副本（持久保留）</label>
+          </div>
+        </div>
+
         <p class="text-body-secondary small mb-2">
           以独立环境启动该应用的第二个实例（多开/双开）：独立的数据目录、独立的 D-Bus 实例名，
           可同时登录不同账号。首次启动如同全新安装。
         </p>
+
+        <div v-if="copyMode === 'desktop'" class="mb-2">
+          <label class="form-label small" for="copy-display-name">副本名称（显示在应用网格中）</label>
+          <input
+            id="copy-display-name"
+            v-model="copyName"
+            type="text"
+            class="form-control form-control-sm"
+            placeholder="例如：Inkscape 副本"
+            maxlength="60"
+          />
+        </div>
+
         <div class="form-check">
           <input
             id="clone-copy-data"
@@ -1054,7 +1093,7 @@ async function doImport() {
           @click="doClone"
         >
           <span v-if="cloneStarting" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-          启动克隆
+          {{ copyMode === 'desktop' ? '创建副本' : '启动克隆' }}
         </button>
       </template>
     </AppModal>
