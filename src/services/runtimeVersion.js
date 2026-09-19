@@ -56,11 +56,13 @@ export async function checkRuntimeVersion() {
   try {
     const info = await fetchVersion();
     const version = info?.version || '';
+    // 后端返回形如 "Flatpak 1.18.2"，去掉前缀避免展示时重复
+    const flatpakVersion = (info?.flatpak_version || '').replace(/^Flatpak\s*/i, '');
     const gte = versionGte(version, MIN_RUNTIME_VERSION);
     detected.value = {
       status: gte === null ? 'undetectable' : gte ? 'ok' : 'outdated',
       version,
-      flatpakVersion: info?.flatpak_version || '',
+      flatpakVersion,
       error: '',
     };
   } catch (e) {
