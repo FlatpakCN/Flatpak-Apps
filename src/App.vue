@@ -128,33 +128,48 @@ const connectionStatus = useRuntimeStatus();
 const checkConnection = checkRuntime;
 const getApiBase = () => localStorage.getItem('runtime_api_base') || 'http://127.0.0.1:52013';
 
-/** 浮动按钮配色：连接中 / 已连接 / 未连接 */
+/** 浮动按钮配色：连接中 / 已连接 / 版本过旧（橙色警示）/ 未连接 */
 const fabClass = computed(() => {
   if (connectionStatus.value.checking) return 'btn-secondary';
+  if (runtimeVersionState.value.status === 'outdated') return 'btn-warning';
   if (connectionStatus.value.ok) return 'btn-success';
   return 'btn-danger';
 });
 
-/** 顶部导航栏内的状态按钮配色（蓝底上用浅色描边，未连接时才用警示色） */
+/** 顶部导航栏内的状态按钮配色（蓝底上用浅色描边；版本过旧用橙黄，未连接用红色） */
 const statusButtonClass = computed(() => {
   if (connectionStatus.value.checking) return 'btn-outline-light';
+  if (runtimeVersionState.value.status === 'outdated') return 'btn-warning';
   return connectionStatus.value.ok ? 'btn-success' : 'btn-danger';
 });
 
 const statusIconName = computed(() => {
   if (connectionStatus.value.checking) return 'bi-arrow-repeat';
+  if (runtimeVersionState.value.status === 'outdated') return 'bi-exclamation-triangle-fill';
   return connectionStatus.value.ok ? 'bi-check-circle-fill' : 'bi-wifi-off';
 });
 
 /** 悬停提示用的完整描述 */
 const statusText = computed(() => {
   if (connectionStatus.value.checking) return '正在连接运行时服务...';
+  if (
+    runtimeVersionState.value.status === 'outdated' &&
+    connectionStatus.value.ok
+  ) {
+    return `运行时版本过旧（${runtimeVersionState.value.version}，需要 ≥ ${MIN_RUNTIME_VERSION}），点击查看详情`;
+  }
   return connectionStatus.value.ok ? '运行时服务已连接' : '运行时服务未连接，点击查看安装方式';
 });
 
 /** 按钮上的短文案 */
 const statusLabel = computed(() => {
   if (connectionStatus.value.checking) return '连接中';
+  if (
+    connectionStatus.value.ok &&
+    runtimeVersionState.value.status === 'outdated'
+  ) {
+    return '版本过旧';
+  }
   return connectionStatus.value.ok ? '已连接' : '未连接';
 });
 
