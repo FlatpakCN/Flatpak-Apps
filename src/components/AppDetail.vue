@@ -28,13 +28,38 @@ const isInstalled = ref(false);
 /** 已安装应用所在的安装范围（"user"|"system"|""），卸载时携带以定位正确的安装 */
 const installedInstallation = ref('');
 const remotes = ref([]);
-const selectedRemote = ref('flathub');
 
-// ===== 安装范围与系统级提权 =====
+// ===== 安装来源与系统级提权 =====
 /** 运行时服务是否以 root 运行（决定系统级安装是否需要提权密码） */
 const runtimePrivileged = ref(false);
-/** 安装范围：user（默认，无需提权）/ system（非 root 服务需要 sudo 密码） */
-const installScope = ref('user');
+/** 选中的源键："名称|范围"——安装范围跟随所选源 */
+const selectedRemoteKey = ref('');
+/** 可选项：同名源可能同时存在于 system 与 user，各自是一个选项 */
+const remoteOptions = computed(() =>
+  remotes.value.map((r) => {
+    const scope = r.options?.includes('system') ? 'system' : 'user';
+    return {
+      key: `${r.name}|${scope}`,
+      name: r.name,
+      scope,
+      label: `${r.name}（${scope === 'system' ? '系统级' : '用户级'}）`,
+    };
+  }),
+);
+const selectedScope = computed(() => selectedRemoteKey.value.split('|').pop() || 'user');
+/** 所选源的名称（安装命令的 remote 参数） */
+const selectedRemoteName = computed(() => selectedRemoteKey.value.split('|')[0] || '');
+
+/** 打开弹窗时选默认源：优先系统级 flathub，否则第一项 */
+function pickDefaultRemote() {
+  if (remoteOptions.value.length === 0) {
+    selectedRemoteKey.value = '';
+    return;
+  }
+  const preferred =
+    remoteOptions.value.find((o) => o.key === 'flathub|system') || remoteOptions.value[0];
+  selectedRemoteKey.value = preferred.key;
+}
 /** 安装配置弹窗：step = config（选源与范围）| password（系统级提权密码） */
 const installDialogOpen = ref(false);
 const installStep = ref('config');
@@ -50,6 +75,9 @@ function openInstallDialog() {
   pwdValue.value = '';
   pwdError.value = '';
   installStep.value = 'config';
+  if (!remoteOptions.value.some((o) => o.key === selectedRemoteKey.value)) {
+    pickDefaultRemote();
+  }
   installDialogOpen.value = true;
 }
 
@@ -164,10 +192,7 @@ async function resolveRuntimeStatus() {
     // 不要再取 .data?.remotes（会得到 undefined）
     const remoteData = await fetchRemotes();
     remotes.value = remoteData.remotes ?? [];
-    // 如果当前选中的仓库不在列表中，切换到第一个可用仓库
-    if (remotes.value.length > 0 && !remotes.value.some(r => r.name === selectedRemote.value)) {
-      selectedRemote.value = remotes.value[0].name;
-    }
+    // 默认选中源在打开弹窗时按 remoteOptions 决定，这里无需处理
   } catch {
     remotes.value = [];
   }
@@ -480,13 +505,13 @@ async function onInstallClick() {
     return;
   }
 
-  // 未安装 → 打开安装弹窗，在弹窗内选择安装源与安装范围
+  // 未安装 → 打开安装弹窗，在弹窗内选择安装源（安装范围跟随源）
   openInstallDialog();
 }
 
 /** 安装弹窗「开始安装」：系统级 + 非 root 服务先进入密码步骤，否则直接提交 */
 function onInstallConfirm() {
-  if (installScope.value === 'system' && !runtimePrivileged.value) {
+  if (selectedScope.value === 'system' && !runtimePrivileged.value) {
     pwdValue.value = '';
     pwdError.value = '';
     installStep.value = 'password';
@@ -496,15 +521,15 @@ function onInstallConfirm() {
   doInstall();
 }
 
-/** 提交安装任务；按所选范围携带 installation（系统级 + 非 root 服务再附提权密码） */
+/** 提交安装任务；安装范围跟随所选源（系统级 + 非 root 服务再附提权密码） */
 async function doInstall(password) {
-  const extra = installScope.value === 'system'
+  const extra = selectedScope.value === 'system'
     ? { installation: 'system', ...(password ? { password } : {}) }
     : { installation: 'user' };
   try {
-    const installed = await startInstall(appId.value, selectedRemote.value, extra);
+    const installed = await startInstall(appId.value, selectedRemoteName.value, extra);
     isInstalled.value = installed;
-    installedInstallation.value = installScope.value === 'system' ? 'system' : 'user';
+    installedInstallation.value = selectedScope.value;
     snackbar({
       message: installed ? `已安装：${appId.value}` : '安装未生效，请重试',
       placement: 'bottom',
@@ -849,27 +874,24 @@ async function onRunClick() {
           <label class="form-label" for="install-remote-select">安装来源</label>
           <select
             id="install-remote-select"
-            v-model="selectedRemote"
+            v-model="selectedRemoteKey"
             class="form-select mb-3"
             :disabled="taskState.running"
           >
-            <!-- 仓库列表为空时兜底默认源，保证安装时始终有选源提示 -->
-            <option v-if="remotes.length === 0" value="flathub">flathub（默认源）</option>
+            <!-- 同名源可能同时存在于系统级与用户级，各自是一个选项；安装范围跟随所选源 -->
             <option
-              v-for="r in remotes"
-              :key="r.name"
-              :value="r.name"
-            >{{ r.name }}</option>
-          </select>
-
-          <label class="form-label" for="install-scope-select">安装范围</label>
-          <select id="install-scope-select" v-model="installScope" class="form-select">
-            <option value="user">用户级（仅当前用户，无需密码）</option>
-            <option value="system">系统级（所有用户{{ runtimePrivileged ? '' : '，需要提权' }}）</option>
+              v-for="opt in remoteOptions"
+              :key="opt.key"
+              :value="opt.key"
+            >{{ opt.label }}</option>
           </select>
           <p class="text-body-secondary small mt-2 mb-0">
-            用户级安装在当前用户的会话中即装即用；系统级安装到 /var/lib/flatpak，
-            所有账户共享{{ runtimePrivileged ? '' : '，提交前需验证本机用户密码（sudo）' }}。
+            <template v-if="selectedScope === 'system'">
+              安装到系统（/var/lib/flatpak），所有账户共享{{ runtimePrivileged ? '' : '，提交前需验证本机用户密码（sudo）' }}。
+            </template>
+            <template v-else>
+              安装到当前用户（~/.local/share/flatpak），即装即用，无需密码。
+            </template>
           </p>
         </template>
 
