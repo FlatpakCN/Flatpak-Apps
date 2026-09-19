@@ -17,6 +17,31 @@ const noGpgVerify = ref(false);
 const newScope = ref('');  // ''=默认, 'user', 'system'
 const adding = ref(false);
 
+/**
+ * 预设推荐仓库：一键填入名称与地址。
+ * 优先使用 .flatpakrepo 地址（自带 GPG 公钥与描述元数据，flatpak 原生支持）；
+ * Fedora 为 OCI 源，无需 GPG。镜像源名称保持 flathub，应用元数据才能跟随。
+ */
+const REMOTE_PRESETS = [
+  { name: 'flathub', url: 'https://dl.flathub.org/repo/flathub.flatpakrepo', label: 'Flathub 官方', desc: 'Linux 应用商店事实标准，应用最全' },
+  { name: 'flathub', url: 'https://mirror.sjtu.edu.cn/flathub/flathub.flatpakrepo', label: 'Flathub 上交镜像', desc: '国内直连速度快，内容与官方同步' },
+  { name: 'flathub-beta', url: 'https://dl.flathub.org/beta-repo/flathub-beta.flatpakrepo', label: 'Flathub Beta', desc: 'Flathub 测试通道，抢先体验新版本' },
+  { name: 'gnome-nightly', url: 'https://nightly.gnome.org/gnome-nightly.flatpakrepo', label: 'GNOME Nightly', desc: 'GNOME 每日构建，开发调试用' },
+  { name: 'kdeapps', url: 'https://distribute.kde.org/kdeapps.flatpakrepo', label: 'KDE Apps', desc: 'KDE 应用测试版' },
+  { name: 'fedora', url: 'oci+https://registry.fedoraproject.org', label: 'Fedora', desc: 'Fedora 官方 OCI 源（无需 GPG）' },
+];
+
+/** 预设是否已被同名仓库添加过（列表里出现同名即视为已添加） */
+function presetAdded(preset) {
+  return remotes.value.some(r => r.name === preset.name);
+}
+
+/** 选择预设：填入名称与地址（镜像与官方同名，提示会覆盖判断交给 if-not-exists 语义） */
+function applyPreset(preset) {
+  newName.value = preset.name;
+  newUrl.value = preset.url;
+}
+
 // 删除确认
 const confirmDelete = ref(null);
 const deleting = ref(false);
@@ -257,8 +282,28 @@ async function doEdit() {
     </div>
 
     <!-- 添加仓库对话框 -->
-    <AppModal v-model="addDialog" headline="添加远程仓库" icon="bi-plus-lg">
+    <AppModal v-model="addDialog" headline="添加远程仓库" icon="bi-plus-lg" size="modal-lg">
       <div class="d-flex flex-column gap-3">
+        <!-- 预设推荐：点击填入名称与地址 -->
+        <div>
+          <label class="form-label">推荐仓库</label>
+          <div class="d-flex flex-wrap gap-2">
+            <button
+              v-for="preset in REMOTE_PRESETS"
+              :key="preset.label"
+              type="button"
+              class="preset-chip btn btn-sm"
+              :class="presetAdded(preset) ? 'btn-outline-secondary text-body-secondary' : 'btn-outline-primary'"
+              :title="`${preset.desc}${presetAdded(preset) ? '（同名仓库已存在）' : ''}`"
+              @click="applyPreset(preset)"
+            >
+              <i v-if="presetAdded(preset)" class="bi bi-check-lg me-1" aria-hidden="true"></i>
+              {{ preset.label }}
+            </button>
+          </div>
+          <p class="form-text mb-0">点击推荐仓库自动填入下方名称与地址，可再修改。</p>
+        </div>
+
         <div>
           <label class="form-label" for="add-remote-name">仓库名称</label>
           <input
@@ -479,3 +524,15 @@ async function doEdit() {
     </AppModal>
   </div>
 </template>
+
+<style scoped>
+/* 预设推荐 chip：与表单风格一致的轻量按钮 */
+.preset-chip {
+  border-radius: 50rem;
+}
+
+/* 已添加的预设：降低存在感，悬浮提示里说明原因 */
+.preset-chip:disabled {
+  cursor: default;
+}
+</style>
