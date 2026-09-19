@@ -1,9 +1,9 @@
 <script setup>
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { snackbar } from '../services/toast.js';
 import AppModal from './AppModal.vue';
 import AppListSkeleton from './AppListSkeleton.vue';
-import { fetchRemotes, addRemote, deleteRemote, modifyRemote } from '../services/runtimeApi.js';
+import { fetchRemotes, addRemote, deleteRemote, modifyRemote, runSpeedTest, fetchVersion, verifyElevation } from '../services/runtimeApi.js';
 import { friendlyErrorMessage } from '../services/errorText.js';
 
 const remotes = ref([]);
@@ -20,11 +20,14 @@ const adding = ref(false);
 /**
  * 预设推荐仓库：一键填入名称与地址。
  * 优先使用 .flatpakrepo 地址（自带 GPG 公钥与描述元数据，flatpak 原生支持）；
- * Fedora 为 OCI 源，无需 GPG。镜像源名称保持 flathub，应用元数据才能跟随。
+ * Fedora 为 OCI 源，无需 GPG。镜像源名称保持 flathub，应用元数据才能跟随；
+ * 上交/中科大镜像的仓库根不含 /repo 后缀（官方 .flatpakrepo 内的 Url 指向官方源，
+ * 直接添加无法走镜像），同名源已存在时点「添加」会自动改为切换其地址。
  */
 const REMOTE_PRESETS = [
   { name: 'flathub', url: 'https://dl.flathub.org/repo/flathub.flatpakrepo', label: 'Flathub 官方', desc: 'Linux 应用商店事实标准，应用最全' },
-  { name: 'flathub', url: 'https://mirror.sjtu.edu.cn/flathub/flathub.flatpakrepo', label: 'Flathub 上交镜像', desc: '国内直连速度快，内容与官方同步' },
+  { name: 'flathub', url: 'https://mirror.sjtu.edu.cn/flathub', label: 'Flathub 上交镜像', desc: '国内直连速度快，内容与官方同步（同名源存在时点添加=切换地址）' },
+  { name: 'flathub', url: 'https://mirrors.ustc.edu.cn/flathub', label: 'Flathub 中科大镜像', desc: '按需缓存镜像，未命中会回源（同名源存在时点添加=切换地址）' },
   { name: 'flathub-beta', url: 'https://dl.flathub.org/beta-repo/flathub-beta.flatpakrepo', label: 'Flathub Beta', desc: 'Flathub 测试通道，抢先体验新版本' },
   { name: 'gnome-nightly', url: 'https://nightly.gnome.org/gnome-nightly.flatpakrepo', label: 'GNOME Nightly', desc: 'GNOME 每日构建，开发调试用' },
   { name: 'kdeapps', url: 'https://distribute.kde.org/kdeapps.flatpakrepo', label: 'KDE Apps', desc: 'KDE 应用测试版' },
@@ -106,6 +109,97 @@ const editNoGpgVerify = ref(false);
 const editScope = ref('');  // ''=默认, 'user', 'system'
 const editing = ref(false);
 
+// ===== 服务能力与系统级切换提权 =====
+const runtimePrivileged = ref(false);
+const switchPwdOpen = ref(false);
+const switchPwd = ref('');
+const switchPwdError = ref('');
+const switchVerifying = ref(false);
+
+// ============ 源测速（结果持久化 2 小时，重测覆盖） ============
+const SPEEDTEST_KEY = 'remote_speedtest';
+const SPEEDTEST_TTL = 2 * 60 * 60 * 1000;
+const speedTesting = ref(false);
+const speedResults = ref(null); // [{url, ok, ttfb_ms, bytes, speed_bps, error}]
+const speedSavedAt = ref(0);
+
+function loadCachedSpeedTest() {
+  try {
+    const raw = localStorage.getItem(SPEEDTEST_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (Date.now() - parsed.savedAt > SPEEDTEST_TTL) {
+      localStorage.removeItem(SPEEDTEST_KEY);
+      return;
+    }
+    speedResults.value = parsed.results ?? [];
+    speedSavedAt.value = parsed.savedAt ?? 0;
+  } catch { /* 忽略存储异常 */ }
+}
+
+function saveSpeedTest(results) {
+  speedSavedAt.value = Date.now();
+  try {
+    localStorage.setItem(SPEEDTEST_KEY, JSON.stringify({ savedAt: speedSavedAt.value, results }));
+  } catch { /* 忽略存储失败 */ }
+}
+
+/** 对全部去重后的源地址并发测速，结果落盘 */
+async function doSpeedTest() {
+  if (speedTesting.value) return;
+  const urls = [...new Set(remotes.value.map((r) => r.url).filter((u) => u.startsWith('http') || u.startsWith('oci+')))];
+  if (urls.length === 0) return;
+  speedTesting.value = true;
+  try {
+    const results = await runSpeedTest(urls);
+    speedResults.value = results;
+    saveSpeedTest(results);
+  } catch (e) {
+    console.error('源测速失败', e);
+    snackbar({ message: friendlyErrorMessage(e, '源测速失败'), placement: 'bottom' });
+  } finally {
+    speedTesting.value = false;
+  }
+}
+
+/** 测速结果排序：可用优先，速度降序，速度相同比延迟 */
+const sortedSpeedResults = computed(() => {
+  const list = [...(speedResults.value ?? [])];
+  list.sort((a, b) => {
+    if (a.ok !== b.ok) return a.ok ? -1 : 1;
+    if ((b.speed_bps || 0) !== (a.speed_bps || 0)) return (b.speed_bps || 0) - (a.speed_bps || 0);
+    return (a.ttfb_ms || 0) - (b.ttfb_ms || 0);
+  });
+  return list;
+});
+
+/** 速度最快的可用源（打「最快」标记） */
+const fastestSpeedUrl = computed(() => {
+  const first = sortedSpeedResults.value.find((r) => r.ok);
+  return first?.url ?? '';
+});
+
+function hostOf(url) {
+  return (url || '').replace(/^oci\+/, '').replace(/^https?:\/\//, '').split('/')[0];
+}
+
+function fmtSpeed(bps) {
+  if (!bps || bps <= 0) return '';
+  if (bps >= 1024 * 1024) return `${(bps / 1024 / 1024).toFixed(1)} MB/s`;
+  return `${Math.round(bps / 1024)} KB/s`;
+}
+
+function fmtSavedAt() {
+  if (!speedSavedAt.value) return '';
+  const mins = Math.max(1, Math.round((Date.now() - speedSavedAt.value) / 60000));
+  return `（测于 ${mins} 分钟前，2 小时内有效）`;
+}
+
+/** 取某地址的测速结果（同名源共用同一条结果） */
+function speedResultFor(url) {
+  return speedResults.value?.find((r) => r.url === url) ?? null;
+}
+
 async function loadRemotes() {
   loading.value = true;
   try {
@@ -120,7 +214,13 @@ async function loadRemotes() {
   }
 }
 
-onMounted(loadRemotes);
+onMounted(() => {
+  loadRemotes();
+  loadCachedSpeedTest();
+  fetchVersion()
+    .then((v) => { runtimePrivileged.value = !!v?.privileged; })
+    .catch(() => { runtimePrivileged.value = false; });
+});
 
 function openAddDialog() {
   newName.value = '';
@@ -130,23 +230,85 @@ function openAddDialog() {
   addDialog.value = true;
 }
 
+/** 同名源已存在时，添加按钮变为「切换地址」（镜像预设场景） */
+const addButtonText = computed(() =>
+  newName.value.trim() && remotes.value.some((r) => r.name === newName.value.trim())
+    ? '切换地址'
+    : '添加',
+);
+
 async function doAdd() {
   if (!newName.value.trim() || !newUrl.value.trim()) return;
   adding.value = true;
+  const name = newName.value.trim();
+  const exists = remotes.value.some((r) => r.name === name);
+  // 系统级源地址切换 + 服务非 root：需要提权密码（与卸载/安装同套流程）
+  if (exists && newScope.value === 'system' && !runtimePrivileged.value) {
+    switchPwd.value = '';
+    switchPwdError.value = '';
+    switchPwdOpen.value = true;
+    adding.value = false;
+    return;
+  }
   try {
-    await addRemote({
-      name: newName.value.trim(),
-      url: newUrl.value.trim(),
-      no_gpg_verify: noGpgVerify.value,
-      scope: newScope.value || undefined,
-    });
+    if (exists) {
+      // 同名源已存在（镜像预设场景）：切换其仓库地址，保留原 GPG/范围配置
+      await modifyRemote({
+        name,
+        url: newUrl.value.trim(),
+        no_gpg_verify: noGpgVerify.value,
+        scope: getScope(name) ?? undefined,
+      });
+      snackbar({ message: `已将 ${name} 的仓库地址切换为 ${newUrl.value.trim()}`, placement: 'bottom' });
+    } else {
+      await addRemote({
+        name,
+        url: newUrl.value.trim(),
+        no_gpg_verify: noGpgVerify.value,
+        scope: newScope.value || undefined,
+      });
+    }
     await loadRemotes();
     addDialog.value = false;
   } catch (e) {
-    console.error('添加远程仓库失败', e);
-    snackbar({ message: friendlyErrorMessage(e, '添加远程仓库失败'), placement: 'bottom' });
+    console.error('保存远程仓库失败', e);
+    snackbar({ message: friendlyErrorMessage(e, exists ? '切换仓库地址失败' : '添加远程仓库失败'), placement: 'bottom' });
   } finally {
     adding.value = false;
+  }
+}
+
+/** 切换地址密码确认：先验证密码，再执行系统级 modify（带密码提权） */
+async function confirmSwitch() {
+  if (switchVerifying.value || !switchPwd.value) return;
+  switchVerifying.value = true;
+  switchPwdError.value = '';
+  try {
+    await verifyElevation(switchPwd.value);
+    const password = switchPwd.value;
+    switchPwdOpen.value = false;
+    adding.value = true;
+    try {
+      await modifyRemote({
+        name: newName.value.trim(),
+        url: newUrl.value.trim(),
+        no_gpg_verify: noGpgVerify.value,
+        scope: newScope.value || undefined,
+        password,
+      });
+      snackbar({ message: `已将 ${newName.value.trim()} 切换为 ${newUrl.value.trim()}`, placement: 'bottom' });
+      await loadRemotes();
+      addDialog.value = false;
+    } catch (e) {
+      snackbar({ message: friendlyErrorMessage(e, '切换仓库地址失败'), placement: 'bottom' });
+    } finally {
+      adding.value = false;
+    }
+  } catch (e) {
+    switchPwdError.value = e?.message || '密码错误或无法提权';
+  } finally {
+    switchVerifying.value = false;
+    switchPwd.value = '';
   }
 }
 
@@ -201,6 +363,15 @@ async function doEdit() {
           <i class="bi bi-arrow-clockwise me-1" :class="{ spinning: loading }" aria-hidden="true"></i>
           刷新
         </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="speedTesting"
+          @click="doSpeedTest"
+        >
+          <i class="bi bi-speedometer2 me-1" :class="{ spinning: speedTesting }" aria-hidden="true"></i>
+          {{ speedTesting ? '测速中…' : '测速' }}
+        </button>
         <button type="button" class="btn btn-primary" @click="openAddDialog">
           <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
           添加仓库
@@ -241,6 +412,27 @@ async function doEdit() {
               </template>
               <span v-if="remote.collection_id" class="badge text-body-secondary bg-body-tertiary">{{ remote.collection_id }}</span>
               <span class="badge text-body-secondary bg-body-tertiary">{{ remote.options.replace(/system|user/g, '').trim() }}</span>
+              <!-- 测速结果徽章（同名源共用同一条结果；结果缓存 2 小时） -->
+              <template v-if="speedResultFor(remote.url)">
+                <template v-if="speedResultFor(remote.url).ok">
+                  <span v-if="remote.url === fastestSpeedUrl" class="badge text-success bg-success-subtle" title="当前可达的最优源">
+                    <i class="bi bi-trophy me-1" aria-hidden="true"></i>最快
+                  </span>
+                  <span class="badge text-info bg-info-subtle">延迟 {{ speedResultFor(remote.url).ttfb_ms }} ms</span>
+                  <span v-if="speedResultFor(remote.url).speed_bps" class="badge text-success bg-success-subtle" :title="`下载测速（${Math.round(speedResultFor(remote.url).bytes / 1024)} KB 样本）`">
+                    {{ fmtSpeed(speedResultFor(remote.url).speed_bps) }}
+                  </span>
+                  <span v-else class="badge text-body-secondary bg-body-tertiary">仅延迟</span>
+                </template>
+                <span
+                  v-else
+                  class="badge text-danger bg-danger-subtle"
+                  :title="speedResultFor(remote.url).error || '不可达'"
+                >不可达</span>
+              </template>
+              <span v-else-if="speedTesting" class="badge text-body-secondary bg-body-tertiary">
+                <i class="bi bi-speedometer2 me-1" aria-hidden="true"></i>测速中…
+              </span>
             </div>
           </div>
           <div class="d-flex flex-shrink-0">
@@ -375,14 +567,52 @@ async function doEdit() {
 
       <template #footer>
         <button type="button" class="btn btn-secondary" @click="addDialog = false">取消</button>
+          <button
+            type="button"
+            class="btn btn-primary"
+            :disabled="adding || !newName.trim() || !newUrl.trim()"
+            @click="doAdd"
+          >
+            <span v-if="adding" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+            {{ addButtonText }}
+          </button>
+      </template>
+    </AppModal>
+
+    <!-- 切换地址提权密码 -->
+    <AppModal
+      v-model="switchPwdOpen"
+      headline="切换系统源地址需要提权"
+      icon="bi-shield-lock"
+      size="modal-sm"
+    >
+      <p class="text-body-secondary small mb-2">
+        修改系统级仓库地址需要验证本机用户密码（sudo），密码仅在本次操作中使用，不会被保存。
+      </p>
+      <input
+        v-model="switchPwd"
+        type="password"
+        class="form-control"
+        :disabled="switchVerifying"
+        autocomplete="current-password"
+        placeholder="输入本机用户密码"
+        aria-label="本机用户密码"
+        @keyup.enter="confirmSwitch"
+      />
+      <div v-if="switchPwdError" class="text-danger small mt-2" role="alert">{{ switchPwdError }}</div>
+
+      <template #footer>
+        <button type="button" class="btn btn-secondary" :disabled="switchVerifying" @click="switchPwdOpen = false">
+          取消
+        </button>
         <button
           type="button"
           class="btn btn-primary"
-          :disabled="adding || !newName.trim() || !newUrl.trim()"
-          @click="doAdd"
+          :disabled="switchVerifying || !switchPwd"
+          @click="confirmSwitch"
         >
-          <span v-if="adding" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-          添加
+          <span v-if="switchVerifying" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+          确认切换
         </button>
       </template>
     </AppModal>

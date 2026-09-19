@@ -244,6 +244,23 @@ export async function submitFlatpakPlatformTask(action, password) {
 }
 
 // ===========================================================================
+// 源测速
+// ===========================================================================
+
+/**
+ * 并发测各源地址的延迟与下载速度
+ * POST /api/speedtest
+ * @param {string[]} urls - 源仓库地址（去重后）
+ * @returns {Promise<Array<{url: string, ok: boolean, ttfb_ms: number, bytes: number, total_ms: number, speed_bps: number, error: string|null}>>}
+ */
+export async function runSpeedTest(urls) {
+  return runtimeFetch('/api/speedtest', {
+    method: 'POST',
+    body: JSON.stringify({ urls }),
+  });
+}
+
+// ===========================================================================
 // 远程仓库管理
 // ===========================================================================
 
@@ -311,6 +328,7 @@ export async function modifyRemote(params) {
       no_gpg_verify: params.no_gpg_verify ?? null,
       title: params.title ?? null,
       scope: params.scope ?? null,
+      password: params.password ?? null,
     }),
   });
 }
