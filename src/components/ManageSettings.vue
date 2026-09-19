@@ -97,10 +97,10 @@ function resetAll() {
     <div class="card">
       <div class="card-body">
         <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
-          <i class="bi bi-shield-check" aria-hidden="true"></i>运行时版本
+          <i class="bi bi-shield-check" aria-hidden="true"></i>服务版本
         </h2>
         <p class="text-body-secondary small mb-3">
-          FlatpakCN 运行时的当前版本与兼容状态（最低兼容 {{ MIN_RUNTIME_VERSION }}）。
+          FlatpakCN 服务的当前版本与兼容状态（最低兼容 {{ MIN_RUNTIME_VERSION }}）。
         </p>
 
         <div class="d-flex align-items-center gap-2 mb-1">
@@ -135,7 +135,7 @@ function resetAll() {
             href="https://cnb.cool/FlatpakCN/Flatpak-Runtime"
             target="_blank"
             rel="noopener"
-          >获取新版运行时</a>
+          >获取新版 FlatpakCN 服务</a>
         </p>
         <p v-else-if="runtimeVersionState.status === 'ok'" class="small text-body-secondary mb-0">
           <i class="bi bi-check-circle-fill text-success me-1" aria-hidden="true"></i>
@@ -146,7 +146,7 @@ function resetAll() {
         </p>
         <p v-else class="small text-body-secondary mb-0">
           <i class="bi bi-question-circle me-1" aria-hidden="true"></i>
-          未连接运行时或无法识别版本号。
+          未连接 FlatpakCN 服务或无法识别版本号。
         </p>
       </div>
     </div>
@@ -174,13 +174,13 @@ function resetAll() {
       </div>
     </div>
 
-    <!-- 运行时 API 地址设置 -->
+    <!-- 服务地址设置 -->
     <div class="card">
       <div class="card-body">
         <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
-          <i class="bi bi-hdd-network" aria-hidden="true"></i>运行时地址
+          <i class="bi bi-hdd-network" aria-hidden="true"></i>服务地址
         </h2>
-        <p class="text-body-secondary small mb-3">设置 FlatpakCN 运行时的连接地址，用于管理本地 Flatpak 安装。</p>
+        <p class="text-body-secondary small mb-3">设置 FlatpakCN 服务的连接地址，用于管理本地 Flatpak 安装。</p>
 
         <label class="form-label" for="runtime-api-url">Runtime API URL</label>
         <div class="input-group">

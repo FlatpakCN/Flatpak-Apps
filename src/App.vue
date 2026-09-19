@@ -151,14 +151,14 @@ const statusIconName = computed(() => {
 
 /** 悬停提示用的完整描述 */
 const statusText = computed(() => {
-  if (connectionStatus.value.checking) return '正在连接运行时服务...';
+  if (connectionStatus.value.checking) return '正在连接 FlatpakCN 服务...';
   if (
     runtimeVersionState.value.status === 'outdated' &&
     connectionStatus.value.ok
   ) {
-    return `运行时版本过旧（${runtimeVersionState.value.version}，需要 ≥ ${MIN_RUNTIME_VERSION}），点击查看详情`;
+    return `FlatpakCN 服务版本过旧（${runtimeVersionState.value.version}，需要 ≥ ${MIN_RUNTIME_VERSION}），点击查看详情`;
   }
-  return connectionStatus.value.ok ? '运行时服务已连接' : '运行时服务未连接，点击查看安装方式';
+  return connectionStatus.value.ok ? 'FlatpakCN 服务已连接' : 'FlatpakCN 服务未连接，点击查看安装方式';
 });
 
 /** 按钮上的短文案 */
@@ -250,7 +250,7 @@ async function cancelTaskItem(task) {
       snackbar({ message: body.error || '取消失败', placement: 'bottom' });
     }
   } catch {
-    snackbar({ message: '取消失败：无法连接运行时服务', placement: 'bottom' });
+    snackbar({ message: '取消失败：无法连接 FlatpakCN 服务', placement: 'bottom' });
   } finally {
     fetchTasks();
   }
@@ -520,7 +520,7 @@ onUnmounted(() => {
       >
         <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
         <span>
-          检测到 FlatpakCN 运行时版本
+          检测到 FlatpakCN 服务版本
           <strong>{{ runtimeVersionState.version || '未知' }}</strong>
           过旧（需要 ≥ {{ MIN_RUNTIME_VERSION }}），缺少安装范围与提权能力，部分功能不可用。
         </span>
@@ -529,7 +529,7 @@ onUnmounted(() => {
           target="_blank"
           rel="noopener"
           class="alert-link text-nowrap"
-        >更新运行时</a>
+        >更新服务</a>
         <button
           type="button"
           class="btn-close"
@@ -574,7 +574,7 @@ onUnmounted(() => {
     <!-- 运行时状态对话框 -->
     <AppModal
       v-model="statusDialog"
-      headline="运行时状态"
+      headline="服务状态"
       icon="bi-hdd-stack"
       size="modal-lg"
       scrollable
@@ -591,15 +591,15 @@ onUnmounted(() => {
         ></i>
         <div class="flex-grow-1 min-w-0">
           <div class="fw-medium">
-            <template v-if="connectionStatus.checking">正在连接运行时服务...</template>
-            <template v-else-if="connectionStatus.ok">运行时服务已连接</template>
-            <template v-else>运行时服务未连接</template>
+            <template v-if="connectionStatus.checking">正在连接 FlatpakCN 服务...</template>
+            <template v-else-if="connectionStatus.ok">FlatpakCN 服务已连接</template>
+            <template v-else>FlatpakCN 服务未连接</template>
           </div>
           <div v-if="connectionStatus.ok && connectionStatus.version" class="small opacity-75">
             v{{ connectionStatus.version }}
           </div>
           <div v-if="!connectionStatus.checking && !connectionStatus.ok" class="small opacity-75">
-            请确保已启动 FlatpakCN 运行时
+            请确保已启动 FlatpakCN 服务
           </div>
         </div>
         <button
@@ -617,7 +617,7 @@ onUnmounted(() => {
       <div v-if="!connectionStatus.checking && !connectionStatus.ok" class="mt-3 p-3 rounded-3 bg-body-tertiary">
         <p class="fw-medium mb-1">
               尚未安装
-              <a :href="RUNTIME_REPO_URL" target="_blank" rel="noopener">FlatpakCN 运行时</a>？
+              <a :href="RUNTIME_REPO_URL" target="_blank" rel="noopener">FlatpakCN 服务</a>？
             </p>
         <p class="small text-body-secondary mb-2">在终端执行以下命令即可一键安装并开机自启：</p>
         <CodeInput :code="installCommand" label="安装命令" />
@@ -704,7 +704,7 @@ onUnmounted(() => {
 
       <!-- 未连接时提示 -->
       <div v-else class="text-center text-body-secondary py-4">
-        <p class="mb-0">连接运行时服务后可查看任务进度</p>
+        <p class="mb-0">连接 FlatpakCN 服务后可查看任务进度</p>
       </div>
 
       <template #footer>
@@ -721,7 +721,7 @@ onUnmounted(() => {
       @close="dismissSystemNotice"
     >
       <p class="mb-0 text-body-secondary system-notice-text">
-        检测到当前系统不是 Linux。Flatpak 应用商店与 FlatpakCN 运行时仅在
+        检测到当前系统不是 Linux。Flatpak 应用商店与 FlatpakCN 服务仅在
         Linux 系统上可用，应用安装、卸载与管理等功能可能无法正常工作。
       </p>
 

@@ -62,20 +62,20 @@ watch(
     </ul>
 
     <div class="tab-content d-flex flex-column gap-3">
-      <!-- 未安装运行时：提示卡片（含一键安装命令），宽度与设置页卡片一致 -->
+      <!-- 未安装服务：提示卡片（含一键安装命令），宽度与设置页卡片一致 -->
       <div v-if="runtimeKnownDown" class="card runtime-missing">
         <div class="card-body d-flex flex-column gap-3">
           <div class="d-flex align-items-center gap-2">
             <i class="bi bi-exclamation-circle fs-5 text-warning" aria-hidden="true"></i>
             <span class="fw-medium">
               尚未安装
-              <a :href="RUNTIME_REPO_URL" target="_blank" rel="noopener">FlatpakCN 运行时</a>
+              <a :href="RUNTIME_REPO_URL" target="_blank" rel="noopener">FlatpakCN 服务</a>
             </span>
           </div>
           <p class="mb-0 text-body-secondary small">
-            应用安装、卸载与远程仓库管理都依赖本机运行时。在终端执行以下命令即可一键安装并开机自启：
+            应用安装、卸载与远程仓库管理都依赖本机 FlatpakCN 服务。在终端执行以下命令即可一键安装并开机自启：
           </p>
-          <CodeInput :code="RUNTIME_INSTALL_COMMAND" label="安装运行时的命令" />
+          <CodeInput :code="RUNTIME_INSTALL_COMMAND" label="安装 FlatpakCN 服务的命令" />
         </div>
       </div>
 

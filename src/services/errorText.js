@@ -26,15 +26,15 @@ export function friendlyErrorMessage(e, fallback = '操作失败') {
     msg.includes('connection refused') ||
     msg.includes('connection reset')
   ) {
-    return '无法连接到运行时服务，请确认 FlatpakCN 运行时已启动';
+    return '无法连接到 FlatpakCN 服务，请确认服务已启动';
   }
 
   // —— 按状态码 ——
-  if (code === 401) return '未授权访问，请检查运行时服务配置';
+  if (code === 401) return '未授权访问，请检查服务配置';
   if (code === 403) return '没有执行此操作的权限';
   if (code === 404) return `${fallback}：未找到对应的应用或仓库`;
   if (code === 409) return `${fallback}：存在冲突，请先处理相关应用`;
-  if (typeof code === 'number' && code >= 500) return `${fallback}：运行时服务异常，请稍后重试`;
+  if (typeof code === 'number' && code >= 500) return `${fallback}：服务异常，请稍后重试`;
 
   // —— 常见 flatpak / 后端错误关键字 ——
   if (/timeout|timed out/i.test(msg)) return `${fallback}：操作超时，请稍后重试`;

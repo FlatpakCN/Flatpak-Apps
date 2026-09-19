@@ -1,5 +1,5 @@
 /**
- * FlatpakCN 运行时 API 服务模块
+ * FlatpakCN 服务 API 服务模块
  * 封装与 flatpakcn-runtime 后端的所有通信
  *
  * 运行时服务默认地址：http://127.0.0.1:52013

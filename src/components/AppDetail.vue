@@ -537,7 +537,7 @@ async function doInstall(password) {
   } catch (e) {
     alert({
       headline: '安装失败',
-      description: e.message || '请检查运行时服务是否正常运行。',
+      description: e.message || '请检查 FlatpakCN 服务是否正常运行。',
       confirmText: '知道了',
     });
   }
@@ -850,10 +850,10 @@ async function onRunClick() {
           <div>
             <p class="fw-medium mb-1">
               尚未安装
-              <a :href="RUNTIME_REPO_URL" target="_blank" rel="noopener">FlatpakCN 运行时</a>？
+              <a :href="RUNTIME_REPO_URL" target="_blank" rel="noopener">FlatpakCN 服务</a>？
             </p>
             <p class="text-body-secondary small mb-2">在终端执行以下命令即可一键安装并开机自启：</p>
-            <CodeInput :code="runtimeInstallCommand" label="安装运行时" />
+            <CodeInput :code="runtimeInstallCommand" label="安装 FlatpakCN 服务" />
           </div>
         </template>
       </AppModal>
