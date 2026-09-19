@@ -245,23 +245,23 @@ async function doEdit() {
           </div>
           <div class="d-flex flex-shrink-0">
             <div v-if="confirmDelete === remote.name" class="btn-group">
-              <button type="button" class="btn btn-sm btn-secondary" @click="cancelDelete">
-                取消
+              <button type="button" class="btn btn-secondary app-confirm-btn" @click="cancelDelete">
+                <i class="bi bi-x-lg me-1" aria-hidden="true"></i>取消
               </button>
               <button
                 type="button"
-                class="btn btn-sm btn-danger"
+                class="btn btn-danger app-confirm-btn"
                 :disabled="deleting"
                 @click="doDelete(remote.name)"
               >
                 <span v-if="deleting" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-                确认删除
+                <i v-else class="bi bi-trash me-1" aria-hidden="true"></i>删除
               </button>
             </div>
             <div v-else class="btn-group">
               <button
                 type="button"
-                class="btn btn-sm btn-info"
+                class="btn btn-info app-confirm-btn"
                 @click="openEditDialog(remote)"
               >
                 <i class="bi bi-pencil me-1" aria-hidden="true"></i>
@@ -269,7 +269,7 @@ async function doEdit() {
               </button>
               <button
                 type="button"
-                class="btn btn-sm btn-danger"
+                class="btn btn-danger app-confirm-btn"
                 @click="promptDelete(remote.name)"
               >
                 <i class="bi bi-trash me-1" aria-hidden="true"></i>
@@ -526,6 +526,14 @@ async function doEdit() {
 </template>
 
 <style scoped>
+/* 卡片操作/确认按钮：与应用页操作组同高（2.25rem），带图标与文字 */
+.app-confirm-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 2.25rem;
+  padding: 0 0.625rem;
+}
+
 /* 预设推荐 chip：与表单风格一致的轻量按钮 */
 .preset-chip {
   border-radius: 50rem;

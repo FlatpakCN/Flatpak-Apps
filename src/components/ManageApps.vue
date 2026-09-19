@@ -821,14 +821,14 @@ async function doImport() {
             </div>
           </div>
           <div class="app-actions d-flex align-items-center flex-shrink-0">
-            <!-- 确认卸载：统一危险色按钮组 -->
+            <!-- 确认卸载：统一危险色按钮组（高度与操作组一致） -->
             <div v-if="confirmRemove === appKey(app)" class="btn-group">
-              <button type="button" class="btn btn-sm btn-danger" @click="cancelRemove">
-                取消
+              <button type="button" class="btn btn-secondary app-confirm-btn" @click="cancelRemove">
+                <i class="bi bi-x-lg me-1" aria-hidden="true"></i>取消
               </button>
               <button
                 type="button"
-                class="btn btn-sm btn-danger"
+                class="btn btn-danger app-confirm-btn"
                 :disabled="operating && operatingAppId === appKey(app)"
                 @click="doRemove(app)"
               >
@@ -837,17 +837,17 @@ async function doImport() {
                   class="spinner-border spinner-border-sm me-1"
                   aria-hidden="true"
                 ></span>
-                卸载
+                <i v-else class="bi bi-trash me-1" aria-hidden="true"></i>卸载
               </button>
               <button
                 v-if="userDataMap[app.app_id]"
                 type="button"
-                class="btn btn-sm btn-danger"
+                class="btn btn-danger app-confirm-btn"
                 title="卸载应用并清理其用户数据"
                 :disabled="operating && operatingAppId === appKey(app)"
                 @click="doRemove(app, true)"
               >
-                卸载并删数据
+                <i class="bi bi-eraser me-1" aria-hidden="true"></i>卸载并删数据
               </button>
             </div>
             <!-- 操作按钮组：统一主题色 -->
@@ -916,10 +916,12 @@ async function doImport() {
           </div>
           <div class="app-actions d-flex align-items-center flex-shrink-0">
             <div v-if="confirmRemove === appKey(rt)" class="btn-group">
-              <button type="button" class="btn btn-sm btn-danger" @click="cancelRemove">取消</button>
+              <button type="button" class="btn btn-secondary app-confirm-btn" @click="cancelRemove">
+                <i class="bi bi-x-lg me-1" aria-hidden="true"></i>取消
+              </button>
               <button
                 type="button"
-                class="btn btn-sm btn-danger"
+                class="btn btn-danger app-confirm-btn"
                 :disabled="operating && operatingAppId === appKey(rt)"
                 @click="doRemove(rt)"
               >
@@ -928,7 +930,7 @@ async function doImport() {
                   class="spinner-border spinner-border-sm me-1"
                   aria-hidden="true"
                 ></span>
-                确认卸载
+                <i v-else class="bi bi-trash me-1" aria-hidden="true"></i>卸载
               </button>
             </div>
             <button
@@ -1200,6 +1202,14 @@ async function doImport() {
   white-space: pre-wrap;
   word-break: break-all;
   margin: 0;
+}
+
+/* 卸载确认按钮：与操作按钮组（app-icon-btn 2.25rem）同高，带图标与文字 */
+.app-confirm-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 2.25rem;
+  padding: 0 0.625rem;
 }
 
 /* 搜索框与范围筛选 tab：与列表头部协调的紧凑尺寸 */
