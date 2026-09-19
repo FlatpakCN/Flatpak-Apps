@@ -359,19 +359,21 @@ let updatePoller = null;
 async function checkUpdates(silent = false) {
   if (checkingUpdates.value || updating.value) return;
   checkingUpdates.value = true;
+  // 无论成败都记录时间戳：失败也限频（否则网络抖动时每次进页面都静默重试，
+  // 期间按钮长时间处于禁用态，看起来像「没反应」）
+  try {
+    localStorage.setItem(LAST_CHECK_KEY, String(Date.now()));
+  } catch { /* 忽略存储失败 */ }
   try {
     updates.value = await fetchUpdates();
     updatesChecked.value = true;
-    try {
-      localStorage.setItem(LAST_CHECK_KEY, String(Date.now()));
-    } catch { /* 忽略存储失败 */ }
     // 没有可更新应用时用模态框明确告知结果（自动检查不弹框打扰）
     if (updates.value.length === 0 && !silent) {
       noUpdatesDialog.value = true;
     }
   } catch (e) {
     console.error('检查更新失败', e);
-    // 自动静默检查失败不打扰（网络抖动常见），下次进入页面重试
+    // 自动静默检查失败不打扰（网络抖动常见）
     if (!silent) {
       snackbar({ message: friendlyErrorMessage(e, '检查更新失败'), placement: 'bottom' });
     }
