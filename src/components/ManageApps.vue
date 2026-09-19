@@ -550,7 +550,7 @@ async function doImport() {
         <template v-if="pageMode === 'apps'">
           <button
             type="button"
-            class="btn btn-outline-primary"
+            class="btn btn-primary"
             :disabled="checkingUpdates || updating"
             @click="checkUpdates"
           >
@@ -563,7 +563,7 @@ async function doImport() {
           </button>
           <button
             type="button"
-            class="btn btn-outline-secondary"
+            class="btn btn-secondary"
             title="导出已安装应用列表（JSON）"
             :disabled="installedApps.length === 0"
             @click="exportApps"
@@ -573,7 +573,7 @@ async function doImport() {
           </button>
           <button
             type="button"
-            class="btn btn-outline-secondary"
+            class="btn btn-secondary"
             title="从 JSON 文件导入并安装应用"
             @click="triggerImport"
           >
@@ -589,7 +589,7 @@ async function doImport() {
           />
           <button
             type="button"
-            class="btn btn-outline-warning"
+            class="btn btn-warning"
             title="批量勾选后一键卸载"
             @click="toggleBatchMode"
           >
@@ -597,7 +597,7 @@ async function doImport() {
             批量管理
           </button>
         </template>
-        <button type="button" class="btn btn-outline-secondary" @click="loadApps">
+        <button type="button" class="btn btn-secondary" @click="loadApps">
           <i
             class="bi bi-arrow-clockwise me-1"
             :class="{ spinning: loading }"
@@ -676,12 +676,12 @@ async function doImport() {
           <label class="form-check-label small" for="batch-remove-data">同时删除用户数据</label>
         </div>
         <div class="btn-group ms-auto">
-          <button type="button" class="btn btn-sm btn-outline-secondary" @click="toggleBatchMode">
+          <button type="button" class="btn btn-sm btn-secondary" @click="toggleBatchMode">
             退出批量
           </button>
           <button
             type="button"
-            class="btn btn-sm btn-outline-danger"
+            class="btn btn-sm btn-danger"
             :disabled="batchDeleting || batchSelectedList.length === 0"
             @click="doBatchRemove"
           >
@@ -725,7 +725,7 @@ async function doImport() {
             v-for="u in updates"
             :key="`${u.app_id}:${u.branch}`"
             type="button"
-            class="btn btn-sm btn-outline-secondary rounded-pill"
+            class="btn btn-sm btn-secondary rounded-pill"
             :disabled="updating"
             :title="`更新 ${u.app_id}`"
             @click="startUpdate([u.app_id])"
@@ -749,7 +749,7 @@ async function doImport() {
           <span
             v-for="o in orphanData"
             :key="o.app_id"
-            class="btn btn-sm btn-outline-secondary rounded-pill"
+            class="btn btn-sm btn-secondary rounded-pill"
             role="button"
             :title="`点击清理 ${o.app_id} 的残留数据（${humanSize(o.size_bytes)}）`"
             @click="removeOrphanData(o.app_id)"
@@ -854,7 +854,7 @@ async function doImport() {
             <div v-else class="btn-group">
               <button
                 type="button"
-                class="btn btn-outline-success app-icon-btn"
+                class="btn btn-success app-icon-btn"
                 title="运行"
                 aria-label="运行"
                 :disabled="operating"
@@ -864,7 +864,7 @@ async function doImport() {
               </button>
               <button
                 type="button"
-                class="btn btn-outline-primary app-icon-btn"
+                class="btn btn-primary app-icon-btn"
                 title="克隆多开"
                 aria-label="克隆多开"
                 :disabled="operating"
@@ -874,7 +874,7 @@ async function doImport() {
               </button>
               <button
                 type="button"
-                class="btn btn-outline-info app-icon-btn"
+                class="btn btn-info app-icon-btn"
                 title="查看信息"
                 aria-label="查看信息"
                 @click="showInfo(app.app_id)"
@@ -883,7 +883,7 @@ async function doImport() {
               </button>
               <button
                 type="button"
-                class="btn btn-outline-danger app-icon-btn"
+                class="btn btn-danger app-icon-btn"
                 title="卸载"
                 aria-label="卸载"
                 :disabled="operating"
@@ -934,7 +934,7 @@ async function doImport() {
             <button
               v-else
               type="button"
-              class="btn btn-outline-danger app-icon-btn"
+              class="btn btn-danger app-icon-btn"
               title="卸载运行时"
               aria-label="卸载运行时"
               :disabled="operating"
@@ -997,7 +997,7 @@ async function doImport() {
       <template #footer>
         <button
           type="button"
-          class="btn btn-outline-secondary"
+          class="btn btn-secondary"
           :disabled="importing"
           @click="importDialog = null"
         >
@@ -1045,7 +1045,7 @@ async function doImport() {
       </template>
 
       <template #footer>
-        <button type="button" class="btn btn-outline-secondary" @click="cloneDialog = null">
+        <button type="button" class="btn btn-secondary" @click="cloneDialog = null">
           取消
         </button>
         <button

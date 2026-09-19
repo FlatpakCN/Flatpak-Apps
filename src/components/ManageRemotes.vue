@@ -197,11 +197,11 @@ async function doEdit() {
     <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
       <h2 class="h5 mb-0">远程仓库 ({{ remotes.length }})</h2>
       <div class="btn-group">
-        <button type="button" class="btn btn-outline-secondary" @click="loadRemotes">
+        <button type="button" class="btn btn-secondary" @click="loadRemotes">
           <i class="bi bi-arrow-clockwise me-1" :class="{ spinning: loading }" aria-hidden="true"></i>
           刷新
         </button>
-        <button type="button" class="btn btn-outline-primary" @click="openAddDialog">
+        <button type="button" class="btn btn-primary" @click="openAddDialog">
           <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
           添加仓库
         </button>
@@ -245,12 +245,12 @@ async function doEdit() {
           </div>
           <div class="d-flex flex-shrink-0">
             <div v-if="confirmDelete === remote.name" class="btn-group">
-              <button type="button" class="btn btn-sm btn-outline-secondary" @click="cancelDelete">
+              <button type="button" class="btn btn-sm btn-secondary" @click="cancelDelete">
                 取消
               </button>
               <button
                 type="button"
-                class="btn btn-sm btn-outline-danger"
+                class="btn btn-sm btn-danger"
                 :disabled="deleting"
                 @click="doDelete(remote.name)"
               >
@@ -261,7 +261,7 @@ async function doEdit() {
             <div v-else class="btn-group">
               <button
                 type="button"
-                class="btn btn-sm btn-outline-info"
+                class="btn btn-sm btn-info"
                 @click="openEditDialog(remote)"
               >
                 <i class="bi bi-pencil me-1" aria-hidden="true"></i>
@@ -269,7 +269,7 @@ async function doEdit() {
               </button>
               <button
                 type="button"
-                class="btn btn-sm btn-outline-danger"
+                class="btn btn-sm btn-danger"
                 @click="promptDelete(remote.name)"
               >
                 <i class="bi bi-trash me-1" aria-hidden="true"></i>
@@ -293,7 +293,7 @@ async function doEdit() {
               :key="preset.label"
               type="button"
               class="preset-chip btn btn-sm"
-              :class="presetAdded(preset) ? 'btn-outline-secondary text-body-secondary' : 'btn-outline-primary'"
+              :class="presetAdded(preset) ? 'btn-secondary text-body-secondary' : 'btn-primary'"
               :title="`${preset.desc}${presetAdded(preset) ? '（同名仓库已存在）' : ''}`"
               @click="applyPreset(preset)"
             >
