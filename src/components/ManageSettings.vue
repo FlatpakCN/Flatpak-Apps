@@ -14,12 +14,78 @@ import {
 } from '../services/runtimeVersion.js';
 
 import { onMounted } from 'vue';
+import AppModal from './AppModal.vue';
+import { fetchPlatform, submitFlatpakPlatformTask, fetchTaskDetail } from '../services/runtimeApi.js';
+import { friendlyErrorMessage } from '../services/errorText.js';
+import { snackbar } from '../services/toast.js';
+
+// ===== Flatpak 平台（系统 flatpak 本体）=====
+const platform = ref(null); // { installed, flatpak_version, package_manager }
+const platformBusy = ref(false);
+const platformProgress = ref(0);
+const platformPwdOpen = ref(false);
+const platformPwd = ref('');
+const platformPwdError = ref('');
+const platformAction = ref('install');
+let platformPoller = null;
+
+async function loadPlatform() {
+  try {
+    platform.value = await fetchPlatform();
+  } catch {
+    platform.value = null;
+  }
+}
+
+function requestPlatformAction(action) {
+  platformAction.value = action;
+  platformPwd.value = '';
+  platformPwdError.value = '';
+  platformPwdOpen.value = true;
+}
+
+async function confirmPlatformAction() {
+  if (platformBusy.value || !platformPwd.value) return;
+  platformBusy.value = true;
+  platformPwdError.value = '';
+  try {
+    const result = await submitFlatpakPlatformTask(platformAction.value, platformPwd.value);
+    platformPwdOpen.value = false;
+    platformPwd.value = '';
+    if (result.task_id) pollPlatformTask(result.task_id);
+  } catch (e) {
+    platformPwdError.value = e?.message || '密码错误或无法提权';
+    platformBusy.value = false;
+  }
+}
+
+function pollPlatformTask(taskId) {
+  platformProgress.value = 0;
+  platformPoller = setInterval(async () => {
+    try {
+      const d = await fetchTaskDetail(taskId);
+      platformProgress.value = d.progress || 0;
+      if (['completed', 'failed', 'cancelled'].includes((d.status || '').toLowerCase())) {
+        clearInterval(platformPoller);
+        platformPoller = null;
+        platformBusy.value = false;
+        platformProgress.value = 0;
+        snackbar({
+          message: d.status === 'completed' ? `Flatpak 平台${platformAction.value === 'install' ? '安装' : '更新'}完成` : '操作未完成，详情见任务日志',
+          placement: 'bottom',
+        });
+        await loadPlatform();
+      }
+    } catch { /* 单次轮询失败忽略 */ }
+  }, 2000);
+}
 
 onMounted(() => {
   // 进入设置页时刷新一次检测结果（横幅关闭后这里仍可见）
   if (runtimeVersionState.value.status === 'unknown') {
     checkRuntimeVersion();
   }
+  loadPlatform();
 });
 
 const apiUrl = ref(config.apiBase);
@@ -92,6 +158,91 @@ function resetAll() {
         </ul>
       </div>
     </div>
+
+    <!-- Flatpak 平台 -->
+    <div class="card">
+      <div class="card-body">
+        <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
+          <i class="bi bi-box" aria-hidden="true"></i>Flatpak 平台
+        </h2>
+        <p class="text-body-secondary small mb-3">系统 Flatpak 本体的安装与更新（需要提权）。</p>
+
+        <template v-if="platform">
+          <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
+            <span class="fw-medium">当前状态</span>
+            <span
+              class="badge rounded-pill fw-normal"
+              :class="platform.installed ? 'text-body-secondary bg-body-tertiary' : 'text-warning-emphasis bg-warning-subtle'"
+            >
+              {{ platform.installed ? `已安装 Flatpak ${platform.flatpak_version}` : '未安装 Flatpak' }}
+            </span>
+            <span v-if="platform.package_manager" class="text-body-secondary small">
+              包管理器：{{ platform.package_manager }}
+            </span>
+            <button
+              v-if="platform.installed"
+              type="button"
+              class="btn btn-sm btn-outline-primary ms-auto"
+              :disabled="platformBusy || !platform.package_manager"
+              @click="requestPlatformAction('update')"
+            >更新 Flatpak</button>
+            <button
+              v-else
+              type="button"
+              class="btn btn-sm btn-primary ms-auto"
+              :disabled="platformBusy || !platform.package_manager"
+              @click="requestPlatformAction('install')"
+            >安装 Flatpak</button>
+          </div>
+          <div v-if="platformBusy" class="progress mb-2" style="height: 6px;">
+            <div
+              class="progress-bar progress-bar-striped progress-bar-animated"
+              :style="{ width: `${platformProgress}%` }"
+              role="progressbar"
+              :aria-valuenow="platformProgress"
+              aria-valuemin="0"
+              aria-valuemax="100"
+            ></div>
+          </div>
+          <p v-if="!platform.package_manager" class="small text-warning-emphasis mb-0">
+            未探测到受支持的包管理器（dnf / apt / pacman / zypper），无法在线安装/更新。
+          </p>
+        </template>
+        <p v-else class="small text-body-secondary mb-0">未连接 FlatpakCN 服务，无法获取平台状态。</p>
+      </div>
+    </div>
+
+    <!-- Flatpak 平台提权密码 -->
+    <AppModal
+      v-model="platformPwdOpen"
+      :headline="`Flatpak 平台${platformAction === 'install' ? '安装' : '更新'}需要提权`"
+      icon="bi-shield-lock"
+      size="modal-sm"
+    >
+      <p class="text-body-secondary small mb-2">
+        通过系统包管理器{{ platformAction === 'install' ? '安装' : '更新' }} Flatpak 需要管理员权限，
+        密码仅在本次操作中使用，不会被保存。
+      </p>
+      <input
+        v-model="platformPwd"
+        type="password"
+        class="form-control"
+        :disabled="platformBusy"
+        autocomplete="current-password"
+        placeholder="输入本机用户密码"
+        aria-label="本机用户密码"
+        @keyup.enter="confirmPlatformAction"
+      />
+      <div v-if="platformPwdError" class="text-danger small mt-2" role="alert">{{ platformPwdError }}</div>
+
+      <template #footer>
+        <button type="button" class="btn btn-outline-secondary" :disabled="platformBusy" @click="platformPwdOpen = false">取消</button>
+        <button type="button" class="btn btn-primary" :disabled="platformBusy || !platformPwd" @click="confirmPlatformAction">
+          <span v-if="platformBusy" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+          {{ platformAction === 'install' ? '安装' : '更新' }}
+        </button>
+      </template>
+    </AppModal>
 
     <!-- 运行时版本 -->
     <div class="card">

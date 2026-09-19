@@ -198,6 +198,52 @@ export async function runApp(appId, args = [], extra = {}) {
 }
 
 // ===========================================================================
+// 用户数据管理（~/.var/app/<app-id>）
+// ===========================================================================
+
+/**
+ * 列出全部用户数据目录（前端与已安装清单比对可找出孤儿数据）
+ * GET /api/user-data
+ * @returns {Promise<Array<{app_id: string, size_bytes: number}>>}
+ */
+export async function fetchUserData() {
+  return runtimeFetch('/api/user-data', { method: 'GET' });
+}
+
+/**
+ * 删除指定应用的用户数据目录
+ * DELETE /api/user-data/:app_id
+ */
+export async function deleteUserData(appId) {
+  return runtimeFetch(`/api/user-data/${encodeURIComponent(appId)}`, { method: 'DELETE' });
+}
+
+// ===========================================================================
+// Flatpak 平台（系统 flatpak 本体）
+// ===========================================================================
+
+/**
+ * Flatpak 平台状态
+ * GET /api/platform
+ * @returns {Promise<{installed: boolean, flatpak_version: string, package_manager: string|null}>}
+ */
+export async function fetchPlatform() {
+  return runtimeFetch('/api/platform', { method: 'GET' });
+}
+
+/**
+ * 提交 Flatpak 平台安装/更新任务（包管理器 + 提权密码）
+ * @param {'install'|'update'} action
+ * @param {string} password
+ */
+export async function submitFlatpakPlatformTask(action, password) {
+  return runtimeFetch(`/api/tasks/flatpak-${action}`, {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+  });
+}
+
+// ===========================================================================
 // 远程仓库管理
 // ===========================================================================
 

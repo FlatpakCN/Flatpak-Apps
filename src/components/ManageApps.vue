@@ -5,6 +5,8 @@ import AppModal from './AppModal.vue';
 import AppListSkeleton from './AppListSkeleton.vue';
 import {
   fetchInstalledList,
+  fetchUserData,
+  deleteUserData,
   removeApp,
   submitRemoveTask,
   submitInstallTask,
@@ -21,6 +23,7 @@ import { friendlyErrorMessage } from '../services/errorText.js';
 // 已安装应用列表
 const installedApps = ref([]);
 const appstreamMap = ref({}); // app_id -> appstream 详情（含 icon, summary）
+const userDataMap = ref({}); // app_id -> 用户数据占用字节数
 const loading = ref(false);
 
 // 操作状态
@@ -61,6 +64,15 @@ async function loadApps() {
       runtimes.value = rdata.apps ?? [];
     } catch {
       runtimes.value = [];
+    }
+    // 用户数据占用（孤儿判断与卡片徽章）
+    try {
+      const data = await fetchUserData();
+      const map = {};
+      for (const e of data.entries ?? []) map[e.app_id] = e.size_bytes;
+      userDataMap.value = map;
+    } catch {
+      userDataMap.value = {};
     }
     // 批量获取已安装应用的 appstream 详情（图标、简介等）
     const appIds = installedApps.value.map(a => a.app_id).filter(Boolean);
@@ -112,7 +124,7 @@ function cancelRemove() {
   confirmRemove.value = null;
 }
 
-async function doRemove(app) {
+async function doRemove(app, removeData = false) {
   const key = appKey(app);
   operating.value = true;
   operatingAppId.value = key;
@@ -121,6 +133,10 @@ async function doRemove(app) {
     // 避免同一应用在 system+user 各装一份时 flatpak 交互提示导致失败
     const result = await submitRemoveTask(app.app_id, false, app.installation);
     confirmRemove.value = null;
+    // 需要时清理用户数据（卸载任务异步执行，数据目录删除互不影响）
+    if (removeData && userDataMap.value[app.app_id]) {
+      await deleteUserData(app.app_id).catch(() => {});
+    }
     snackbar({
       message: `已提交卸载任务：${result.task_id?.slice(0, 8) || ''}`,
       placement: 'bottom',
@@ -250,6 +266,79 @@ async function switchMode(mode) {
   if (mode === 'runtimes' && runtimes.value.length === 0 && !loading.value) {
     await loadApps();
   }
+}
+
+/** 字节数 → 人类可读 */
+function humanSize(bytes) {
+  if (!bytes || bytes <= 0) return '';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let v = bytes;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i += 1;
+  }
+  return `${v.toFixed(v >= 100 || i === 0 ? 0 : 1)} ${units[i]}`;
+}
+
+/** 孤儿数据：有数据目录但应用已卸载 */
+const orphanData = computed(() =>
+  Object.entries(userDataMap.value)
+    .filter(([appId]) => !installedApps.value.some((a) => a.app_id === appId))
+    .map(([appId, size]) => ({ app_id: appId, size_bytes: size })),
+);
+
+async function removeOrphanData(appId) {
+  try {
+    await deleteUserData(appId);
+    delete userDataMap.value[appId];
+    snackbar({ message: `已清理 ${appId} 的残留数据`, placement: 'bottom' });
+  } catch (e) {
+    snackbar({ message: friendlyErrorMessage(e, '清理残留数据失败'), placement: 'bottom' });
+  }
+}
+
+// ============ 批量卸载 ============
+const batchMode = ref(false);
+const batchSelected = ref({}); // appKey -> app
+const batchDeleting = ref(false);
+const batchRemoveData = ref(false);
+
+const batchSelectedList = computed(() => Object.values(batchSelected.value));
+
+function toggleBatchSelected(app) {
+  const key = appKey(app);
+  if (batchSelected.value[key]) delete batchSelected.value[key];
+  else batchSelected.value[key] = app;
+}
+
+function toggleBatchMode() {
+  batchMode.value = !batchMode.value;
+  batchSelected.value = {};
+}
+
+/** 批量卸载：逐个提交卸载任务（按各自安装范围），可选同时清理用户数据 */
+async function doBatchRemove() {
+  if (batchDeleting.value || batchSelectedList.value.length === 0) return;
+  batchDeleting.value = true;
+  const list = batchSelectedList.value;
+  let ok = 0;
+  for (const app of list) {
+    try {
+      await submitRemoveTask(app.app_id, false, app.installation || undefined);
+      if (batchRemoveData.value && userDataMap.value[app.app_id]) {
+        await deleteUserData(app.app_id).catch(() => {});
+      }
+      ok += 1;
+    } catch (e) {
+      console.error(`卸载 ${app.app_id} 失败`, e);
+    }
+  }
+  batchDeleting.value = false;
+  batchMode.value = false;
+  batchSelected.value = {};
+  snackbar({ message: `已提交 ${ok}/${list.length} 个卸载任务`, placement: 'bottom' });
+  await loadApps();
 }
 
 // ============ 更新管理 ============
@@ -498,6 +587,16 @@ async function doImport() {
             class="d-none"
             @change="onImportFile"
           />
+          <button
+            type="button"
+            class="btn"
+            :class="batchMode ? 'btn-primary' : 'btn-outline-secondary'"
+            title="批量勾选后一键卸载"
+            @click="toggleBatchMode"
+          >
+            <i class="bi bi-check2-square me-1" aria-hidden="true"></i>
+            批量管理
+          </button>
         </template>
         <button type="button" class="btn btn-outline-secondary" @click="loadApps">
           <i
@@ -559,6 +658,41 @@ async function doImport() {
       </ul>
     </div>
 
+    <!-- 批量操作栏 -->
+    <div
+      v-if="batchMode && pageMode === 'apps'"
+      class="card border-primary-subtle"
+    >
+      <div class="card-body d-flex flex-wrap align-items-center gap-3 py-2">
+        <span class="fw-medium">
+          已选 {{ batchSelectedList.length }} 个应用
+        </span>
+        <div class="form-check mb-0">
+          <input
+            id="batch-remove-data"
+            v-model="batchRemoveData"
+            type="checkbox"
+            class="form-check-input"
+          />
+          <label class="form-check-label small" for="batch-remove-data">同时删除用户数据</label>
+        </div>
+        <div class="d-flex gap-2 ms-auto">
+          <button type="button" class="btn btn-sm btn-outline-secondary" @click="toggleBatchMode">
+            退出批量
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm btn-danger"
+            :disabled="batchDeleting || batchSelectedList.length === 0"
+            @click="doBatchRemove"
+          >
+            <span v-if="batchDeleting" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+            卸载所选（{{ batchSelectedList.length }}）
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- 更新卡片：检查到可更新应用时显示（仅应用模式） -->
     <div v-if="pageMode === 'apps' && updatesChecked && updates.length > 0" class="card border-primary-subtle">
       <div class="card-body d-flex flex-column gap-2">
@@ -602,6 +736,31 @@ async function doImport() {
         </div>
       </div>
     </div>
+    <!-- 孤儿数据：应用已卸载但数据还在 -->
+    <div
+      v-if="pageMode === 'apps' && orphanData.length > 0"
+      class="card border-warning-subtle"
+    >
+      <div class="card-body d-flex flex-column gap-2">
+        <span class="fw-medium">
+          <i class="bi bi-eraser text-warning-emphasis me-1" aria-hidden="true"></i>
+          发现 {{ orphanData.length }} 个已卸载应用的残留数据
+        </span>
+        <div class="d-flex flex-wrap gap-2">
+          <span
+            v-for="o in orphanData"
+            :key="o.app_id"
+            class="btn btn-sm btn-outline-secondary rounded-pill"
+            role="button"
+            :title="`点击清理 ${o.app_id} 的残留数据（${humanSize(o.size_bytes)}）`"
+            @click="removeOrphanData(o.app_id)"
+          >
+            {{ o.app_id }}（{{ humanSize(o.size_bytes) }}）✕
+          </span>
+        </div>
+      </div>
+    </div>
+
     <!-- 加载中：骨架屏占位，保持与列表一致的高度 -->
     <AppListSkeleton v-if="loading" :count="4" />
 
@@ -622,6 +781,15 @@ async function doImport() {
     <div v-else-if="pageMode === 'apps'" class="app-list d-flex flex-column gap-2">
       <div v-for="app in filteredList" :key="appKey(app)" class="card app-card">
         <div class="card-body d-flex align-items-start gap-3">
+          <!-- 批量模式下的勾选框 -->
+          <input
+            v-if="batchMode"
+            type="checkbox"
+            class="form-check-input mt-0 me-1 flex-shrink-0"
+            :checked="!!batchSelected[appKey(app)]"
+            :aria-label="`选择 ${app.app_id}`"
+            @change="toggleBatchSelected(app)"
+          />
           <!-- 图标是进详情页的站内真实链接 -->
           <router-link
             class="app-icon-wrapper"
@@ -650,6 +818,7 @@ async function doImport() {
               <span v-if="app.origin" class="badge fw-normal text-body-secondary bg-body-tertiary">{{ app.origin }}</span>
               <span v-if="app.installation" class="badge fw-normal text-body-secondary bg-body-tertiary">{{ app.installation === 'user' ? '用户' : '系统' }}</span>
               <span v-if="app.size" class="badge fw-normal text-body-secondary bg-body-tertiary" title="安装占用"><i class="bi bi-hdd me-1" aria-hidden="true"></i>{{ app.size }}</span>
+              <span v-if="userDataMap[app.app_id]" class="badge fw-normal text-body-secondary bg-body-tertiary" title="用户数据占用"><i class="bi bi-database me-1" aria-hidden="true"></i>数据 {{ humanSize(userDataMap[app.app_id]) }}</span>
             </div>
           </div>
           <div class="app-actions d-flex align-items-center gap-1 flex-shrink-0">
@@ -674,6 +843,16 @@ async function doImport() {
                   aria-hidden="true"
                 ></span>
                 确认卸载
+              </button>
+              <button
+                v-if="userDataMap[app.app_id]"
+                type="button"
+                class="btn btn-sm btn-outline-danger"
+                title="卸载应用并清理其用户数据"
+                :disabled="operating && operatingAppId === appKey(app)"
+                @click="doRemove(app, true)"
+              >
+                卸载并删数据
               </button>
             </template>
             <template v-else>
