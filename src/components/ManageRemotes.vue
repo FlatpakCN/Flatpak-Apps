@@ -396,7 +396,7 @@ async function doEdit() {
         :key="remote.name"
         class="card"
       >
-        <div class="card-body d-flex justify-content-between align-items-start gap-3">
+        <div class="card-body d-flex justify-content-between align-items-center gap-3">
           <div class="d-flex flex-column gap-1 flex-grow-1 overflow-hidden">
             <div class="d-flex align-items-center gap-1 fw-medium">
               <i class="bi bi-link-45deg fs-5" aria-hidden="true"></i>
