@@ -419,6 +419,9 @@ async function doEdit() {
                     <i class="bi bi-trophy me-1" aria-hidden="true"></i>最快
                   </span>
                   <span class="badge text-info bg-info-subtle">延迟 {{ speedResultFor(remote.url).ttfb_ms }} ms</span>
+                  <span v-if="speedResultFor(remote.url).ping_ms" class="badge text-body-secondary bg-body-tertiary" title="ICMP 平均延迟">
+                    <i class="bi bi-wifi me-1" aria-hidden="true"></i>{{ speedResultFor(remote.url).ping_ms }} ms
+                  </span>
                   <span v-if="speedResultFor(remote.url).speed_bps" class="badge text-success bg-success-subtle" :title="`下载测速（${Math.round(speedResultFor(remote.url).bytes / 1024)} KB 样本）`">
                     {{ fmtSpeed(speedResultFor(remote.url).speed_bps) }}
                   </span>
