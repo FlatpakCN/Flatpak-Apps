@@ -75,8 +75,9 @@ export function useTaskMonitor() {
   /**
    * 为指定 app 提交安装任务并等待完成
    * 完成后自动检查 installed list 确认状态
+   * @param {object} [extra] - 附加字段：installation（"user"|"system"）、password（系统级提权密码）
    */
-  async function startInstall(appId, remote = 'flathub') {
+  async function startInstall(appId, remote = 'flathub', extra = {}) {
     const state = getReactiveState(appId);
     if (state.running) return; // 已有任务在进行
 
@@ -92,6 +93,7 @@ export function useTaskMonitor() {
         remote,
         app_id: appId,
         non_interactive: true,
+        ...extra,
       });
       const taskId = result.task_id;
       if (taskId) state.taskId = taskId;
@@ -117,8 +119,10 @@ export function useTaskMonitor() {
   /**
    * 为指定 app 提交卸载任务并等待完成
    * 完成后自动检查 installed list 确认状态
+   * @param {string} [installation] - "user" | "system"（卸载对应范围的那一份；缺省由后端默认处理）
+   * @param {string} [password] - 系统级卸载的提权密码（服务非 root 时需要）
    */
-  async function startRemove(appId) {
+  async function startRemove(appId, installation, password) {
     const state = getReactiveState(appId);
     if (state.running) return;
 
@@ -130,7 +134,7 @@ export function useTaskMonitor() {
 
     try {
       // 1. 提交任务
-      const result = await submitRemoveTask(appId);
+      const result = await submitRemoveTask(appId, false, installation, password);
       const taskId = result.task_id;
       if (taskId) state.taskId = taskId;
 

@@ -33,7 +33,13 @@ async function runtimeFetch(path, options = {}) {
     headers: { 'Content-Type': 'application/json', ...options.headers },
     ...options,
   });
-  const body = await res.json();
+  let body = null;
+  try {
+    body = await res.json();
+  } catch {
+    // 空/非 JSON 响应（旧版运行时的 404 空 body、网关错误页等）时给出可读错误
+    throw new Error(`请求失败 (${res.status}${res.statusText ? ` ${res.statusText}` : ''})`);
+  }
   if (!body.success) {
     const msg = body.error?.message || body.message || `请求失败 (${res.status})`;
     // 附上错误码与附加数据（如 409 时的已安装应用列表），便于调用方弹确认框
@@ -62,6 +68,19 @@ export async function fetchHealth() {
  */
 export async function fetchVersion() {
   return runtimeFetch('/api/version', { method: 'GET' });
+}
+
+/**
+ * 校验系统级操作提权密码（只验证，不执行命令；仅本机来源可用）
+ * POST /api/elevate/verify
+ * @param {string} password
+ * @returns {Promise<{verified: boolean, needed: boolean}>}
+ */
+export async function verifyElevation(password) {
+  return runtimeFetch('/api/elevate/verify', {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+  });
 }
 
 // ===========================================================================
@@ -271,6 +290,9 @@ export async function submitInstallTask(params) {
       remote: params.remote,
       app_id: params.app_id,
       non_interactive: params.non_interactive ?? true,
+      // 系统级安装：安装范围 + 提权密码（服务非 root 时需要；密码仅内存中使用，不入任务存储）
+      installation: params.installation ?? null,
+      password: params.password ?? null,
     }),
   });
 }
@@ -281,8 +303,9 @@ export async function submitInstallTask(params) {
  * @param {string} appId
  * @param {boolean} [force]
  * @param {string} [installation] - "user" | "system"（只卸载该安装范围的那一份）
+ * @param {string} [password] - 系统级卸载的提权密码（服务非 root 时需要）
  */
-export async function submitRemoveTask(appId, force = false, installation) {
+export async function submitRemoveTask(appId, force = false, installation, password) {
   return runtimeFetch('/api/tasks/remove', {
     method: 'POST',
     body: JSON.stringify({
@@ -290,6 +313,7 @@ export async function submitRemoveTask(appId, force = false, installation) {
       non_interactive: true,
       force_remove: force,
       installation: installation ?? null,
+      password: password ?? null,
     }),
   });
 }

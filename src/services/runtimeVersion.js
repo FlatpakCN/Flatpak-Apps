@@ -1,0 +1,76 @@
+/**
+ * 运行时版本检测与兼容性判断
+ *
+ * - 前端维护「最低兼容版本」常量：低于它的运行时缺少安装范围/提权等关键接口，
+ *   需要提示用户更新运行时
+ * - 版本号语义：语义化版本 x.y.z（后端 Cargo.toml version），允许带 v 前缀与预发布后缀
+ * - 检测结果为模块级共享状态：App.vue 启动时检测一次，全局横幅与设置页共用
+ */
+import { ref, computed } from 'vue';
+import { fetchVersion } from './runtimeApi.js';
+
+/** 最低兼容版本：低于此版本提示更新（安装范围/提权能力自该版本引入） */
+export const MIN_RUNTIME_VERSION = '0.2.0';
+
+/** 解析 "v0.2.1-beta.1" → [0, 2, 1]（忽略前缀与预发布段；解析失败返回 null） */
+export function parseVersion(v) {
+  if (!v || typeof v !== 'string') return null;
+  const m = v.trim().replace(/^v/i, '').match(/^(\d+)\.(\d+)\.(\d+)/);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+/** a >= b ？任一无法解析返回 null（未知不视为不兼容） */
+export function versionGte(a, b) {
+  const pa = parseVersion(a);
+  const pb = parseVersion(b);
+  if (!pa || !pb) return null;
+  for (let i = 0; i < 3; i += 1) {
+    if (pa[i] > pb[i]) return true;
+    if (pa[i] < pb[i]) return false;
+  }
+  return true;
+}
+
+/** 版本检测结果（模块级共享状态） */
+const detected = ref({
+  status: 'unknown', // unknown | checking | ok | outdated | undetectable
+  version: '',
+  flatpakVersion: '',
+  error: '',
+});
+
+export const runtimeVersionState = computed(() => detected.value);
+
+/** 运行时是否低于最低兼容版本（true 时全局横幅提示更新） */
+export const runtimeOutdated = computed(() => detected.value.status === 'outdated');
+
+/** 执行检测：只读 /api/version，不抛错（失败归为 undetectable，不打扰用户） */
+export async function checkRuntimeVersion() {
+  detected.value = {
+    status: 'checking',
+    version: detected.value.version,
+    flatpakVersion: detected.value.flatpakVersion,
+    error: '',
+  };
+  try {
+    const info = await fetchVersion();
+    const version = info?.version || '';
+    const gte = versionGte(version, MIN_RUNTIME_VERSION);
+    detected.value = {
+      status: gte === null ? 'undetectable' : gte ? 'ok' : 'outdated',
+      version,
+      flatpakVersion: info?.flatpak_version || '',
+      error: '',
+    };
+  } catch (e) {
+    // 服务未连接时不提示版本问题（连接状态由浮动按钮/管理页负责）
+    detected.value = {
+      status: 'unknown',
+      version: '',
+      flatpakVersion: '',
+      error: e?.message || '',
+    };
+  }
+  return detected.value;
+}

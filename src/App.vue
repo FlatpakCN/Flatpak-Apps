@@ -16,6 +16,17 @@ import {
 } from './services/runtimeStatus.js';
 import ToastHost from './components/ToastHost.vue';
 import DialogHost from './components/DialogHost.vue';
+import { checkRuntimeVersion, runtimeVersionState, MIN_RUNTIME_VERSION } from './services/runtimeVersion.js';
+
+/** 版本过旧横幅的会话内关闭（不持久化：下次启动仍提醒） */
+const versionWarningDismissed = ref(false);
+const showVersionWarning = computed(
+  () => runtimeVersionState.value.status === 'outdated' && !versionWarningDismissed.value,
+);
+
+function dismissVersionWarning() {
+  versionWarningDismissed.value = true;
+}
 
 const router = useRouter();
 const route = useRoute();
@@ -359,6 +370,9 @@ async function openTaskTerminal(task) {
 
   const base = getApiBase().replace(/^http/, 'ws');
   const wsUrl = `${base}/api/tasks/${encodeURIComponent(task.id)}/ws`;
+  // 本次会话已展示的输出字节数（task_state 历史 + task_update 增量），
+  // task_final 携带的是完整 stdout/stderr，只补结尾增量，避免整段日志重复输出
+  let shownLen = 0;
   try {
     const ws = new WebSocket(wsUrl);
     taskWs = ws;
@@ -373,14 +387,20 @@ async function openTaskTerminal(task) {
           const initStderr = msg.data.stderr || '';
           if (initStdout) termWrite(initStdout);
           if (initStderr) termWrite(`\x1b[31m${initStderr}\x1b[0m`);
+          shownLen += initStdout.length + initStderr.length;
         } else if (msg.type === 'task_update') {
           // 原始输出流（含 \r 进度条、ANSI），原样写入，TermView 原生渲染
-          if (msg.data.message) termWrite(msg.data.message);
+          if (msg.data.message) {
+            termWrite(msg.data.message);
+            shownLen += msg.data.message.length;
+          }
         } else if (msg.type === 'task_final') {
           const finalStdout = msg.data.stdout || '';
           const finalStderr = msg.data.stderr || '';
-          if (finalStdout) termWrite(finalStdout);
-          if (finalStderr) termWrite(`\x1b[31m${finalStderr}\x1b[0m`);
+          const stdoutDelta = finalStdout.length > shownLen ? finalStdout.slice(shownLen) : '';
+          if (stdoutDelta) termWrite(stdoutDelta);
+          const stderrDelta = finalStderr.length > shownLen ? finalStderr.slice(shownLen) : '';
+          if (stderrDelta) termWrite(`\x1b[31m${stderrDelta}\x1b[0m`);
           const finalStatusLabel = taskStatusLabel(msg.data.status);
           const exitInfo = msg.data.exit_code !== null ? ` (exit=${msg.data.exit_code})` : '';
           termWrite(`\x1b[36m[完成] ${finalStatusLabel}${exitInfo}\x1b[0m\r\n`);
@@ -430,6 +450,8 @@ function closeTerminal() {
 
 onMounted(() => {
   startRuntimePolling();
+  // 运行时版本检测：低于最低兼容版本时全局横幅提示更新
+  checkRuntimeVersion();
 });
 
 onUnmounted(() => {
@@ -475,6 +497,31 @@ onUnmounted(() => {
     </nav>
 
     <main class="main-content flex-grow-1 overflow-auto">
+      <!-- 运行时版本过旧：全局提示更新（不阻断使用，旧版功能照常） -->
+      <div
+        v-if="showVersionWarning"
+        class="alert alert-warning rounded-0 mb-0 d-flex align-items-center justify-content-center gap-2 py-2 small"
+        role="alert"
+      >
+        <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+        <span>
+          检测到 FlatpakCN 运行时版本
+          <strong>{{ runtimeVersionState.version || '未知' }}</strong>
+          过旧（需要 ≥ {{ MIN_RUNTIME_VERSION }}），缺少安装范围与提权能力，部分功能不可用。
+        </span>
+        <a
+          href="https://cnb.cool/FlatpakCN/Flatpak-Runtime"
+          target="_blank"
+          rel="noopener"
+          class="alert-link text-nowrap"
+        >更新运行时</a>
+        <button
+          type="button"
+          class="btn-close"
+          aria-label="关闭提示"
+          @click="dismissVersionWarning"
+        ></button>
+      </div>
       <div class="app-content container-xl py-3 py-md-4">
         <router-view />
       </div>

@@ -5,7 +5,7 @@ import { snackbar } from '../services/toast.js';
 import { alert } from '../services/dialog.js';
 import { useAppstream } from '../composables/useApi.js';
 import { resolveUrl } from '../services/config.js';
-import { fetchHealth, fetchInstalledList, fetchRemotes, runApp } from '../services/runtimeApi.js';
+import { fetchHealth, fetchInstalledList, fetchRemotes, fetchVersion, runApp, verifyElevation } from '../services/runtimeApi.js';
 import { fetchCollection } from '../services/api.js';
 import { useTaskMonitor } from '../composables/useTaskMonitor.js';
 import { RUNTIME_INSTALL_COMMAND, RUNTIME_REPO_URL } from '../services/runtimeStatus.js';
@@ -25,8 +25,37 @@ const commandDialogOpen = ref(false);
 const appId = computed(() => route.params.appId);
 const connectionOk = ref(false);
 const isInstalled = ref(false);
+/** 已安装应用所在的安装范围（"user"|"system"|""），卸载时携带以定位正确的安装 */
+const installedInstallation = ref('');
 const remotes = ref([]);
 const selectedRemote = ref('flathub');
+
+// ===== 安装范围与系统级提权 =====
+/** 运行时服务是否以 root 运行（决定系统级安装是否需要提权密码） */
+const runtimePrivileged = ref(false);
+/** 安装范围：user（默认，无需提权）/ system（非 root 服务需要 sudo 密码） */
+const installScope = ref('user');
+/** 安装配置弹窗：step = config（选源与范围）| password（系统级提权密码） */
+const installDialogOpen = ref(false);
+const installStep = ref('config');
+/** 系统级卸载的提权密码弹窗（独立于安装弹窗） */
+const removePwdDialogOpen = ref(false);
+const pwdValue = ref('');
+const pwdError = ref('');
+const pwdVerifying = ref(false);
+const pwdInputRef = ref(null);
+
+/** 打开安装弹窗：重置到配置步骤 */
+function openInstallDialog() {
+  pwdValue.value = '';
+  pwdError.value = '';
+  installStep.value = 'config';
+  installDialogOpen.value = true;
+}
+
+watch(installStep, (step) => {
+  if (step === 'password') nextTick(() => pwdInputRef.value?.focus());
+});
 
 // 全局任务监视器（模块级状态，切换页面不丢失）
 const { getReactiveState, startInstall, startRemove, resumeRunningTasks } = useTaskMonitor();
@@ -109,16 +138,25 @@ async function resolveRuntimeStatus() {
     connectionOk.value = false;
     return;
   }
-  // 连接正常，检查当前应用是否已安装
+  // 连接后取服务能力：是否以 root 运行（决定系统级安装是否需要提权）
+  try {
+    const version = await fetchVersion();
+    runtimePrivileged.value = !!version?.privileged;
+  } catch {
+    runtimePrivileged.value = false;
+  }
+  // 连接正常，检查当前应用是否已安装（列表已合并系统级 + 用户级两个范围）
   try {
     const data = await fetchInstalledList({ app: true });
     const list = data.apps ?? [];
-    const found = Array.isArray(list)
-      ? list.some(item => item.app_id === appId.value || item.name === appId.value)
-      : false;
-    isInstalled.value = found;
+    const foundItem = Array.isArray(list)
+      ? list.find(item => item.app_id === appId.value || item.name === appId.value)
+      : null;
+    isInstalled.value = !!foundItem;
+    installedInstallation.value = foundItem?.installation || '';
   } catch {
     isInstalled.value = false;
+    installedInstallation.value = '';
   }
   // 连接正常，获取远程仓库列表
   try {
@@ -429,28 +467,44 @@ async function onInstallClick() {
   }
   if (taskState.value.running) return;
 
-  // 已安装 → 执行卸载（等待完成并验证）
+  // 已安装 → 执行卸载（等待完成并验证），携带该应用所在的安装范围；
+  // 系统级卸载 + 非 root 服务需要先验证提权密码
   if (isInstalled.value) {
-    try {
-      const installed = await startRemove(appId.value);
-      isInstalled.value = installed;
-      snackbar({
-        message: installed ? '卸载未生效，请重试' : `已卸载：${appId.value}`,
-        placement: 'bottom',
-      });
-    } catch (e) {
-      snackbar({
-        message: `卸载失败：${e.message || ''}`,
-        placement: 'bottom',
-      });
+    if (installedInstallation.value === 'system' && !runtimePrivileged.value) {
+      pwdValue.value = '';
+      pwdError.value = '';
+      removePwdDialogOpen.value = true;
+      return;
     }
+    await doRemove();
     return;
   }
 
-  // 未安装 → 执行安装（等待完成并验证）
+  // 未安装 → 打开安装弹窗，在弹窗内选择安装源与安装范围
+  openInstallDialog();
+}
+
+/** 安装弹窗「开始安装」：系统级 + 非 root 服务先进入密码步骤，否则直接提交 */
+function onInstallConfirm() {
+  if (installScope.value === 'system' && !runtimePrivileged.value) {
+    pwdValue.value = '';
+    pwdError.value = '';
+    installStep.value = 'password';
+    return;
+  }
+  installDialogOpen.value = false;
+  doInstall();
+}
+
+/** 提交安装任务；按所选范围携带 installation（系统级 + 非 root 服务再附提权密码） */
+async function doInstall(password) {
+  const extra = installScope.value === 'system'
+    ? { installation: 'system', ...(password ? { password } : {}) }
+    : { installation: 'user' };
   try {
-    const installed = await startInstall(appId.value, selectedRemote.value);
+    const installed = await startInstall(appId.value, selectedRemote.value, extra);
     isInstalled.value = installed;
+    installedInstallation.value = installScope.value === 'system' ? 'system' : 'user';
     snackbar({
       message: installed ? `已安装：${appId.value}` : '安装未生效，请重试',
       placement: 'bottom',
@@ -461,6 +515,64 @@ async function onInstallClick() {
       description: e.message || '请检查运行时服务是否正常运行。',
       confirmText: '知道了',
     });
+  }
+}
+
+/** 卸载弹窗「验证并卸载」：先验证密码，通过后提交系统级卸载 */
+async function onRemovePwdConfirm() {
+  if (pwdVerifying.value || !pwdValue.value) return;
+  pwdVerifying.value = true;
+  pwdError.value = '';
+  try {
+    await verifyElevation(pwdValue.value);
+    const password = pwdValue.value;
+    removePwdDialogOpen.value = false;
+    await doRemove(password);
+  } catch (e) {
+    pwdError.value = e?.message || '密码错误或无法提权';
+  } finally {
+    pwdVerifying.value = false;
+    pwdValue.value = '';
+  }
+}
+
+/** 提交卸载任务；系统级 + 非 root 服务携带提权密码 */
+async function doRemove(password) {
+  try {
+    const installed = await startRemove(
+      appId.value,
+      installedInstallation.value || undefined,
+      password,
+    );
+    isInstalled.value = installed;
+    if (!installed) installedInstallation.value = '';
+    snackbar({
+      message: installed ? '卸载未生效，请重试' : `已卸载：${appId.value}`,
+      placement: 'bottom',
+    });
+  } catch (e) {
+    snackbar({
+      message: `卸载失败：${e.message || ''}`,
+      placement: 'bottom',
+    });
+  }
+}
+
+/** 密码步骤「验证并安装」：先验证密码（只验证不执行命令），通过后提交系统级安装 */
+async function onPwdConfirm() {
+  if (pwdVerifying.value || !pwdValue.value) return;
+  pwdVerifying.value = true;
+  pwdError.value = '';
+  try {
+    await verifyElevation(pwdValue.value);
+    const password = pwdValue.value;
+    installDialogOpen.value = false;
+    await doInstall(password);
+  } catch (e) {
+    pwdError.value = e?.message || '密码错误或无法提权';
+  } finally {
+    pwdVerifying.value = false;
+    pwdValue.value = '';
   }
 }
 
@@ -509,9 +621,8 @@ async function onRunClick() {
             </div>
           </div>
 
-          <!-- 操作区：移动端竖排（仓库下拉 + 按钮 + 手动安装），桌面端横排 -->
+          <!-- 操作区：安装按钮 + 手动安装（安装配置在弹窗内） -->
           <div class="sk-actions flex-shrink-0">
-            <div class="app-skeleton sk-field"></div>
             <div class="app-skeleton sk-button"></div>
             <div class="app-skeleton sk-link"></div>
           </div>
@@ -646,23 +757,9 @@ async function onRunClick() {
             </div>
           </template>
 
-          <!-- 已连接但未安装：远程仓库选择 + 安装按钮 -->
+          <!-- 已连接但未安装：点击安装后在弹窗内选择安装源与范围 -->
           <template v-else-if="connectionOk">
             <div class="d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2 flex-shrink-0">
-              <select
-                v-model="selectedRemote"
-                class="form-select remote-select"
-                :disabled="taskState.running"
-                aria-label="选择远程仓库"
-              >
-                <!-- 仓库列表为空时兜底默认源，保证安装时始终有选源提示 -->
-                <option v-if="remotes.length === 0" value="flathub">flathub（默认源）</option>
-                <option
-                  v-for="r in remotes"
-                  :key="r.name"
-                  :value="r.name"
-                >{{ r.name }}</option>
-              </select>
               <button
                 type="button"
                 class="btn btn-primary"
@@ -733,6 +830,143 @@ async function onRunClick() {
             <p class="text-body-secondary small mb-2">在终端执行以下命令即可一键安装并开机自启：</p>
             <CodeInput :code="runtimeInstallCommand" label="安装运行时" />
           </div>
+        </template>
+      </AppModal>
+
+      <!-- 安装弹窗：第一步选择安装源与范围，系统级（非 root 服务）第二步输入提权密码 -->
+      <AppModal
+        v-model="installDialogOpen"
+        headline="安装应用"
+        icon="bi-download"
+        size="modal-sm"
+      >
+        <!-- 步骤一：安装配置 -->
+        <template v-if="installStep === 'config'">
+          <p class="text-body-secondary small mb-3">
+            {{ app.name }}<span v-if="app.summary"> - {{ app.summary }}</span>
+          </p>
+
+          <label class="form-label" for="install-remote-select">安装来源</label>
+          <select
+            id="install-remote-select"
+            v-model="selectedRemote"
+            class="form-select mb-3"
+            :disabled="taskState.running"
+          >
+            <!-- 仓库列表为空时兜底默认源，保证安装时始终有选源提示 -->
+            <option v-if="remotes.length === 0" value="flathub">flathub（默认源）</option>
+            <option
+              v-for="r in remotes"
+              :key="r.name"
+              :value="r.name"
+            >{{ r.name }}</option>
+          </select>
+
+          <label class="form-label" for="install-scope-select">安装范围</label>
+          <select id="install-scope-select" v-model="installScope" class="form-select">
+            <option value="user">用户级（仅当前用户，无需密码）</option>
+            <option value="system">系统级（所有用户{{ runtimePrivileged ? '' : '，需要提权' }}）</option>
+          </select>
+          <p class="text-body-secondary small mt-2 mb-0">
+            用户级安装在当前用户的会话中即装即用；系统级安装到 /var/lib/flatpak，
+            所有账户共享{{ runtimePrivileged ? '' : '，提交前需验证本机用户密码（sudo）' }}。
+          </p>
+        </template>
+
+        <!-- 步骤二：系统级提权密码 -->
+        <template v-else>
+          <p class="text-body-secondary small mb-2">
+            以系统范围安装需要验证本机用户密码（sudo），密码仅在本次安装中使用，不会被保存。
+          </p>
+          <input
+            ref="pwdInputRef"
+            v-model="pwdValue"
+            type="password"
+            class="form-control"
+            :disabled="pwdVerifying"
+            autocomplete="current-password"
+            placeholder="输入本机用户密码"
+            aria-label="本机用户密码"
+            @keyup.enter="onPwdConfirm"
+          />
+          <div v-if="pwdError" class="text-danger small mt-2" role="alert">{{ pwdError }}</div>
+        </template>
+
+        <template #footer>
+          <template v-if="installStep === 'config'">
+            <button type="button" class="btn btn-outline-secondary" @click="installDialogOpen = false">取消</button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              :disabled="taskState.running"
+              @click="onInstallConfirm"
+            >
+              <span v-if="taskState.loading" class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+              开始安装
+            </button>
+          </template>
+          <template v-else>
+            <button
+              type="button"
+              class="btn btn-outline-secondary"
+              :disabled="pwdVerifying"
+              @click="installStep = 'config'"
+            >
+              返回
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              :disabled="pwdVerifying || !pwdValue"
+              @click="onPwdConfirm"
+            >
+              <span v-if="pwdVerifying" class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+              验证并安装
+            </button>
+          </template>
+        </template>
+      </AppModal>
+
+      <!-- 系统级卸载提权：输入本机用户密码（sudo），仅本次操作使用 -->
+      <AppModal
+        v-model="removePwdDialogOpen"
+        headline="系统级卸载需要提权"
+        icon="bi-shield-lock"
+        size="modal-sm"
+      >
+        <p class="text-body-secondary small mb-2">
+          以系统范围卸载需要验证本机用户密码（sudo），密码仅在本次卸载中使用，不会被保存。
+        </p>
+        <input
+          v-model="pwdValue"
+          type="password"
+          class="form-control"
+          :disabled="pwdVerifying"
+          autocomplete="current-password"
+          placeholder="输入本机用户密码"
+          aria-label="本机用户密码"
+          @keyup.enter="onRemovePwdConfirm"
+        />
+        <div v-if="pwdError" class="text-danger small mt-2" role="alert">{{ pwdError }}</div>
+
+        <template #footer>
+          <button
+            type="button"
+            class="btn btn-outline-secondary"
+            :disabled="pwdVerifying"
+            @click="removePwdDialogOpen = false"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            class="btn btn-danger"
+            :disabled="pwdVerifying || !pwdValue"
+            @click="onRemovePwdConfirm"
+          >
+            <span v-if="pwdVerifying" class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+            验证并卸载
+          </button>
         </template>
       </AppModal>
 
@@ -1025,7 +1259,6 @@ async function onRunClick() {
   gap: 0.5rem;
 }
 
-.sk-field,
 .sk-button {
   width: 100%;
   height: 2.375rem;
@@ -1108,10 +1341,6 @@ async function onRunClick() {
     align-items: center;
   }
 
-  .sk-field {
-    width: 9rem;
-  }
-
   .sk-button {
     width: 4.5rem;
   }
@@ -1173,11 +1402,6 @@ async function onRunClick() {
 
 .badge-link:hover {
   text-decoration: underline;
-}
-
-.remote-select {
-  width: auto;
-  min-width: 9rem;
 }
 
 /* 截图轮播框 */
@@ -1317,9 +1541,6 @@ async function onRunClick() {
 }
 
 @media (max-width: 600px) {
-  .remote-select {
-    width: 100%;
-  }
 
   .screenshot-track {
     height: 50vw;

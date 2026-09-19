@@ -7,7 +7,11 @@
  *
  * - ANSI SGR：基本前景色（30-37 / 90-97）、加粗（1）、重置（0），其余码位忽略
  * - 其他 ANSI 控制序列（光标移动、擦除等）直接剥离
- * - \r 回到行首后继续覆写（flatpak 进度条场景），\r\n 正常换行不丢字
+ * - \r 回到行首后继续覆写（真实终端语义；\r\n 换行不丢字、短覆写保留尾部）
+ * - 进度刷新行合并：flatpak 在管道（非 TTY）下把 \r 刷新的进度条拆成逐行输出，
+ *   后端（Flatpak-Runtime）原样透传，到前端已无 \r。用「与上一行共享长前缀 +
+ *   带进度特征（百分比/速度/剩余时间）」识别同一行的刷新并原地替换，
+ *   还原单行进度效果；若将来后端挂 PTY 输出真实 \r，仍走覆写路径
  * - 写入合并到 rAF 后渲染，流式日志不触发高频重排
  * - 视口停在底部时自动跟随滚动，上翻查看历史时暂停
  * - 超过 maxLines 后整批丢弃最早的行，控制内存与渲染规模
@@ -33,6 +37,20 @@ let curCol = 0;
 let activeClasses = [];
 /** 跨 chunk 的不完整转义序列 */
 let pendingEsc = '';
+
+// ===== 进度刷新行合并 =====
+/** 上一提交行的纯文本，用于前缀比对 */
+let lastPlain = '';
+/** 进度特征：百分比 / 传输速度 / 行尾剩余时间（00:12） */
+const PROGRESS_RE = /\d\s*%|\d+(\.\d+)?\s*[kKM]?B\/s|字节\/s|\d{1,2}:\d{2}\s*$/;
+/** 共享前缀达到该长度才视为同一行的刷新（如「正在安装 1/3…」） */
+const MERGE_PREFIX_MIN = 6;
+
+function commonPrefixLen(a, b) {
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
+  return i;
+}
 
 /** 批量裁剪：超过上限一整批再裁，避免流式写入时每行都触发整体位移 */
 const TRIM_BATCH = 500;
@@ -127,7 +145,21 @@ function applySgr(paramStr) {
 }
 
 function commitLine() {
-  lines.value.push(renderSegs(curSegs));
+  const html = renderSegs(curSegs);
+  const plain = curSegs.map((s) => s.text).join('');
+  // 新行与上一行共享长前缀且带进度特征 → 视为同一进度行的刷新，原地替换
+  const shouldReplace =
+    lines.value.length > 0 &&
+    lastPlain !== '' &&
+    plain !== '' &&
+    PROGRESS_RE.test(plain) &&
+    commonPrefixLen(plain, lastPlain) >= MERGE_PREFIX_MIN;
+  if (shouldReplace) {
+    lines.value[lines.value.length - 1] = html;
+  } else {
+    lines.value.push(html);
+  }
+  lastPlain = plain;
   curSegs = [];
   curCol = 0;
   if (lines.value.length > props.maxLines + TRIM_BATCH) {
@@ -178,6 +210,7 @@ function clear() {
   curCol = 0;
   activeClasses = [];
   pendingEsc = '';
+  lastPlain = '';
 }
 
 // ===== 自动滚动：视口在底部时跟随输出，上翻查看历史时暂停 =====

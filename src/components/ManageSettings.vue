@@ -7,6 +7,20 @@ import config, {
   setTheme,
 } from '../services/config.js';
 import { setRuntimeBase } from '../services/runtimeApi.js';
+import {
+  checkRuntimeVersion,
+  runtimeVersionState,
+  MIN_RUNTIME_VERSION,
+} from '../services/runtimeVersion.js';
+
+import { onMounted } from 'vue';
+
+onMounted(() => {
+  // 进入设置页时刷新一次检测结果（横幅关闭后这里仍可见）
+  if (runtimeVersionState.value.status === 'unknown') {
+    checkRuntimeVersion();
+  }
+});
 
 const apiUrl = ref(config.apiBase);
 
@@ -76,6 +90,64 @@ function resetAll() {
             </button>
           </li>
         </ul>
+      </div>
+    </div>
+
+    <!-- 运行时版本 -->
+    <div class="card">
+      <div class="card-body">
+        <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
+          <i class="bi bi-shield-check" aria-hidden="true"></i>运行时版本
+        </h2>
+        <p class="text-body-secondary small mb-3">
+          FlatpakCN 运行时的当前版本与兼容状态（最低兼容 {{ MIN_RUNTIME_VERSION }}）。
+        </p>
+
+        <div class="d-flex align-items-center gap-2 mb-1">
+          <span class="fw-medium">当前版本</span>
+          <span
+            v-if="runtimeVersionState.version"
+            class="badge rounded-pill fw-normal"
+            :class="runtimeVersionState.status === 'outdated'
+              ? 'text-warning-emphasis bg-warning-subtle'
+              : 'text-body-secondary bg-body-tertiary'"
+          >{{ runtimeVersionState.version }}</span>
+          <span v-else class="text-body-secondary">未知</span>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-secondary ms-auto"
+            :disabled="runtimeVersionState.status === 'checking'"
+            @click="checkRuntimeVersion"
+          >
+            <span
+              v-if="runtimeVersionState.status === 'checking'"
+              class="spinner-border spinner-border-sm me-1"
+              aria-hidden="true"
+            ></span>
+            重新检测
+          </button>
+        </div>
+
+        <p v-if="runtimeVersionState.status === 'outdated'" class="small text-warning-emphasis mb-1">
+          <i class="bi bi-exclamation-triangle-fill me-1" aria-hidden="true"></i>
+          版本过旧，缺少安装范围与提权能力，建议更新。
+          <a
+            href="https://cnb.cool/FlatpakCN/Flatpak-Runtime"
+            target="_blank"
+            rel="noopener"
+          >获取新版运行时</a>
+        </p>
+        <p v-else-if="runtimeVersionState.status === 'ok'" class="small text-body-secondary mb-0">
+          <i class="bi bi-check-circle-fill text-success me-1" aria-hidden="true"></i>
+          版本兼容，全部功能可用<span v-if="runtimeVersionState.flatpakVersion">（Flatpak {{ runtimeVersionState.flatpakVersion }}）</span>。
+        </p>
+        <p v-else-if="runtimeVersionState.status === 'checking'" class="small text-body-secondary mb-0">
+          正在检测…
+        </p>
+        <p v-else class="small text-body-secondary mb-0">
+          <i class="bi bi-question-circle me-1" aria-hidden="true"></i>
+          未连接运行时或无法识别版本号。
+        </p>
       </div>
     </div>
 

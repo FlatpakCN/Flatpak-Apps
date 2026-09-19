@@ -36,6 +36,9 @@
       // 51.la 统计：页面加载完成后再异步加载 SDK，不阻塞首屏渲染
       // （同步加载曾是 render-blocking 扣分项，且派生的录屏/事件 SDK 体积不小）
       window.addEventListener('load', function () {
+        // 开发环境（localhost）跳过：51.la 对本地来源返回 403，控制台徒增噪音
+        var host = location.hostname;
+        if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return;
         var s = document.createElement('script');
         s.charset = 'UTF-8';
         s.id = 'LA_COLLECT';
