@@ -182,7 +182,7 @@ function resetAll() {
             <button
               v-if="platform.installed"
               type="button"
-              class="btn btn-sm btn-outline-primary ms-auto"
+              class="btn btn-sm btn-primary ms-auto"
               :disabled="platformBusy || !platform.package_manager"
               @click="requestPlatformAction('update')"
             >更新 Flatpak</button>
@@ -236,7 +236,7 @@ function resetAll() {
       <div v-if="platformPwdError" class="text-danger small mt-2" role="alert">{{ platformPwdError }}</div>
 
       <template #footer>
-        <button type="button" class="btn btn-outline-secondary" :disabled="platformBusy" @click="platformPwdOpen = false">取消</button>
+        <button type="button" class="btn btn-secondary" :disabled="platformBusy" @click="platformPwdOpen = false">取消</button>
         <button type="button" class="btn btn-primary" :disabled="platformBusy || !platformPwd" @click="confirmPlatformAction">
           <span v-if="platformBusy" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
           {{ platformAction === 'install' ? '安装' : '更新' }}
@@ -266,7 +266,7 @@ function resetAll() {
           <span v-else class="text-body-secondary">未知</span>
           <button
             type="button"
-            class="btn btn-sm btn-outline-secondary ms-auto"
+            class="btn btn-sm btn-secondary ms-auto"
             :disabled="runtimeVersionState.status === 'checking'"
             @click="checkRuntimeVersion"
           >

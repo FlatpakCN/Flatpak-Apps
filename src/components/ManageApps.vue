@@ -546,11 +546,11 @@ async function doImport() {
           </li>
         </ul>
       </div>
-      <div class="d-flex gap-2 flex-wrap">
+      <div class="btn-group flex-wrap">
         <template v-if="pageMode === 'apps'">
           <button
             type="button"
-            class="btn btn-outline-primary"
+            class="btn btn-primary"
             :disabled="checkingUpdates || updating"
             @click="checkUpdates"
           >
@@ -563,7 +563,7 @@ async function doImport() {
           </button>
           <button
             type="button"
-            class="btn btn-outline-secondary"
+            class="btn btn-primary"
             title="导出已安装应用列表（JSON）"
             :disabled="installedApps.length === 0"
             @click="exportApps"
@@ -573,7 +573,7 @@ async function doImport() {
           </button>
           <button
             type="button"
-            class="btn btn-outline-secondary"
+            class="btn btn-primary"
             title="从 JSON 文件导入并安装应用"
             @click="triggerImport"
           >
@@ -590,7 +590,7 @@ async function doImport() {
           <button
             type="button"
             class="btn"
-            :class="batchMode ? 'btn-primary' : 'btn-outline-secondary'"
+            :class="batchMode ? 'btn-warning' : 'btn-primary'"
             title="批量勾选后一键卸载"
             @click="toggleBatchMode"
           >
@@ -598,7 +598,7 @@ async function doImport() {
             批量管理
           </button>
         </template>
-        <button type="button" class="btn btn-outline-secondary" @click="loadApps">
+        <button type="button" class="btn btn-primary" @click="loadApps">
           <i
             class="bi bi-arrow-clockwise me-1"
             :class="{ spinning: loading }"
@@ -821,14 +821,10 @@ async function doImport() {
               <span v-if="userDataMap[app.app_id]" class="badge fw-normal text-body-secondary bg-body-tertiary" title="用户数据占用"><i class="bi bi-database me-1" aria-hidden="true"></i>数据 {{ humanSize(userDataMap[app.app_id]) }}</span>
             </div>
           </div>
-          <div class="app-actions d-flex align-items-center gap-1 flex-shrink-0">
-            <!-- 确认卸载状态 -->
-            <template v-if="confirmRemove === appKey(app)">
-              <button
-                type="button"
-                class="btn btn-sm btn-outline-secondary"
-                @click="cancelRemove"
-              >
+          <div class="app-actions d-flex align-items-center flex-shrink-0">
+            <!-- 确认卸载：统一危险色按钮组 -->
+            <div v-if="confirmRemove === appKey(app)" class="btn-group">
+              <button type="button" class="btn btn-sm btn-danger" @click="cancelRemove">
                 取消
               </button>
               <button
@@ -842,23 +838,24 @@ async function doImport() {
                   class="spinner-border spinner-border-sm me-1"
                   aria-hidden="true"
                 ></span>
-                确认卸载
+                卸载
               </button>
               <button
                 v-if="userDataMap[app.app_id]"
                 type="button"
-                class="btn btn-sm btn-outline-danger"
+                class="btn btn-sm btn-danger"
                 title="卸载应用并清理其用户数据"
                 :disabled="operating && operatingAppId === appKey(app)"
                 @click="doRemove(app, true)"
               >
                 卸载并删数据
               </button>
-            </template>
-            <template v-else>
+            </div>
+            <!-- 操作按钮组：统一主题色 -->
+            <div v-else class="btn-group">
               <button
                 type="button"
-                class="btn btn-link app-icon-btn text-decoration-none"
+                class="btn btn-primary app-icon-btn"
                 title="运行"
                 aria-label="运行"
                 :disabled="operating"
@@ -868,7 +865,7 @@ async function doImport() {
               </button>
               <button
                 type="button"
-                class="btn btn-link app-icon-btn text-decoration-none"
+                class="btn btn-primary app-icon-btn"
                 title="克隆多开"
                 aria-label="克隆多开"
                 :disabled="operating"
@@ -878,7 +875,7 @@ async function doImport() {
               </button>
               <button
                 type="button"
-                class="btn btn-link app-icon-btn text-decoration-none"
+                class="btn btn-primary app-icon-btn"
                 title="查看信息"
                 aria-label="查看信息"
                 @click="showInfo(app.app_id)"
@@ -887,7 +884,7 @@ async function doImport() {
               </button>
               <button
                 type="button"
-                class="btn btn-link app-icon-btn text-decoration-none text-danger"
+                class="btn btn-primary app-icon-btn"
                 title="卸载"
                 aria-label="卸载"
                 :disabled="operating"
@@ -895,7 +892,7 @@ async function doImport() {
               >
                 <i class="bi bi-trash" aria-hidden="true"></i>
               </button>
-            </template>
+            </div>
           </div>
         </div>
       </div>
@@ -918,9 +915,9 @@ async function doImport() {
               <span v-if="rt.size" class="badge fw-normal text-body-secondary bg-body-tertiary" title="安装占用"><i class="bi bi-hdd me-1" aria-hidden="true"></i>{{ rt.size }}</span>
             </div>
           </div>
-          <div class="app-actions d-flex align-items-center gap-1 flex-shrink-0">
-            <template v-if="confirmRemove === appKey(rt)">
-              <button type="button" class="btn btn-sm btn-outline-secondary" @click="cancelRemove">取消</button>
+          <div class="app-actions d-flex align-items-center flex-shrink-0">
+            <div v-if="confirmRemove === appKey(rt)" class="btn-group">
+              <button type="button" class="btn btn-sm btn-danger" @click="cancelRemove">取消</button>
               <button
                 type="button"
                 class="btn btn-sm btn-danger"
@@ -934,11 +931,11 @@ async function doImport() {
                 ></span>
                 确认卸载
               </button>
-            </template>
+            </div>
             <button
               v-else
               type="button"
-              class="btn btn-link app-icon-btn text-decoration-none text-danger"
+              class="btn btn-primary app-icon-btn"
               title="卸载运行时"
               aria-label="卸载运行时"
               :disabled="operating"

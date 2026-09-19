@@ -196,12 +196,12 @@ async function doEdit() {
     <!-- 操作栏 -->
     <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
       <h2 class="h5 mb-0">远程仓库 ({{ remotes.length }})</h2>
-      <div class="d-flex gap-2">
-        <button type="button" class="btn btn-outline-secondary" @click="loadRemotes">
+      <div class="btn-group">
+        <button type="button" class="btn btn-primary" @click="loadRemotes">
           <i class="bi bi-arrow-clockwise me-1" :class="{ spinning: loading }" aria-hidden="true"></i>
           刷新
         </button>
-        <button type="button" class="btn btn-outline-primary" @click="openAddDialog">
+        <button type="button" class="btn btn-primary" @click="openAddDialog">
           <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
           添加仓库
         </button>
@@ -243,25 +243,25 @@ async function doEdit() {
               <span class="badge text-body-secondary bg-body-tertiary">{{ remote.options.replace(/system|user/g, '').trim() }}</span>
             </div>
           </div>
-          <div class="d-flex gap-1 flex-shrink-0">
-            <template v-if="confirmDelete === remote.name">
-              <button type="button" class="btn btn-link text-decoration-none" @click="cancelDelete">
+          <div class="d-flex flex-shrink-0">
+            <div v-if="confirmDelete === remote.name" class="btn-group">
+              <button type="button" class="btn btn-sm btn-danger" @click="cancelDelete">
                 取消
               </button>
               <button
                 type="button"
-                class="btn btn-link text-decoration-none text-danger"
+                class="btn btn-sm btn-danger"
                 :disabled="deleting"
                 @click="doDelete(remote.name)"
               >
                 <span v-if="deleting" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
                 确认删除
               </button>
-            </template>
-            <template v-else>
+            </div>
+            <div v-else class="btn-group">
               <button
                 type="button"
-                class="btn btn-link text-decoration-none"
+                class="btn btn-sm btn-primary"
                 @click="openEditDialog(remote)"
               >
                 <i class="bi bi-pencil me-1" aria-hidden="true"></i>
@@ -269,13 +269,13 @@ async function doEdit() {
               </button>
               <button
                 type="button"
-                class="btn btn-link text-decoration-none text-danger"
+                class="btn btn-sm btn-primary"
                 @click="promptDelete(remote.name)"
               >
                 <i class="bi bi-trash me-1" aria-hidden="true"></i>
                 删除
               </button>
-            </template>
+            </div>
           </div>
         </div>
       </div>
@@ -374,7 +374,7 @@ async function doEdit() {
       </div>
 
       <template #footer>
-        <button type="button" class="btn btn-outline-secondary" @click="addDialog = false">取消</button>
+        <button type="button" class="btn btn-secondary" @click="addDialog = false">取消</button>
         <button
           type="button"
           class="btn btn-primary"
@@ -467,7 +467,7 @@ async function doEdit() {
       <template #footer>
         <button
           type="button"
-          class="btn btn-outline-secondary"
+          class="btn btn-secondary"
           @click="editDialog = false; editTarget = null"
         >
           取消
@@ -510,7 +510,7 @@ async function doEdit() {
       </template>
 
       <template #footer>
-        <button type="button" class="btn btn-outline-secondary" @click="cancelForceDelete">取消</button>
+        <button type="button" class="btn btn-secondary" @click="cancelForceDelete">取消</button>
         <button
           type="button"
           class="btn btn-danger"
