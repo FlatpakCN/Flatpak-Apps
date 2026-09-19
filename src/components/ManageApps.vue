@@ -821,11 +821,8 @@ async function doImport() {
             </div>
           </div>
           <div class="app-actions d-flex align-items-center flex-shrink-0">
-            <!-- 确认卸载：统一危险色按钮组（高度与操作组一致） -->
+            <!-- 确认卸载：统一危险色按钮组（取消置于最右，避免连点误触） -->
             <div v-if="confirmRemove === appKey(app)" class="btn-group">
-              <button type="button" class="btn btn-secondary app-confirm-btn" @click="cancelRemove">
-                <i class="bi bi-x-lg me-1" aria-hidden="true"></i>取消
-              </button>
               <button
                 type="button"
                 class="btn btn-danger app-confirm-btn"
@@ -848,6 +845,9 @@ async function doImport() {
                 @click="doRemove(app, true)"
               >
                 <i class="bi bi-eraser me-1" aria-hidden="true"></i>卸载并删数据
+              </button>
+              <button type="button" class="btn btn-secondary app-confirm-btn" @click="cancelRemove">
+                <i class="bi bi-x-lg me-1" aria-hidden="true"></i>取消
               </button>
             </div>
             <!-- 操作按钮组：统一主题色 -->
@@ -916,9 +916,6 @@ async function doImport() {
           </div>
           <div class="app-actions d-flex align-items-center flex-shrink-0">
             <div v-if="confirmRemove === appKey(rt)" class="btn-group">
-              <button type="button" class="btn btn-secondary app-confirm-btn" @click="cancelRemove">
-                <i class="bi bi-x-lg me-1" aria-hidden="true"></i>取消
-              </button>
               <button
                 type="button"
                 class="btn btn-danger app-confirm-btn"
@@ -931,6 +928,9 @@ async function doImport() {
                   aria-hidden="true"
                 ></span>
                 <i v-else class="bi bi-trash me-1" aria-hidden="true"></i>卸载
+              </button>
+              <button type="button" class="btn btn-secondary app-confirm-btn" @click="cancelRemove">
+                <i class="bi bi-x-lg me-1" aria-hidden="true"></i>取消
               </button>
             </div>
             <button

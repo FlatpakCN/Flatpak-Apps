@@ -245,9 +245,6 @@ async function doEdit() {
           </div>
           <div class="d-flex flex-shrink-0">
             <div v-if="confirmDelete === remote.name" class="btn-group">
-              <button type="button" class="btn btn-secondary app-confirm-btn" @click="cancelDelete">
-                <i class="bi bi-x-lg me-1" aria-hidden="true"></i>取消
-              </button>
               <button
                 type="button"
                 class="btn btn-danger app-confirm-btn"
@@ -256,6 +253,9 @@ async function doEdit() {
               >
                 <span v-if="deleting" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
                 <i v-else class="bi bi-trash me-1" aria-hidden="true"></i>删除
+              </button>
+              <button type="button" class="btn btn-secondary app-confirm-btn" @click="cancelDelete">
+                <i class="bi bi-x-lg me-1" aria-hidden="true"></i>取消
               </button>
             </div>
             <div v-else class="btn-group">
