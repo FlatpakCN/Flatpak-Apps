@@ -76,9 +76,17 @@ const SOCKET_TOGGLES = [
 ];
 
 async function load() {
-  loading.value = true;
+  // 首次加载显示骨架屏；已有数据时（刷新/切换后重载）就地更新，避免整块闪烁
+  const silent = !!perms.value;
+  if (!silent) loading.value = true;
   try {
-    perms.value = await fetchPermissions(props.appId, 'system');
+    const data = await fetchPermissions(props.appId, 'system');
+    if (silent) {
+      // 就地更新字段，Vue 复用已有 DOM，不触发重渲染闪烁
+      Object.assign(perms.value, data);
+    } else {
+      perms.value = data;
+    }
   } catch (e) {
     snackbar({ message: friendlyErrorMessage(e, '读取权限失败'), placement: 'bottom' });
   } finally {
