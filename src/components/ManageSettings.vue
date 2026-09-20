@@ -217,7 +217,7 @@ function resetAll() {
       v-model="platformPwdOpen"
       :headline="`Flatpak 平台${platformAction === 'install' ? '安装' : '更新'}需要提权`"
       icon="bi-shield-lock"
-      size="modal-sm"
+      size="modal-md"
     >
       <p class="text-body-secondary small mb-2">
         通过系统包管理器{{ platformAction === 'install' ? '安装' : '更新' }} Flatpak 需要管理员权限，

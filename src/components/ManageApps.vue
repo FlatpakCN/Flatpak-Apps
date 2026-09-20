@@ -38,7 +38,8 @@ const confirmRemove = ref(null); // appKey to confirm
  * 必须用 app_id + origin + installation 区分，避免不同源的行状态同步显示
  */
 function appKey(app) {
-  return `${app.app_id}@${app.origin || ''}@${app.installation || ''}`;
+  // branch 参与唯一键：Mesa 与 Mesa (Extra) 是同 app_id 不同 branch，缺 branch 会两行联动
+  return `${app.app_id}@${app.branch || ''}@${app.origin || ''}@${app.installation || ''}`;
 }
 
 // 应用信息对话框

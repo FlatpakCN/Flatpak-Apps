@@ -549,3 +549,10 @@ a {
 .modal-content {
   border-radius: var(--app-radius);
 }
+
+/* 中等宽度模态框：介于 sm(300px) 与 lg(800px) 之间，用于提权等短文案对话框 */
+.modal-md .modal-dialog {
+  max-width: 560px;
+  margin-right: auto;
+  margin-left: auto;
+}

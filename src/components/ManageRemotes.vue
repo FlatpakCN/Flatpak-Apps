@@ -477,7 +477,7 @@ async function doEdit() {
     </div>
 
     <!-- 添加仓库对话框 -->
-    <AppModal v-model="addDialog" headline="添加远程仓库" icon="bi-plus-lg" size="modal-lg">
+    <AppModal v-model="addDialog" headline="添加远程仓库" icon="bi-plus-lg" size="modal-md">
       <div class="d-flex flex-column gap-3">
         <!-- 预设推荐：点击填入名称与地址 -->
         <div>
@@ -587,7 +587,7 @@ async function doEdit() {
       v-model="switchPwdOpen"
       headline="切换系统源地址需要提权"
       icon="bi-shield-lock"
-      size="modal-sm"
+      size="modal-md"
     >
       <p class="text-body-secondary small mb-2">
         修改系统级仓库地址需要验证本机用户密码（sudo），密码仅在本次操作中使用，不会被保存。
@@ -722,7 +722,7 @@ async function doEdit() {
       :model-value="!!forceConfirm"
       :headline="`删除远程仓库「${forceConfirm?.name ?? ''}」`"
       icon="bi-exclamation-triangle"
-      size="modal-lg"
+      size="modal-md"
       scrollable
       @close="cancelForceDelete"
     >

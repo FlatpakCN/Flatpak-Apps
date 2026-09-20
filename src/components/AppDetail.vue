@@ -823,7 +823,7 @@ async function onRunClick() {
         v-model="commandDialogOpen"
         headline="手动安装"
         icon="bi-terminal"
-        size="modal-lg"
+        size="modal-md"
       >
         <p class="text-body-secondary small">
           在安装之前，请确保按照 Linux 发行版的
@@ -863,7 +863,7 @@ async function onRunClick() {
         v-model="installDialogOpen"
         headline="安装应用"
         icon="bi-download"
-        size="modal-sm"
+        size="modal-md"
       >
         <!-- 步骤一：安装配置 -->
         <template v-if="installStep === 'config'">
@@ -954,7 +954,7 @@ async function onRunClick() {
         v-model="removePwdDialogOpen"
         headline="系统级卸载需要提权"
         icon="bi-shield-lock"
-        size="modal-sm"
+        size="modal-md"
       >
         <p class="text-body-secondary small mb-2">
           以系统范围卸载需要验证本机用户密码（sudo），密码仅在本次卸载中使用，不会被保存。
