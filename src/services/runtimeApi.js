@@ -29,10 +29,16 @@ export function setRuntimeBase(url) {
 async function runtimeFetch(path, options = {}) {
   const base = getBase().replace(/\/+$/, '');
   const url = `${base}${path}`;
+  // 请求级超时兜底（默认 120s）：后端同步接口若长时间不返回，
+  // 前端给出可读错误并释放调用方状态，而不是无限等待
+  const timeoutMs = options.timeoutMs ?? 120000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json', ...options.headers },
     ...options,
-  });
+    signal: controller.signal,
+  }).finally(() => clearTimeout(timer));
   let body = null;
   try {
     body = await res.json();
@@ -337,7 +343,8 @@ export async function modifyRemote(params) {
  * @returns {Promise<Array<{app_id: string}>>}
  */
 export async function fetchUpdates() {
-  return runtimeFetch('/api/updates', { method: 'GET' });
+  // remote-ls 需联网遍历所有远程源；与后端 120s 超时对齐再留 10s 余量
+  return runtimeFetch('/api/updates', { method: 'GET', timeoutMs: 130000 });
 }
 
 // ===========================================================================

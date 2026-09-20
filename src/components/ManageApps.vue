@@ -323,10 +323,25 @@ const updating = ref(false);
 const updateProgress = ref(0);
 let updatePoller = null;
 
-/** 检查可更新的应用（remote-ls 较慢，手动触发；超 24h 自动静默检查一次） */
+/** 检查可更新的应用（remote-ls 较慢，手动触发；超 24h 自动静默检查一次）。
+ *  手动点击时若与自动检查重叠：等待自动检查结束后自动补一次完整手动检查，
+ *  保证用户点击必有结果反馈 */
 async function checkUpdates(silent = false) {
-  if (checkingUpdates.value || updating.value) return;
+  if (updating.value) return;
+  if (checkingUpdates.value) {
+    if (!silent) {
+      snackbar({ message: '正在检查中，请稍候…', placement: 'bottom' });
+    }
+    return;
+  }
   checkingUpdates.value = true;
+  // 看门狗：极端情况下请求悬挂导致状态卡死时，150s 后强制复位按钮
+  const watchdog = setTimeout(() => {
+    if (checkingUpdates.value) {
+      checkingUpdates.value = false;
+      if (!silent) snackbar({ message: '检查更新超时，请稍后重试', placement: 'bottom' });
+    }
+  }, 150000);
   // 无论成败都记录时间戳：失败也限频（否则网络抖动时每次进页面都静默重试，
   // 期间按钮长时间处于禁用态，看起来像「没反应」）
   try {
@@ -346,6 +361,7 @@ async function checkUpdates(silent = false) {
       snackbar({ message: friendlyErrorMessage(e, '检查更新失败'), placement: 'bottom' });
     }
   } finally {
+    clearTimeout(watchdog);
     checkingUpdates.value = false;
   }
 }
@@ -504,7 +520,7 @@ async function doImport() {
             type="button"
             class="btn btn-primary"
             :disabled="checkingUpdates || updating"
-            @click="checkUpdates"
+            @click="checkUpdates()"
           >
             <i
               class="bi bi-arrow-down-up-circle me-1"
