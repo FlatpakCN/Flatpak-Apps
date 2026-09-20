@@ -1,6 +1,6 @@
 <script setup>
 import { ref, onMounted } from 'vue';
-import BannerCarousel from './BannerCarousel.vue';
+import Carousel from './Carousel.vue';
 import AppCard from './AppCard.vue';
 import AppCardSkeleton from './AppCardSkeleton.vue';
 import DailyPickCard from './DailyPickCard.vue';
@@ -154,7 +154,7 @@ onMounted(() => {
     <!-- 轮播 + 每日应用（桌面端并排，窄屏上下排列） -->
     <div class="home-hero">
       <div class="home-hero__main">
-        <BannerCarousel :slides="carouselSlides" />
+        <Carousel :slides="carouselSlides" />
       </div>
       <div v-if="dailyLoading || dailyPick" class="home-hero__aside">
         <DailyPickCard

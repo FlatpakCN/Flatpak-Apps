@@ -13,13 +13,13 @@ import AppModal from './AppModal.vue';
 import AppCard from './AppCard.vue';
 import AppListSkeleton from './AppListSkeleton.vue';
 import CodeInput from './CodeInput.vue';
+import Carousel from './Carousel.vue';
 
 const router = useRouter();
 const route = useRoute();
 const {
   data: app, loading, error, fetchDetail
 } = useAppstream();
-const activeScreenshot = ref(0);
 const commandDialogOpen = ref(false);
 
 const appId = computed(() => route.params.appId);
@@ -118,10 +118,8 @@ const showSkeleton = computed(
 const runtimeInstallCommand = RUNTIME_INSTALL_COMMAND;
 
 async function loadApp() {
-  activeScreenshot.value = 0;
   // 换应用时重置图片加载失败状态
   iconFailed.value = false;
-  failedShots.value = new Set();
   await fetchDetail(appId.value, 'zh');
 
   // 默认展开第一个有更新说明的版本
@@ -278,28 +276,12 @@ const showIcon = computed(
     (resolvedIcon.value.startsWith('http') || resolvedIcon.value.startsWith('/')),
 );
 
-/** 加载失败的截图地址集合，用于渲染占位样式 */
-const failedShots = ref(new Set());
-
-function markShotFailed(src) {
-  const next = new Set(failedShots.value);
-  next.add(src);
-  failedShots.value = next;
-}
-
-const screenshots = computed(() => {
-  if (!app.value?.screenshots) return [];
-  return app.value.screenshots.map(s => ({
-    src: resolveUrl(s.sizes?.[0]?.src || ''),
-    caption: s.caption || '',
-    isDefault: s.default || false,
-  })).filter(s => s.src);
-});
-
-const defaultScreenshot = computed(() => {
-  const def = screenshots.value.find(s => s.isDefault);
-  return def || screenshots.value[0] || null;
-});
+/** 有可用地址的截图（保留 appstream 原始结构，尺寸挑选交给轮播组件） */
+const screenshots = computed(() =>
+  (app.value?.screenshots ?? []).filter(
+    (s) => Array.isArray(s.sizes) && s.sizes.some((sz) => sz.src)
+  ),
+);
 
 const releases = computed(() => {
   if (!app.value?.releases) return [];
@@ -390,98 +372,6 @@ function expandRelease(index) {
   nextTick(() => {
     releaseItems.value[index]?.scrollIntoView({ block: 'start' });
   });
-}
-
-/** 截图轮播：首尾循环，相邻切换用平移过渡 */
-const trackNoTransition = ref(false);
-
-/**
- * 跳转到指定截图
- * @param {number} index 目标下标（可为负 / 越界，内部取模）
- */
-function goToScreenshot(index) {
-  const total = screenshots.value.length;
-  if (total < 2) return;
-
-  const next = ((index % total) + total) % total;
-  if (next === activeScreenshot.value) return;
-
-  // 跨多张（首尾相接、点指示器远跳）时直接切换，避免长距离反向滑过全部截图
-  if (Math.abs(next - activeScreenshot.value) > 1) {
-    trackNoTransition.value = true;
-    activeScreenshot.value = next;
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        trackNoTransition.value = false;
-      });
-    });
-    return;
-  }
-
-  activeScreenshot.value = next;
-}
-
-/** 截图轮播：上一张（循环） */
-function prevScreenshot() {
-  goToScreenshot(activeScreenshot.value - 1);
-}
-
-/** 截图轮播：下一张（循环） */
-function nextScreenshot() {
-  goToScreenshot(activeScreenshot.value + 1);
-}
-
-// ===== 截图轮播：触摸滑动（与首页轮播同一套阈值和判定） =====
-let touchStartX = 0;
-let touchStartY = 0;
-let touchDeltaX = 0;
-let isSwiping = false;
-const swipeThreshold = 50; // 触发切换的最小滑动距离
-
-/** 拖拽过程中的横向偏移（px），跟手用 */
-const shotDragOffset = ref(0);
-
-function onShotTouchStart(e) {
-  if (screenshots.value.length < 2) return;
-  const touch = e.touches[0];
-  touchStartX = touch.clientX;
-  touchStartY = touch.clientY;
-  touchDeltaX = 0;
-  isSwiping = false;
-  shotDragOffset.value = 0;
-  // 拖拽期间关掉过渡，保证跟手
-  trackNoTransition.value = true;
-}
-
-function onShotTouchMove(e) {
-  if (screenshots.value.length < 2) return;
-  const touch = e.touches[0];
-  const deltaX = touch.clientX - touchStartX;
-  const deltaY = touch.clientY - touchStartY;
-
-  // 先判断是否横向滑动（横向位移大于纵向且超过 5px），否则交给页面纵向滚动
-  if (!isSwiping) {
-    if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > 5) isSwiping = true;
-    else return;
-  }
-
-  e.preventDefault();
-  touchDeltaX = deltaX;
-  shotDragOffset.value = deltaX;
-}
-
-function onShotTouchEnd() {
-  if (screenshots.value.length < 2) return;
-
-  // 归零偏移并恢复过渡：达到阈值就切换，否则自动回弹到当前张
-  shotDragOffset.value = 0;
-  trackNoTransition.value = false;
-
-  if (!isSwiping) return;
-  isSwiping = false;
-
-  if (touchDeltaX < -swipeThreshold) nextScreenshot();
-  else if (touchDeltaX > swipeThreshold) prevScreenshot();
 }
 
 async function onInstallClick() {
@@ -992,66 +882,9 @@ async function onRunClick() {
         </template>
       </AppModal>
 
-      <!-- 截图：轮播框 -->
+      <!-- 截图：轮播（复用统一轮播组件的 gallery 模式） -->
       <section v-if="screenshots.length > 0">
-        <div class="screenshot-carousel rounded-3">
-          <div
-            class="screenshot-track"
-            :class="{ 'screenshot-track--no-transition': trackNoTransition }"
-            :style="{ transform: `translateX(calc(-${activeScreenshot * 100}% + ${shotDragOffset}px))` }"
-            @touchstart.passive="onShotTouchStart"
-            @touchmove="onShotTouchMove"
-            @touchend="onShotTouchEnd"
-            @touchcancel="onShotTouchEnd"
-          >
-            <div v-for="(shot, i) in screenshots" :key="i" class="screenshot-slide">
-              <img
-                v-if="!failedShots.has(shot.src)"
-                :src="shot.src"
-                :alt="shot.caption"
-                class="screenshot-img"
-                loading="lazy"
-                decoding="async"
-                @error="markShotFailed(shot.src)"
-              />
-              <div v-else class="img-placeholder">
-                <i class="bi bi-image" aria-hidden="true"></i>
-                <span>{{ shot.caption || '截图加载失败' }}</span>
-              </div>
-            </div>
-          </div>
-
-          <template v-if="screenshots.length > 1">
-            <button
-              type="button"
-              class="carousel-nav carousel-nav--prev"
-              aria-label="上一张截图"
-              @click="prevScreenshot"
-            >
-              <i class="bi bi-chevron-left" aria-hidden="true"></i>
-            </button>
-            <button
-              type="button"
-              class="carousel-nav carousel-nav--next"
-              aria-label="下一张截图"
-              @click="nextScreenshot"
-            >
-              <i class="bi bi-chevron-right" aria-hidden="true"></i>
-            </button>
-
-            <div class="carousel-dots">
-              <button
-                v-for="(shot, i) in screenshots"
-                :key="i"
-                type="button"
-                class="carousel-dot"
-                :class="{ 'carousel-dot--active': i === activeScreenshot }"
-                :aria-label="`第 ${i + 1} 张截图`"
-                @click="goToScreenshot(i)"
-              ></button>
-            </div>
-          </template>
-        </div>
+        <Carousel mode="gallery" :slides="screenshots" item-label="截图" />
       </section>
 
       <!-- 描述 -->
@@ -1426,77 +1259,7 @@ async function onRunClick() {
   text-decoration: underline;
 }
 
-/* 截图轮播框 */
-.screenshot-carousel {
-  /* 轮播框底色，图片占位样式复用同一个变量，保证两者一致 */
-  --shot-bg: var(--bs-secondary-bg);
-  position: relative;
-  overflow: hidden;
-  background: var(--shot-bg);
-  /* 与首页轮播、信息卡统一阴影 */
-  box-shadow: var(--app-shadow);
-  /* 横向滑动交给轮播手势，纵向仍可滚动页面 */
-  touch-action: pan-y;
-}
-
-.screenshot-track {
-  display: flex;
-  height: 360px;
-  /* 平移切换动画 */
-  transition: transform 0.5s ease;
-}
-
-/* 跨多张跳转时临时关掉过渡，避免长距离滑动 */
-.screenshot-track--no-transition {
-  transition: none;
-}
-
-.screenshot-slide {
-  flex: 0 0 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-}
-
-.screenshot-img {
-  height: 100%;
-  width: auto;
-  max-width: 100%;
-  display: block;
-  object-fit: contain;
-}
-
-/* 图片加载失败的占位样式（截图 / 应用图标共用观感） */
-.img-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  width: 100%;
-  height: 100%;
-  padding: 1rem;
-  text-align: center;
-  color: var(--bs-secondary-color);
-  /* 与轮播框底色保持一致 */
-  background: var(--shot-bg);
-}
-
-.img-placeholder i {
-  font-size: 2.5rem;
-  opacity: 0.5;
-}
-
-.img-placeholder span {
-  font-size: 0.875rem;
-  line-height: 1.4;
-  max-width: 90%;
-}
-
-/* 左右切换按钮使用全局 .carousel-nav（与首页轮播同一套样式） */
-
-/* 指示器使用全局 .carousel-dots / .carousel-dot（与首页轮播同一套样式） */
+/* 截图轮播的容器 / 轨道 / 图片样式都在统一组件 Carousel.vue 中 */
 
 /* 描述 */
 .description-content {
@@ -1560,17 +1323,5 @@ async function onRunClick() {
 
 .release-desc :deep(p:last-child) {
   margin-bottom: 0;
-}
-
-@media (max-width: 600px) {
-
-  .screenshot-track {
-    height: 50vw;
-  }
-
-  .screenshot-img {
-    width: 100%;
-    height: 100%;
-  }
 }
 </style>
