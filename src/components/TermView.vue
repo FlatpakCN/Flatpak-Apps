@@ -16,7 +16,7 @@
  * - 视口停在底部时自动跟随滚动，上翻查看历史时暂停
  * - 超过 maxLines 后整批丢弃最早的行，控制内存与渲染规模
  */
-import { ref } from 'vue';
+import { ref, nextTick, onMounted } from 'vue';
 
 const props = defineProps({
   /** 最多保留的行数 */
@@ -233,6 +233,15 @@ function scheduleFollow() {
     }
   });
 }
+
+// 打开时内容置底显示（含历史日志的任务，视口直接停在最底部）
+onMounted(() => {
+  nextTick(() => {
+    if (container.value) {
+      container.value.scrollTop = container.value.scrollHeight;
+    }
+  });
+});
 
 defineExpose({ write, clear });
 </script>

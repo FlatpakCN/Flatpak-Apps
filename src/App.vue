@@ -748,27 +748,23 @@ onUnmounted(() => {
       </template>
     </AppModal>
 
-    <!-- 实时终端日志对话框 -->
-    <AppModal
-      v-model="terminalOpen"
-      icon="bi-eye"
-      size="modal-lg"
-      scrollable
-      @close="closeTerminal"
-    >
-      <template #headline>
-        任务日志
-        <span v-if="selectedTask" class="small text-body-secondary fw-normal ms-2">
+    <!-- 实时日志面板：从状态抽屉底部滑出（点击任务「日志」时展开） -->
+    <div class="task-log-panel" :class="{ open: terminalOpen }" role="region" aria-label="任务日志">
+      <div class="d-flex align-items-center gap-2 px-3 py-2 border-bottom flex-shrink-0">
+        <i class="bi bi-terminal" aria-hidden="true"></i>
+        <span class="fw-semibold">任务日志</span>
+        <span v-if="selectedTask" class="small text-body-secondary text-truncate">
           #{{ selectedTask.id?.slice(0, 8) || '' }} {{ taskAppName(selectedTask) }}
         </span>
-      </template>
-
-      <TermView ref="termView" class="terminal-view rounded-3" />
-
-      <template #footer>
-        <button type="button" class="btn btn-primary" @click="closeTerminal">关闭</button>
-      </template>
-    </AppModal>
+        <button
+          type="button"
+          class="btn-close ms-auto flex-shrink-0"
+          aria-label="关闭日志"
+          @click="closeTerminal"
+        ></button>
+      </div>
+      <TermView ref="termView" class="task-log-term" />
+    </div>
 
     <!-- 全局轻提示与对话框 -->
     <ToastHost />
@@ -801,6 +797,12 @@ onUnmounted(() => {
   height: var(--app-navbar-height);
   background-color: var(--app-primary);
   color: #fff;
+}
+
+/* 顶栏底边阴影：比卡片阴影更明显一档，突出顶栏与内容的层次
+   （底部导航固定在屏幕底端，不参与） */
+.app-navbar:not(.app-bottom-nav) {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 
 .app-navbar__brand {
@@ -936,14 +938,42 @@ onUnmounted(() => {
   line-height: 1.6;
 }
 
-/* 终端日志容器：只保留外框尺寸，配色/滚动在 TermView 内部 */
-.terminal-view {
-  height: 420px;
+/* 任务日志面板：吸附在状态抽屉（26rem，最大 92vw）内底部，打开时向上滑出 */
+.task-log-panel {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  width: 26rem;
+  max-width: 92vw;
+  height: min(45vh, 20rem);
+  background: var(--bs-body-bg);
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.18);
+  border-top: 1px solid var(--bs-border-color);
+  display: flex;
+  flex-direction: column;
+  z-index: 1050; /* 高于抽屉(1045)，日志面板覆盖在抽屉之上 */
+  transform: translateY(100%);
+  visibility: hidden;
+  transition: transform 0.25s ease, visibility 0.25s;
 }
 
-@media (max-width: 600px) {
-  .terminal-view {
-    height: 60vh;
+.task-log-panel.open {
+  transform: translateY(0);
+  visibility: visible;
+}
+
+.task-log-term {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+@media (max-width: 575.98px) {
+  /* 手机端抽屉为全屏，日志面板同样全屏覆盖 */
+  .task-log-panel {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100vh;
+    height: 100dvh;
   }
 }
 </style>

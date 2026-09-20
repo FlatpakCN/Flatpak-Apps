@@ -1,9 +1,7 @@
 <script setup>
 import { ref, watch } from 'vue';
 import config, {
-  DEFAULT_API_BASE,
   DEFAULT_RUNTIME_API_BASE,
-  setApiBase,
   setTheme,
 } from '../services/config.js';
 import { setRuntimeBase } from '../services/runtimeApi.js';
@@ -81,22 +79,13 @@ function pollPlatformTask(taskId) {
 }
 
 onMounted(() => {
-  // 进入设置页时刷新一次检测结果（横幅关闭后这里仍可见）
-  if (runtimeVersionState.value.status === 'unknown') {
-    checkRuntimeVersion();
-  }
+  // 进入设置页时刷新检测结果（服务连接状态决定平台/版本区块是否显示）
+  checkRuntimeVersion();
   loadPlatform();
 });
 
-const apiUrl = ref(config.apiBase);
-
 // 运行时 API 地址
 const runtimeApiUrl = ref(localStorage.getItem('runtime_api_base') || DEFAULT_RUNTIME_API_BASE);
-
-// API 地址自动保存
-watch(apiUrl, (val) => {
-  setApiBase(val);
-});
 
 // 运行时 API 地址自动保存
 watch(runtimeApiUrl, (val) => {
@@ -124,8 +113,6 @@ function resetAll() {
     return;
   }
   resetConfirm.value = false;
-  apiUrl.value = DEFAULT_API_BASE;
-  setApiBase(apiUrl.value);
   runtimeApiUrl.value = DEFAULT_RUNTIME_API_BASE;
   setRuntimeBase(runtimeApiUrl.value);
   setTheme('auto');
@@ -134,33 +121,10 @@ function resetAll() {
 
 <template>
   <div class="manage-settings app-page settings-wrap">
-    <!-- 外观设置 -->
-    <div class="card">
-      <div class="card-body">
-        <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
-          <i class="bi bi-palette" aria-hidden="true"></i>外观
-        </h2>
-        <p class="text-body-secondary small mb-3">选择应用的明暗模式</p>
-
-        <ul class="nav nav-pills theme-switch">
-          <li v-for="opt in themeOptions" :key="opt.value" class="nav-item">
-            <button
-              type="button"
-              class="nav-link d-flex align-items-center gap-2"
-              :class="{ active: config.theme === opt.value }"
-              :aria-pressed="config.theme === opt.value"
-              @click="onThemeChange(opt.value)"
-            >
-              <i :class="['bi', opt.icon]" aria-hidden="true"></i>
-              {{ opt.label }}
-            </button>
-          </li>
-        </ul>
-      </div>
-    </div>
-
-    <!-- Flatpak 平台 -->
-    <div class="card">
+    <!-- 服务连接状态：以下两个区块依赖本地服务，未连接时隐藏并显示提示 -->
+    <template v-if="runtimeVersionState.status !== 'unknown'">
+      <!-- Flatpak 平台 -->
+      <div class="card">
       <div class="card-body">
         <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
           <i class="bi bi-box" aria-hidden="true"></i>Flatpak 平台
@@ -208,41 +172,9 @@ function resetAll() {
             未探测到受支持的包管理器（dnf / apt / pacman / zypper），无法在线安装/更新。
           </p>
         </template>
-        <p v-else class="small text-body-secondary mb-0">未连接 FlatpakCN 服务，无法获取平台状态。</p>
+        <p v-else class="small text-body-secondary mb-0">正在获取平台状态…</p>
       </div>
     </div>
-
-    <!-- Flatpak 平台提权密码 -->
-    <AppModal
-      v-model="platformPwdOpen"
-      :headline="`Flatpak 平台${platformAction === 'install' ? '安装' : '更新'}需要提权`"
-      icon="bi-shield-lock"
-      size="modal-md"
-    >
-      <p class="text-body-secondary small mb-2">
-        通过系统包管理器{{ platformAction === 'install' ? '安装' : '更新' }} Flatpak 需要管理员权限，
-        密码仅在本次操作中使用，不会被保存。
-      </p>
-      <input
-        v-model="platformPwd"
-        type="password"
-        class="form-control"
-        :disabled="platformBusy"
-        autocomplete="current-password"
-        placeholder="输入本机用户密码"
-        aria-label="本机用户密码"
-        @keyup.enter="confirmPlatformAction"
-      />
-      <div v-if="platformPwdError" class="text-danger small mt-2" role="alert">{{ platformPwdError }}</div>
-
-      <template #footer>
-        <button type="button" class="btn btn-secondary" :disabled="platformBusy" @click="platformPwdOpen = false">取消</button>
-        <button type="button" class="btn btn-primary" :disabled="platformBusy || !platformPwd" @click="confirmPlatformAction">
-          <span v-if="platformBusy" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-          {{ platformAction === 'install' ? '安装' : '更新' }}
-        </button>
-      </template>
-    </AppModal>
 
     <!-- 运行时版本 -->
     <div class="card">
@@ -302,26 +234,67 @@ function resetAll() {
       </div>
     </div>
 
-    <!-- API 地址设置 -->
+    <!-- Flatpak 平台提权密码 -->
+    <AppModal
+      v-model="platformPwdOpen"
+      :headline="`Flatpak 平台${platformAction === 'install' ? '安装' : '更新'}需要提权`"
+      icon="bi-shield-lock"
+      size="modal-md"
+    >
+      <p class="text-body-secondary small mb-2">
+        通过系统包管理器{{ platformAction === 'install' ? '安装' : '更新' }} Flatpak 需要管理员权限，
+        密码仅在本次操作中使用，不会被保存。
+      </p>
+      <input
+        v-model="platformPwd"
+        type="password"
+        class="form-control"
+        :disabled="platformBusy"
+        autocomplete="current-password"
+        placeholder="输入本机用户密码"
+        aria-label="本机用户密码"
+        @keyup.enter="confirmPlatformAction"
+      />
+      <div v-if="platformPwdError" class="text-danger small mt-2" role="alert">{{ platformPwdError }}</div>
+
+      <template #footer>
+        <button type="button" class="btn btn-secondary" :disabled="platformBusy" @click="platformPwdOpen = false">取消</button>
+        <button type="button" class="btn btn-primary" :disabled="platformBusy || !platformPwd" @click="confirmPlatformAction">
+          <span v-if="platformBusy" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+          {{ platformAction === 'install' ? '安装' : '更新' }}
+        </button>
+      </template>
+    </AppModal>
+    </template>
+    <p v-else class="card">
+      <span class="card-body d-flex align-items-center gap-2 text-body-secondary small mb-0">
+        <i class="bi bi-plug" aria-hidden="true"></i>
+        未连接 FlatpakCN 服务，无法获取平台与服务版本状态。请检查服务是否已启动，或在下方「服务地址」中修改连接地址。
+      </span>
+    </p>
+
+    <!-- 外观设置 -->
     <div class="card">
       <div class="card-body">
         <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
-          <i class="bi bi-cloud" aria-hidden="true"></i>API 地址
+          <i class="bi bi-palette" aria-hidden="true"></i>外观
         </h2>
-        <p class="text-body-secondary small mb-3">设置 Flathub API 的基础地址，用于获取应用数据。</p>
+        <p class="text-body-secondary small mb-3">选择应用的明暗模式</p>
 
-        <label class="form-label" for="api-base-url">Flathub API Base URL</label>
-        <div class="input-group">
-          <span class="input-group-text"><i class="bi bi-link-45deg" aria-hidden="true"></i></span>
-          <input
-            id="api-base-url"
-            v-model="apiUrl"
-            type="url"
-            class="form-control"
-            placeholder="https://api.flatpak.cn"
-            autocomplete="off"
-          />
-        </div>
+        <ul class="nav nav-pills theme-switch">
+          <li v-for="opt in themeOptions" :key="opt.value" class="nav-item">
+            <button
+              type="button"
+              class="nav-link d-flex align-items-center gap-2"
+              :class="{ active: config.theme === opt.value }"
+              :aria-pressed="config.theme === opt.value"
+              @click="onThemeChange(opt.value)"
+            >
+              <i :class="['bi', opt.icon]" aria-hidden="true"></i>
+              {{ opt.label }}
+            </button>
+          </li>
+        </ul>
       </div>
     </div>
 

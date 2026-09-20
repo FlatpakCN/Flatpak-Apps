@@ -19,6 +19,8 @@ const props = defineProps({
   icon: { type: String, default: '' },
   /** '' | 'modal-sm' | 'modal-lg' | 'modal-xl' */
   size: { type: String, default: '' },
+  /** 附加到 .modal-dialog 的自定义类（弹窗尺寸/高度等定制入口） */
+  dialogClass: { type: String, default: '' },
   scrollable: { type: Boolean, default: false },
   centered: { type: Boolean, default: true },
   closeOnOverlayClick: { type: Boolean, default: true },
@@ -78,7 +80,7 @@ onBeforeUnmount(unlockBody);
     >
       <div
         class="modal-dialog"
-        :class="[size, { 'modal-dialog-centered': centered, 'modal-dialog-scrollable': scrollable }]"
+        :class="[size, dialogClass, { 'modal-dialog-centered': centered, 'modal-dialog-scrollable': scrollable }]"
       >
         <div class="modal-content">
           <div class="modal-header">

@@ -1,11 +1,11 @@
 <script setup>
-import { ref, computed, onMounted, watch, nextTick } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { snackbar } from '../services/toast.js';
 import { alert } from '../services/dialog.js';
 import { useAppstream } from '../composables/useApi.js';
 import { resolveUrl } from '../services/config.js';
-import { fetchHealth, fetchInstalledList, fetchRemotes, fetchVersion, runApp, verifyElevation } from '../services/runtimeApi.js';
+import { fetchHealth, fetchInstalledList, fetchRemotes, fetchVersion, runApp, verifyElevation, fetchRunningApps, killApp } from '../services/runtimeApi.js';
 import { fetchCollection } from '../services/api.js';
 import { useTaskMonitor } from '../composables/useTaskMonitor.js';
 import { RUNTIME_INSTALL_COMMAND, RUNTIME_REPO_URL } from '../services/runtimeStatus.js';
@@ -103,6 +103,33 @@ const runCommand = computed(() => `flatpak run ${appId.value}`);
 /** 运行时状态是否已确认（首次渲染要等它，避免操作区先渲染成离线态再跳成在线态） */
 const statusChecked = ref(false);
 
+// ===== 运行中状态（flatpak ps 轮询，运行中时「启动」变「停止」） =====
+const isRunning = ref(false);
+const RUN_POLL_INTERVAL = 5000;
+let runPoller = null;
+
+async function loadRunning() {
+  if (!connectionOk.value) return;
+  try {
+    const data = await fetchRunningApps();
+    isRunning.value = (data.instances ?? []).some((i) => i.app_id === appId.value);
+  } catch {
+    // 静默忽略（运行时短暂不可达等），保留上一次结果
+  }
+}
+
+/** 停止（强行退出）正在运行的应用 */
+async function onStopClick() {
+  try {
+    await killApp(appId.value);
+    snackbar({ message: `已停止：${appId.value}`, placement: 'bottom' });
+  } catch (e) {
+    snackbar({ message: `停止失败：${e.message || ''}`, placement: 'bottom' });
+  } finally {
+    loadRunning();
+  }
+}
+
 /**
  * 是否显示骨架屏。
  *
@@ -118,8 +145,9 @@ const showSkeleton = computed(
 const runtimeInstallCommand = RUNTIME_INSTALL_COMMAND;
 
 async function loadApp() {
-  // 换应用时重置图片加载失败状态
+  // 换应用时重置图片加载失败状态与运行状态
   iconFailed.value = false;
+  isRunning.value = false;
   await fetchDetail(appId.value, 'zh');
 
   // 默认展开第一个有更新说明的版本
@@ -171,6 +199,8 @@ async function resolveRuntimeStatus() {
   } catch {
     runtimePrivileged.value = false;
   }
+  // 连接后立即查一次运行状态（后续由轮询保持）
+  loadRunning();
   // 连接正常，检查当前应用是否已安装（列表已合并系统级 + 用户级两个范围）
   try {
     const data = await fetchInstalledList({ app: true });
@@ -262,6 +292,12 @@ onMounted(() => {
   loadApp();
   loadSidebarApps();
   loadRecommendedApps();
+  // 运行状态轮询（连接前静默跳过，连接成功后开始生效）
+  runPoller = setInterval(loadRunning, RUN_POLL_INTERVAL);
+});
+
+onUnmounted(() => {
+  if (runPoller) clearInterval(runPoller);
 });
 watch(appId, loadApp);
 
@@ -498,6 +534,8 @@ async function onRunClick() {
       message: `已启动：${appId.value}`,
       placement: 'bottom',
     });
+    // 应用启动需要一点时间才会出现在 flatpak ps，延迟后刷新运行状态
+    setTimeout(loadRunning, 2500);
   } catch (e) {
     snackbar({
       message: `启动失败：${e.message || ''}`,
@@ -641,10 +679,21 @@ async function onRunClick() {
             </div>
           </div>
 
-          <!-- 已安装：启动 + 卸载 -->
+          <!-- 已安装：启动/停止（运行中显示停止，强行退出）+ 卸载 -->
           <template v-if="connectionOk && isInstalled">
             <div class="d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2 flex-shrink-0">
               <button
+                v-if="isRunning"
+                type="button"
+                class="btn btn-outline-danger"
+                :disabled="taskState.running"
+                @click="onStopClick"
+              >
+                <i class="bi bi-stop-fill me-1" aria-hidden="true"></i>
+                停止
+              </button>
+              <button
+                v-else
                 type="button"
                 class="btn btn-outline-primary"
                 :disabled="taskState.running"

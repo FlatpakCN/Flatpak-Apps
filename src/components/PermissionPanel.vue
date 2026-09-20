@@ -159,53 +159,51 @@ onMounted(load);
       </div>
 
       <!-- 访问权限开关 -->
-      <div class="card">
-        <div class="card-body">
-          <h3 class="h6 fw-semibold mb-2">访问开关</h3>
-          <p class="text-body-secondary small mb-2">点击切换授权状态；绿色为已授权。</p>
-          <div class="d-flex flex-wrap gap-2">
-            <button
-              v-for="s in SOCKET_TOGGLES"
-              :key="s.key"
-              type="button"
-              class="btn btn-sm"
-              :class="has(effective.sockets, s.key) ? 'btn-success' : 'btn-outline-secondary'"
-              :disabled="saving"
-              :title="`切换 ${s.key} 访问权限`"
-              @click="toggleSocket(s.key)"
-            >
-              <i
-                :class="[has(effective.sockets, s.key) ? 'bi-unlock-fill' : 'bi-lock', 'me-1']"
-                aria-hidden="true"
-              ></i>
-              {{ s.label }}
-            </button>
-          </div>
+      <section class="perm-section">
+        <h3 class="h6 fw-semibold mb-1">访问开关</h3>
+        <p class="text-body-secondary small mb-2">点击切换授权状态；绿色为已授权。</p>
+        <div class="d-flex flex-wrap gap-2">
+          <button
+            v-for="s in SOCKET_TOGGLES"
+            :key="s.key"
+            type="button"
+            class="btn btn-sm"
+            :class="has(effective.sockets, s.key) ? 'btn-success' : 'btn-outline-secondary'"
+            :disabled="saving"
+            :title="`切换 ${s.key} 访问权限`"
+            @click="toggleSocket(s.key)"
+          >
+            <i
+              :class="[has(effective.sockets, s.key) ? 'bi-unlock-fill' : 'bi-lock', 'me-1']"
+              aria-hidden="true"
+            ></i>
+            {{ s.label }}
+          </button>
         </div>
-      </div>
+      </section>
 
       <!-- 权限明细（只读展示） -->
-      <div class="card">
-        <div class="card-body d-flex flex-column gap-2">
-          <h3 class="h6 fw-semibold mb-0">权限明细</h3>
-          <div v-for="(vals, key) in permRows" :key="key" class="d-flex gap-2 small">
-            <span class="text-body-secondary perm-key">{{ key }}</span>
-            <span class="font-monospace text-break">{{ vals.length ? vals.join('  ') : '—' }}</span>
-          </div>
-        </div>
-      </div>
+      <section class="perm-section">
+        <h3 class="h6 fw-semibold mb-2">权限明细</h3>
+        <ul class="list-group list-group-flush settings-info-list">
+          <li v-for="(vals, key) in permRows" :key="key" class="list-group-item d-flex px-0 bg-transparent">
+            <span class="text-body-secondary settings-info-label">{{ key }}</span>
+            <span class="font-monospace text-break ms-3 small">{{ vals.length ? vals.join('  ') : '—' }}</span>
+          </li>
+        </ul>
+      </section>
     </template>
   </div>
 </template>
 
 <style scoped>
-.perm-panel .card {
-  border: 0;
-  border-radius: var(--app-radius);
-  box-shadow: var(--app-shadow);
+.perm-section + .perm-section {
+  border-top: 1px solid var(--bs-border-color);
+  padding-top: 0.75rem;
 }
 
-.perm-key {
+.perm-key,
+.settings-info-label {
   min-width: 5.5rem;
   flex-shrink: 0;
 }

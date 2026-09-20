@@ -16,6 +16,8 @@ import {
   fetchUpdates,
   runApp,
   fetchAppInfo,
+  fetchRunningApps,
+  killApp,
 } from '../services/runtimeApi.js';
 import { fetchAppstreamBatch } from '../composables/useApi.js';
 import { resolveUrl } from '../services/config.js';
@@ -43,20 +45,103 @@ function appKey(app) {
   return `${app.app_id}@${app.branch || ''}@${app.origin || ''}@${app.installation || ''}`;
 }
 
-// 应用信息对话框
-const infoDialog = ref(null);
+// 应用设置对话框（信息 / 权限 / 数据 三个标签页）
+const settingsDialog = ref(false);
+const settingsApp = ref(null);
+/** 当前激活的标签页：info | perm | data */
+const settingsTab = ref('info');
 const infoData = ref(null);
 const infoLoading = ref(false);
 
-// 权限对话框
-const permDialog = ref(false);
-const permAppId = ref('');
-const permAppName = ref('');
+function openSettings(app) {
+  settingsApp.value = app;
+  settingsTab.value = 'info';
+  infoData.value = null;
+  clearDataArmed.value = null;
+  settingsDialog.value = true;
+  // 信息页数据按需加载（权限页由 PermissionPanel 自加载，数据页读 userDataMap）
+  loadAppInfo(app.app_id);
+}
 
-function openPermissions(app) {
-  permAppId.value = app.app_id;
-  permAppName.value = app.name || app.app_id;
-  permDialog.value = true;
+async function loadAppInfo(appId) {
+  infoLoading.value = true;
+  try {
+    infoData.value = await fetchAppInfo(appId);
+  } catch (e) {
+    console.error('获取应用信息失败', e);
+    infoData.value = { app_id: appId, raw_info: friendlyErrorMessage(e, '获取应用信息失败') };
+  } finally {
+    infoLoading.value = false;
+  }
+}
+
+// ============ 信息页解析 ============
+/**
+ * 将 `flatpak info` 文本解析为键值对列表。
+ * 格式规律：首个非空行为标题；其余行均为「标签： 值」，值可能为空或换行续写。
+ * 解析不出键值对（如错误信息）时返回 null，由调用方回退为原文展示。
+ */
+const infoRows = computed(() => {
+  const raw = infoData.value?.raw_info;
+  if (!raw) return null;
+  const lines = raw.split('\n');
+  const rows = [];
+  let titleSkipped = false;
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    // 匹配「标签： 值」/「Label: value」（标签与冒号间可有缩进）
+    const m = line.match(/^\s*([^:：]{1,40})[：:]\s?(.*)$/);
+    if (m && m[2] !== undefined) {
+      // 普通行：新键值对（值为空也保留，如 SDK）
+      rows.push({ label: m[1].trim(), value: m[2].trim() });
+    } else if (rows.length && line.startsWith(' ')) {
+      // 无冒号的缩进行：视为上一项的续写内容
+      rows[rows.length - 1].value += '\n' + line.trim();
+    } else if (!titleSkipped) {
+      // 首个非键值行为应用标题，跳过
+      titleSkipped = true;
+    } else {
+      return null; // 结构不符，回退原文
+    }
+  }
+  return rows.length ? rows : null;
+});
+
+/** 标题行（首个非键值行），如 "Flatseal - Manage Flatpak permissions" */
+const infoTitle = computed(() => {
+  const raw = infoData.value?.raw_info;
+  if (!raw || !infoRows.value) return '';
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue;
+    if (!/^\s*[^:：]{1,40}[：:]\s?/.test(line)) return line.trim();
+  }
+  return '';
+});
+
+/** 提交/上级等哈希类信息用等宽字体展示 */
+function isCommitInfo(row) {
+  return ['提交', '上级', 'Commit', 'Parent'].includes(row.label);
+}
+
+// ============ 清除用户数据（设置 → 数据页） ============
+/** 处于「确认清除」状态的 app_id（null 表示未进入确认态） */
+const clearDataArmed = ref(null);
+const clearingData = ref(false);
+
+async function doClearData(app) {
+  if (clearingData.value) return;
+  clearingData.value = true;
+  try {
+    await deleteUserData(app.app_id);
+    delete userDataMap.value[app.app_id];
+    clearDataArmed.value = null;
+    snackbar({ message: `已清除 ${app.app_id} 的用户数据`, placement: 'bottom' });
+  } catch (e) {
+    console.error('清除用户数据失败', e);
+    snackbar({ message: friendlyErrorMessage(e, '清除用户数据失败'), placement: 'bottom' });
+  } finally {
+    clearingData.value = false;
+  }
 }
 
 // 日志对话框
@@ -120,6 +205,15 @@ function appIcon(appId) {
 onMounted(() => {
   loadApps();
   maybeAutoCheckUpdates();
+  // 运行状态轮询（离线时静默失败，恢复后自动补上）
+  loadRunning();
+  runPoller = setInterval(loadRunning, RUN_POLL_INTERVAL);
+});
+
+onUnmounted(() => {
+  // 离开页面停止更新任务轮询（任务本身在后端继续执行）
+  if (updatePoller) clearInterval(updatePoller);
+  if (runPoller) clearInterval(runPoller);
 });
 
 onUnmounted(() => {
@@ -164,6 +258,21 @@ async function doRemove(app, removeData = false) {
     operatingAppId.value = '';
   }
 }
+// ============ 运行中应用（flatpak ps 轮询） ============
+/** 运行中的应用 ID 集合（每次轮询整体替换以触发更新） */
+const runningIds = ref(new Set());
+const RUN_POLL_INTERVAL = 5000;
+let runPoller = null;
+
+async function loadRunning() {
+  try {
+    const data = await fetchRunningApps();
+    runningIds.value = new Set((data.instances ?? []).map((i) => i.app_id));
+  } catch {
+    // 运行时离线等场景静默忽略，保留上一次结果
+  }
+}
+
 // ============ 运行应用 ============
 
 async function doRun(app) {
@@ -172,6 +281,8 @@ async function doRun(app) {
   operatingAppId.value = key;
   try {
     await runApp(app.app_id);
+    // 应用启动需要一点时间才会出现在 flatpak ps，延迟后刷新运行状态
+    setTimeout(loadRunning, 2500);
   } catch (e) {
     console.error('启动应用失败', e);
     snackbar({ message: friendlyErrorMessage(e, '启动应用失败'), placement: 'bottom' });
@@ -181,26 +292,22 @@ async function doRun(app) {
   }
 }
 
-// ============ 查看信息 ============
-
-async function showInfo(appId) {
-  infoLoading.value = true;
-  infoDialog.value = true;
-  infoData.value = null;
+/** 停止（强行退出）正在运行的应用 */
+async function doStop(app) {
+  const key = appKey(app);
+  operating.value = true;
+  operatingAppId.value = key;
   try {
-    const data = await fetchAppInfo(appId);
-    infoData.value = data;
+    await killApp(app.app_id);
+    snackbar({ message: `已停止：${app.name || app.app_id}`, placement: 'bottom' });
   } catch (e) {
-    console.error('获取应用信息失败', e);
-    infoData.value = { app_id: appId, raw_info: friendlyErrorMessage(e, '获取应用信息失败') };
+    console.error('停止应用失败', e);
+    snackbar({ message: friendlyErrorMessage(e, '停止应用失败'), placement: 'bottom' });
   } finally {
-    infoLoading.value = false;
+    operating.value = false;
+    operatingAppId.value = '';
+    loadRunning();
   }
-}
-
-function closeInfo() {
-  infoDialog.value = false;
-  infoData.value = null;
 }
 
 // ============ 日志显示 ============
@@ -900,9 +1007,20 @@ async function doImport() {
                 <i class="bi bi-x-lg me-1" aria-hidden="true"></i>取消
               </button>
             </div>
-            <!-- 操作按钮组：统一主题色 -->
+            <!-- 操作按钮组：统一主题色；运行中显示「停止」（强行退出应用） -->
             <div v-else class="btn-group">
               <button
+                v-if="runningIds.has(app.app_id)"
+                type="button"
+                class="btn btn-danger app-action-btn"
+                title="停止（强行退出应用）"
+                :disabled="operating"
+                @click="doStop(app)"
+              >
+                <i class="bi bi-stop-fill me-1" aria-hidden="true"></i>停止
+              </button>
+              <button
+                v-else
                 type="button"
                 class="btn btn-success app-action-btn"
                 title="运行"
@@ -914,18 +1032,10 @@ async function doImport() {
               <button
                 type="button"
                 class="btn btn-secondary app-action-btn"
-                title="查看信息"
-                @click="showInfo(app.app_id)"
+                title="应用设置（信息 / 权限 / 数据）"
+                @click="openSettings(app)"
               >
-                <i class="bi bi-info-circle me-1" aria-hidden="true"></i>信息
-              </button>
-              <button
-                type="button"
-                class="btn btn-secondary app-action-btn"
-                title="权限"
-                @click="openPermissions(app)"
-              >
-                <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>权限
+                <i class="bi bi-gear me-1" aria-hidden="true"></i>设置
               </button>
               <button
                 type="button"
@@ -1061,42 +1171,139 @@ async function doImport() {
       </template>
     </AppModal>
 
-    <!-- 应用信息对话框 -->
+    <!-- 应用设置对话框：信息 / 权限 / 数据 三个标签页（固定高度，tabs 固定顶部，内容区独立滚动） -->
     <AppModal
-      v-model="infoDialog"
-      headline="应用信息"
-      icon="bi-info-circle"
+      v-model="settingsDialog"
+      :headline="`应用设置：${settingsApp?.name || settingsApp?.app_id || ''}`"
+      icon="bi-gear"
       size="modal-lg"
+      dialog-class="settings-dialog"
       close-on-overlay-click
       close-on-esc
-      @close="closeInfo"
     >
-      <div v-if="infoLoading" class="text-center py-3">
-        <div class="spinner-border text-primary" role="status">
-          <span class="visually-hidden">加载中...</span>
+      <template v-if="settingsApp">
+        <ul class="nav nav-tabs mb-3" role="tablist">
+          <li class="nav-item" role="presentation">
+            <button
+              type="button"
+              class="nav-link"
+              :class="{ active: settingsTab === 'info' }"
+              role="tab"
+              :aria-selected="settingsTab === 'info'"
+              @click="settingsTab = 'info'"
+            >
+              <i class="bi bi-info-circle me-1" aria-hidden="true"></i>信息
+            </button>
+          </li>
+          <li class="nav-item" role="presentation">
+            <button
+              type="button"
+              class="nav-link"
+              :class="{ active: settingsTab === 'perm' }"
+              role="tab"
+              :aria-selected="settingsTab === 'perm'"
+              @click="settingsTab = 'perm'"
+            >
+              <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>权限
+            </button>
+          </li>
+          <li class="nav-item" role="presentation">
+            <button
+              type="button"
+              class="nav-link"
+              :class="{ active: settingsTab === 'data' }"
+              role="tab"
+              :aria-selected="settingsTab === 'data'"
+              @click="settingsTab = 'data'"
+            >
+              <i class="bi bi-database me-1" aria-hidden="true"></i>数据
+            </button>
+          </li>
+        </ul>
+
+        <!-- 只渲染当前标签页：切走即卸载，切回再按需加载。
+             settings-pane 是独立滚动区（tabs 固定在上方不随之滚动） -->
+        <div class="tab-content settings-pane">
+          <!-- 信息 -->
+          <div v-if="settingsTab === 'info'" class="tab-pane show active" role="tabpanel">
+            <div v-if="infoLoading" class="text-center py-3">
+              <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">加载中...</span>
+              </div>
+              <p class="mt-2 mb-0 small text-body-secondary">加载中...</p>
+            </div>
+            <!-- 信息有规律时解析为键值表格；否则（如错误信息）回退原文展示 -->
+            <template v-else-if="infoRows">
+              <h6 v-if="infoTitle" class="mb-2">{{ infoTitle }}</h6>
+              <ul class="list-group list-group-flush settings-info-list">
+                <li v-for="(row, i) in infoRows" :key="i" class="list-group-item d-flex px-0">
+                  <span class="text-body-secondary settings-info-label">{{ row.label }}</span>
+                  <span class="text-break ms-3" :class="{ 'font-monospace small': isCommitInfo(row) }">{{ row.value }}</span>
+                </li>
+              </ul>
+            </template>
+            <pre v-else-if="infoData" class="info-pre settings-info-pre font-monospace">{{ infoData.raw_info || JSON.stringify(infoData, null, 2) }}</pre>
+          </div>
+
+          <!-- 权限 -->
+          <div v-else-if="settingsTab === 'perm'" class="tab-pane show active" role="tabpanel">
+            <PermissionPanel :app-id="settingsApp.app_id" />
+          </div>
+
+          <!-- 数据 -->
+          <div v-else class="tab-pane show active" role="tabpanel">
+            <div class="d-flex flex-column gap-3">
+              <div class="d-flex align-items-center gap-2">
+                <i class="bi bi-database fs-4 text-body-secondary" aria-hidden="true"></i>
+                <div class="min-w-0">
+                  <div class="font-monospace small text-truncate">{{ settingsApp.app_id }}</div>
+                  <div class="small text-body-secondary">
+                    {{ userDataMap[settingsApp.app_id] ? `当前占用 ${humanSize(userDataMap[settingsApp.app_id])}` : '暂无用户数据' }}
+                  </div>
+                </div>
+              </div>
+
+              <div class="alert alert-warning mb-0 small d-flex gap-2" role="alert">
+                <i class="bi bi-exclamation-triangle flex-shrink-0" aria-hidden="true"></i>
+                <span>清除将删除该应用的全部本地数据（配置、缓存等，位于 <span class="font-monospace">~/.var/app/{{ settingsApp.app_id }}</span>），操作不可恢复；应用本身不会被卸载。</span>
+              </div>
+
+              <!-- 二次确认：与行内卸载确认同款按钮组，取消置于最右避免连点误触 -->
+              <div v-if="clearDataArmed" class="btn-group align-self-start" role="group" aria-label="确认清除数据">
+                <button
+                  type="button"
+                  class="btn btn-danger"
+                  :disabled="clearingData"
+                  @click="doClearData(settingsApp)"
+                >
+                  <span v-if="clearingData" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                  确认清除
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-secondary"
+                  :disabled="clearingData"
+                  @click="clearDataArmed = null"
+                >
+                  <i class="bi bi-x-lg me-1" aria-hidden="true"></i>取消
+                </button>
+              </div>
+              <button
+                v-else
+                type="button"
+                class="btn btn-outline-danger align-self-start"
+                :disabled="!userDataMap[settingsApp.app_id]"
+                @click="clearDataArmed = settingsApp.app_id"
+              >
+                <i class="bi bi-eraser me-1" aria-hidden="true"></i>清除数据
+              </button>
+            </div>
+          </div>
         </div>
-        <p class="mt-2 mb-0 small text-body-secondary">加载中...</p>
-      </div>
-      <pre v-else-if="infoData" class="info-pre font-monospace">{{ infoData.raw_info || JSON.stringify(infoData, null, 2) }}</pre>
-
-      <template #footer>
-        <button type="button" class="btn btn-primary" @click="closeInfo">关闭</button>
       </template>
-    </AppModal>
-
-    <!-- 权限对话框 -->
-    <AppModal
-      v-model="permDialog"
-      :headline="`应用权限：${permAppName}`"
-      icon="bi-shield-lock"
-      size="modal-lg"
-      close-on-overlay-click
-      close-on-esc
-    >
-      <PermissionPanel :app-id="permAppId" />
 
       <template #footer>
-        <button type="button" class="btn btn-primary" @click="permDialog = false">关闭</button>
+        <button type="button" class="btn btn-primary" @click="settingsDialog = false">关闭</button>
       </template>
     </AppModal>
 
@@ -1232,6 +1439,24 @@ async function doImport() {
   margin: 0;
 }
 
+/* 设置弹窗的信息 List group：标签列固定宽度不换行，去掉 item 自身边距与右侧边框 */
+.settings-info-list .settings-info-label {
+  flex: 0 0 8rem;
+  white-space: nowrap;
+}
+.settings-info-list .list-group-item + .list-group-item {
+  border-top-width: 1px;
+}
+
+/* 解析失败时的原文回退展示：去掉共享样式的背景/圆角/内边距，不设内部滚动上限 */
+.settings-info-pre {
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  max-height: none;
+  overflow: visible;
+}
+
 /* 卸载确认按钮：与操作按钮组（app-icon-btn 2.25rem）同高，带图标与文字 */
 .app-action-btn {
   display: inline-flex;
@@ -1308,5 +1533,28 @@ async function doImport() {
     width: 100%;
     justify-content: center;
   }
+}
+</style>
+
+<style>
+/* 应用设置弹窗（Teleport 到 body，AppModal 的节点需全局样式命中）：
+   固定高度（不超过屏幕）；弹窗体纵向 flex，标签页固定在顶部不随内容滚动，
+   标签页内容（.settings-pane）作为独立滚动区。 */
+.app-modal .modal-dialog.settings-dialog .modal-content {
+  height: min(80vh, 40rem);
+}
+
+.app-modal .modal-dialog.settings-dialog .modal-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.app-modal .modal-dialog.settings-dialog .tab-content.settings-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  /* 右侧留白，避免内容（如权限页的重置按钮）贴到滚动条上被遮挡 */
+  padding-right: 0.25rem;
 }
 </style>

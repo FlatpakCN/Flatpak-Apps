@@ -197,6 +197,27 @@ export async function runApp(appId, args = []) {
   });
 }
 
+/**
+ * 正在运行的应用沙箱列表
+ * GET /api/ps
+ * @returns {Promise<{instances: Array<{app_id: string, pid: number|null}>, count: number}>}
+ */
+export async function fetchRunningApps() {
+  return runtimeFetch('/api/ps', { method: 'GET' });
+}
+
+/**
+ * 强制退出正在运行的应用（flatpak kill）
+ * POST /api/kill
+ * @param {string} appId
+ */
+export async function killApp(appId) {
+  return runtimeFetch('/api/kill', {
+    method: 'POST',
+    body: JSON.stringify({ app_id: appId }),
+  });
+}
+
 // ===========================================================================
 // 用户数据管理（~/.var/app/<app-id>）
 // ===========================================================================
