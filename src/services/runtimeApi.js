@@ -183,17 +183,11 @@ export async function updateApps(appIds = []) {
  * 运行应用
  * @param {string} appId
  * @param {string[]} [args]
- * @param {object} [extra] - clone: 克隆多开启动独立实例；copy_data: 克隆时复制原应用数据
  */
-export async function runApp(appId, args = [], extra = {}) {
+export async function runApp(appId, args = []) {
   return runtimeFetch('/api/run', {
     method: 'POST',
-    body: JSON.stringify({
-      app_id: appId,
-      args,
-      clone: extra.clone ?? false,
-      copy_data: extra.copy_data ?? false,
-    }),
+    body: JSON.stringify({ app_id: appId, args }),
   });
 }
 

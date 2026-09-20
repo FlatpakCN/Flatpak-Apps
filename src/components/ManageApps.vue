@@ -202,53 +202,6 @@ function closeLog() {
   logDialog.value = false;
 }
 
-// ============ 克隆多开 ============
-/** 克隆对话框目标应用 */
-const cloneDialog = ref(null);
-const cloneCopyData = ref(false);
-const cloneStarting = ref(false);
-/** 副本模式：持久化桌面副本（应用网格出现独立图标）而非临时双开 */
-const copyMode = ref('clone'); // 'clone' | 'desktop'
-const copyName = ref('');
-
-function openCloneDialog(app) {
-  cloneCopyData.value = false;
-  copyMode.value = 'clone';
-  copyName.value = app.name ? `${app.name} 副本` : '';
-  cloneDialog.value = app;
-}
-
-async function doClone() {
-  if (!cloneDialog.value || cloneStarting.value) return;
-  cloneStarting.value = true;
-  try {
-    if (copyMode.value === 'desktop') {
-      const result = await runApp(cloneDialog.value.app_id, [], {
-        persistent: true,
-        copy_data: cloneCopyData.value,
-        display_name: copyName.value.trim() || undefined,
-        remote: cloneDialog.value.origin || 'flathub',
-      });
-      snackbar({ message: result.message || '桌面副本已创建', placement: 'bottom' });
-    } else {
-      const result = await runApp(cloneDialog.value.app_id, [], {
-        clone: true,
-        copy_data: cloneCopyData.value,
-      });
-      snackbar({
-        message: `克隆实例已启动${result.pid ? `（PID ${result.pid}）` : ''}`,
-        placement: 'bottom',
-      });
-    }
-    cloneDialog.value = null;
-  } catch (e) {
-    console.error('克隆启动失败', e);
-    snackbar({ message: friendlyErrorMessage(e, '克隆启动失败'), placement: 'bottom' });
-  } finally {
-    cloneStarting.value = false;
-  }
-}
-
 // ============ 搜索与范围筛选（纯前端过滤） ============
 const searchQuery = ref('');
 /** 'all' | 'user' | 'system' */
@@ -880,15 +833,6 @@ async function doImport() {
               </button>
               <button
                 type="button"
-                class="btn btn-primary app-action-btn"
-                title="克隆多开"
-                :disabled="operating"
-                @click="openCloneDialog(app)"
-              >
-                <i class="bi bi-collection-play me-1" aria-hidden="true"></i>克隆
-              </button>
-              <button
-                type="button"
                 class="btn btn-secondary app-action-btn"
                 title="查看信息"
                 @click="showInfo(app.app_id)"
@@ -1025,75 +969,6 @@ async function doImport() {
         >
           <span v-if="importing" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
           开始安装
-        </button>
-      </template>
-    </AppModal>
-
-    <!-- 克隆多开对话框 -->
-    <AppModal
-      :model-value="!!cloneDialog"
-      :headline="`克隆多开：${cloneDialog?.name || cloneDialog?.app_id || ''}`"
-      icon="bi-collection-play"
-      size="modal-sm"
-      @close="cloneDialog = null"
-    >
-      <template v-if="cloneDialog">
-        <div class="d-flex gap-3 mb-2">
-          <div class="form-check">
-            <input id="mode-clone" v-model="copyMode" type="radio" value="clone" class="form-check-input" />
-            <label class="form-check-label small" for="mode-clone">临时双开</label>
-          </div>
-          <div class="form-check">
-            <input id="mode-desktop" v-model="copyMode" type="radio" value="desktop" class="form-check-input" />
-            <label class="form-check-label small" for="mode-desktop">桌面副本（持久保留）</label>
-          </div>
-        </div>
-
-        <p class="text-body-secondary small mb-2">
-          以独立环境启动该应用的第二个实例（多开/双开）：独立的数据目录、独立的 D-Bus 实例名，
-          可同时登录不同账号。首次启动如同全新安装。
-        </p>
-
-        <div v-if="copyMode === 'desktop'" class="mb-2">
-          <label class="form-label small" for="copy-display-name">副本名称（显示在应用网格中）</label>
-          <input
-            id="copy-display-name"
-            v-model="copyName"
-            type="text"
-            class="form-control form-control-sm"
-            placeholder="例如：Inkscape 副本"
-            maxlength="60"
-          />
-        </div>
-
-        <div class="form-check">
-          <input
-            id="clone-copy-data"
-            v-model="cloneCopyData"
-            type="checkbox"
-            class="form-check-input"
-          />
-          <label class="form-check-label small" for="clone-copy-data">
-            复制现有应用数据（登录状态、配置；数据量大时启动前需要等待复制）
-          </label>
-        </div>
-        <p class="form-text mb-0">
-          克隆数据保存在 ~/.flatpak-clones/{{ cloneDialog.app_id }}/ 下，删除对应目录即可重置。
-        </p>
-      </template>
-
-      <template #footer>
-        <button type="button" class="btn btn-secondary" @click="cloneDialog = null">
-          取消
-        </button>
-        <button
-          type="button"
-          class="btn btn-primary"
-          :disabled="cloneStarting"
-          @click="doClone"
-        >
-          <span v-if="cloneStarting" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-          {{ copyMode === 'desktop' ? '创建副本' : '启动克隆' }}
         </button>
       </template>
     </AppModal>
