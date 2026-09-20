@@ -19,23 +19,32 @@ const loading = ref(true);
 const perms = ref(null);
 const saving = ref(false);
 
-/** 有效权限 = 打包基线 ∪ override 覆盖（用于展示与开关状态判断） */
+/**
+ * 有效权限 = 打包基线与 override 合并后的最终状态。
+ * override 中以「!」开头的项（如 !x11）表示收回，会从有效列表剔除。
+ */
 const effective = computed(() => {
   if (!perms.value) return null;
   const b = perms.value.base, o = perms.value.overrides;
-  const union = (a, c) => [...new Set([...(a ?? []), ...(c ?? [])])];
+  const merge = (baseArr, ovArr) => {
+    const revoke = new Set((ovArr ?? []).filter((x) => x.startsWith('!')).map((x) => x.slice(1)));
+    const grant = new Set((ovArr ?? []).filter((x) => !x.startsWith('!')));
+    return [...new Set([...(baseArr ?? []), ...grant])].filter((x) => !revoke.has(x));
+  };
   return {
-    shared: union(b.shared, o.shared),
-    sockets: union(b.sockets, o.sockets),
-    devices: union(b.devices, o.devices),
-    features: union(b.features, o.features),
-    filesystems: union(b.filesystems, o.filesystems),
+    shared: merge(b.shared, o.shared),
+    sockets: merge(b.sockets, o.sockets),
+    devices: merge(b.devices, o.devices),
+    features: merge(b.features, o.features),
+    filesystems: merge(b.filesystems, o.filesystems),
     persistent: union(b.persistent, o.persistent),
     session_bus: { ...(b.session_bus ?? {}), ...(o.session_bus ?? {}) },
     system_bus: { ...(b.system_bus ?? {}), ...(o.system_bus ?? {}) },
     env: { ...(perms.value.env ?? {}) },
   };
 });
+
+const union = (a, c) => [...new Set([...(a ?? []), ...(c ?? [])])];
 
 /** 明细区行（分类 → 值列表） */
 const permRows = computed(() => {
