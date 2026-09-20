@@ -266,11 +266,21 @@ export async function resetPermissions(appId, scope = 'system') {
 /**
  * 设置应用权限覆盖
  * POST /api/override
+ * @param {object} params - { app_id, scope, socket, nosocket, device, nodevice, filesystem, env }
  */
 export async function setPermissionOverride(params) {
   return runtimeFetch('/api/override', {
     method: 'POST',
-    body: JSON.stringify(params),
+    body: JSON.stringify({
+      app_id: params.app_id,
+      scope: params.scope ?? null,
+      socket: params.socket ?? null,
+      nosocket: params.nosocket ?? null,
+      device: params.device ?? null,
+      nodevice: params.nodevice ?? null,
+      filesystem: params.filesystem ?? null,
+      env: params.env ?? null,
+    }),
   });
 }
 
