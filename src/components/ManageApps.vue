@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { snackbar } from '../services/toast.js';
 import AppModal from './AppModal.vue';
 import AppListSkeleton from './AppListSkeleton.vue';
@@ -287,6 +287,25 @@ const batchRemoveData = ref(false);
 
 const batchSelectedList = computed(() => Object.values(batchSelected.value));
 
+/** 全选状态：当前筛选列表是否全部选中（含半选态用于 indeterminate） */
+const allFilteredSelected = computed(
+  () => filteredList.value.length > 0 && filteredList.value.every((app) => batchSelected.value[appKey(app)]),
+);
+const someFilteredSelected = computed(
+  () => filteredList.value.some((app) => batchSelected.value[appKey(app)]),
+);
+
+/** 全选/取消全选当前筛选后的应用列表 */
+function toggleSelectAll() {
+  if (allFilteredSelected.value) {
+    batchSelected.value = {};
+  } else {
+    const next = {};
+    for (const app of filteredList.value) next[appKey(app)] = app;
+    batchSelected.value = next;
+  }
+}
+
 function toggleBatchSelected(app) {
   const key = appKey(app);
   if (batchSelected.value[key]) delete batchSelected.value[key];
@@ -436,6 +455,12 @@ async function startUpdate(appIds) {
 
 // ============ 应用列表导出 / 导入（换机迁移） ============
 const importInputRef = ref(null);
+
+/** 全选复选框的半选态：部分选中时显示横线（indeterminate 无法用属性绑定，需手动同步 DOM） */
+const batchSelectAllRef = ref(null);
+watch(someFilteredSelected, (some) => {
+  if (batchSelectAllRef.value) batchSelectAllRef.value.indeterminate = some && !allFilteredSelected.value;
+});
 const importDialog = ref(null); // { apps: [{app_id, installation}] }
 const importing = ref(false);
 const importProgress = ref({ done: 0, total: 0 });
@@ -532,7 +557,7 @@ async function doImport() {
           <button
             type="button"
             class="btn btn-primary"
-            :disabled="checkingUpdates || updating"
+            :disabled="batchMode || checkingUpdates || updating"
             @click="checkUpdates()"
           >
             <i
@@ -546,7 +571,7 @@ async function doImport() {
             type="button"
             class="btn btn-secondary"
             title="导出已安装应用列表（JSON）"
-            :disabled="installedApps.length === 0"
+            :disabled="batchMode || installedApps.length === 0"
             @click="exportApps"
           >
             <i class="bi bi-box-arrow-up" aria-hidden="true"></i>
@@ -556,6 +581,7 @@ async function doImport() {
             type="button"
             class="btn btn-secondary"
             title="从 JSON 文件导入并安装应用"
+            :disabled="batchMode"
             @click="triggerImport"
           >
             <i class="bi bi-box-arrow-in-down" aria-hidden="true"></i>
@@ -575,10 +601,10 @@ async function doImport() {
             @click="toggleBatchMode"
           >
             <i class="bi bi-check2-square me-1" aria-hidden="true"></i>
-            批量管理
+            批量
           </button>
         </template>
-        <button type="button" class="btn btn-success" @click="loadApps">
+        <button type="button" class="btn btn-success" :disabled="batchMode" @click="loadApps">
           <i
             class="bi bi-arrow-clockwise me-1"
             :class="{ spinning: loading }"
@@ -662,6 +688,18 @@ async function doImport() {
       class="card border-primary-subtle"
     >
       <div class="card-body d-flex flex-wrap align-items-center gap-3 py-2">
+        <div class="form-check mb-0">
+          <input
+            id="batch-select-all"
+            ref="batchSelectAllRef"
+            type="checkbox"
+            class="form-check-input"
+            :checked="allFilteredSelected"
+            :aria-label="allFilteredSelected ? '取消全选' : '全选当前列表'"
+            @change="toggleSelectAll"
+          />
+          <label class="form-check-label small fw-medium" for="batch-select-all">全选</label>
+        </div>
         <span class="fw-medium">
           已选 {{ batchSelectedList.length }} 个应用
         </span>
@@ -777,7 +815,17 @@ async function doImport() {
 
     <!-- 应用列表 -->
     <div v-else-if="pageMode === 'apps'" class="app-list d-flex flex-column gap-2">
-      <div v-for="app in filteredList" :key="appKey(app)" class="card app-card">
+      <div
+        v-for="app in filteredList"
+        :key="appKey(app)"
+        class="card app-card"
+        :class="{ 'app-card--selectable': batchMode, 'app-card--selected': batchMode && batchSelected[appKey(app)] }"
+        :role="batchMode ? 'checkbox' : undefined"
+        :aria-checked="batchMode ? !!batchSelected[appKey(app)] : undefined"
+        :tabindex="batchMode ? 0 : undefined"
+        @click="batchMode && toggleBatchSelected(app)"
+        @keydown.space.prevent="batchMode && toggleBatchSelected(app)"
+      >
         <div class="card-body d-flex align-items-center gap-3">
           <!-- 批量模式下的勾选框 -->
           <input
@@ -786,12 +834,14 @@ async function doImport() {
             class="form-check-input mt-0 me-1 flex-shrink-0"
             :checked="!!batchSelected[appKey(app)]"
             :aria-label="`选择 ${app.app_id}`"
-            @change="toggleBatchSelected(app)"
+            @change.stop="toggleBatchSelected(app)"
+            @click.stop
           />
-          <!-- 图标是进详情页的站内真实链接 -->
+          <!-- 图标是进详情页的站内真实链接（批量模式下点击等同勾选，阻止跳转） -->
           <router-link
             class="app-icon-wrapper"
             :to="{ name: 'app-detail', params: { appId: app.app_id } }"
+            @click.prevent="batchMode && toggleBatchSelected(app)"
           >
             <img
               v-if="appIcon(app.app_id)"
@@ -819,7 +869,8 @@ async function doImport() {
               <span v-if="userDataMap[app.app_id]" class="badge fw-normal text-body-secondary bg-body-tertiary" title="用户数据占用"><i class="bi bi-database me-1" aria-hidden="true"></i>数据 {{ humanSize(userDataMap[app.app_id]) }}</span>
             </div>
           </div>
-          <div class="app-actions d-flex align-items-center flex-shrink-0">
+          <!-- 批量模式下隐藏操作按钮，避免与勾选框冲突 -->
+          <div v-if="!batchMode" class="app-actions d-flex align-items-center flex-shrink-0">
             <!-- 确认卸载：统一危险色按钮组（取消置于最右，避免连点误触） -->
             <div v-if="confirmRemove === appKey(app)" class="btn-group">
               <button
@@ -1108,6 +1159,19 @@ async function doImport() {
   border-radius: var(--app-radius);
 }
 
+/* 批量模式：卡片可点击选择，选中时描边高亮 */
+.app-card--selectable {
+  cursor: pointer;
+  user-select: none;
+  transition: box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+/* 批量选中态：淡红背景高亮 */
+.app-card--selected {
+  background: color-mix(in srgb, var(--bs-danger) 10%, var(--bs-body-bg));
+  box-shadow: var(--app-shadow);
+}
+
 /* 文本排版 */
 .app-name {
   font-size: 1rem;
@@ -1183,6 +1247,11 @@ async function doImport() {
   box-shadow: var(--app-shadow);
 }
 
+/* 批量选中态：淡红背景高亮 */
+.app-list .card.app-card--selected {
+  background: color-mix(in srgb, var(--bs-danger) 10%, var(--bs-body-bg));
+}
+
 /* 搜索框与范围筛选 tab：与列表头部协调的紧凑尺寸 */
 .manage-search {
   max-width: 20rem;
@@ -1196,5 +1265,48 @@ async function doImport() {
 .manage-scope-tabs .nav-link {
   padding: 0.25rem 0.75rem;
   font-size: 0.875rem;
+}
+
+/* 移动端：操作按钮组换行到卡片底部独占一行，logo 与文字信息保持同一行 */
+@media (max-width: 767.98px) {
+  /* 列表头部：标题独占一行，工具按钮组占满第二行、每颗等宽 */
+  .list-header .btn-group {
+    width: 100%;
+  }
+
+  .list-header .btn-group .btn {
+    flex: 1 1 0%;
+    min-width: 0;
+    padding-inline: 0.375rem;
+    font-size: 0.8125rem;
+  }
+
+  .list-header .btn-group .btn i {
+    margin-inline-end: 0 !important;
+  }
+
+  .app-list .card .card-body {
+    flex-wrap: wrap;
+  }
+
+  /* flex-basis 归零：文本区始终留在首行收缩，只有按钮组换行 */
+  .app-list .card .app-info {
+    flex: 1 1 0%;
+  }
+
+  /* 摘要不换行，超出省略 */
+  .app-list .card .app-desc {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: block;
+    -webkit-line-clamp: unset;
+    -webkit-box-orient: unset;
+  }
+
+  .app-list .card .app-actions {
+    width: 100%;
+    justify-content: center;
+  }
 }
 </style>

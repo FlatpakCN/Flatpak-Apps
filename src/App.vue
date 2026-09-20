@@ -482,10 +482,11 @@ onUnmounted(() => {
       <div class="container-xl flex-nowrap">
         <router-link class="app-navbar__brand d-flex align-items-center gap-2 me-4" to="/">
           <img src="/logo-white.svg" alt="" width="26" height="26" />
-          Apps
+          Flatpak Apps
         </router-link>
 
-        <ul class="navbar-nav flex-row">
+        <!-- 菜单居右：左侧为品牌，右侧依次为菜单与服务状态按钮 -->
+        <ul class="navbar-nav flex-row ms-auto">
           <li v-for="item in navItems" :key="item.value" class="nav-item">
             <router-link
               class="app-navbar__link nav-link d-flex align-items-center gap-2"
@@ -500,7 +501,7 @@ onUnmounted(() => {
 
         <button
           type="button"
-          class="btn btn-sm ms-auto d-flex align-items-center gap-2 app-navbar__status"
+          class="btn btn-sm ms-3 d-flex align-items-center gap-2 app-navbar__status"
           :class="statusButtonClass"
           :title="statusText"
           @click="openStatusDialog"

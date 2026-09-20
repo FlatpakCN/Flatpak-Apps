@@ -11,8 +11,8 @@ const route = useRoute();
 
 // 分类中文映射
 const CATEGORY_NAMES = {
-  all: '全部应用',
-  audiovideo: '音视频',
+  all: '全部',
+  audiovideo: '影音',
   development: '开发',
   education: '教育',
   game: '游戏',

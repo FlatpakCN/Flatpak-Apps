@@ -5,6 +5,7 @@ import BrowsePage from '../components/BrowsePage.vue';
 const FilterPage = () => import('../components/FilterPage.vue');
 const ManagePage = () => import('../components/ManagePage.vue');
 const AppDetail = () => import('../components/AppDetail.vue');
+const AboutPage = () => import('../components/AboutPage.vue');
 
 const routes = [
   {
@@ -44,6 +45,12 @@ const routes = [
     name: 'app-detail',
     component: AppDetail,
     meta: { title: '' }, // 在 AppDetail.vue 中动态设置
+  },
+  {
+    path: '/about',
+    name: 'about',
+    component: AboutPage,
+    meta: { title: '关于' },
   },
 ];
 

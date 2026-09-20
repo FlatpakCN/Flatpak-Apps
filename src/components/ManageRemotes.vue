@@ -783,4 +783,27 @@ async function doEdit() {
 .preset-chip:disabled {
   cursor: default;
 }
+
+/* 移动端：头部按钮组等宽铺满，卡片按钮组换行到卡片底部居中，文字信息保持同一行 */
+@media (max-width: 767.98px) {
+  /* 头部：标题独占一行，刷新按钮组落到第二行 */
+  .app-page > .d-flex.justify-content-between > .btn-group {
+    width: 100%;
+  }
+
+  /* 卡片：只有按钮组换行，名称/地址等文本区留在首行收缩 */
+  .app-remote-list .card .card-body {
+    flex-wrap: wrap;
+  }
+
+  .app-remote-list .card .flex-grow-1.overflow-hidden {
+    flex: 1 1 0%;
+    min-width: 0;
+  }
+
+  .app-remote-list .card .d-flex.flex-shrink-0 {
+    width: 100%;
+    justify-content: center;
+  }
+}
 </style>

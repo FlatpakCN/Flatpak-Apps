@@ -1,4 +1,4 @@
-# Flatpak-Apps（FlathubCN Apps）
+# Flatpak Apps
 
 面向 Linux 的 Flatpak 应用商店，支持浏览、搜索、安装与管理 Flatpak 应用。
 
@@ -9,7 +9,7 @@
 
 ## 功能特性
 
-- **浏览应用**：首页轮播与精选应用卡片，直达 FlathubCN 应用商店
+- **浏览应用**：首页轮播与精选应用卡片，直达 Flatpak 应用商店
 - **分类筛选**：按分类浏览应用（`/filter/:category`）
 - **搜索**：多条件搜索应用（`/search`）
 - **应用详情**：查看应用完整信息并一键安装（`/app/:appId`）

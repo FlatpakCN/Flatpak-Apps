@@ -107,7 +107,7 @@ watch(runtimeApiUrl, (val) => {
 const themeOptions = [
   { value: 'light', label: '浅色', icon: 'bi-sun' },
   { value: 'dark', label: '暗色', icon: 'bi-moon-stars' },
-  { value: 'auto', label: '跟随系统', icon: 'bi-circle-half' },
+  { value: 'auto', label: '系统', icon: 'bi-circle-half' },
 ];
 
 function onThemeChange(theme) {

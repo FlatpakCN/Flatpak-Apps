@@ -6,6 +6,7 @@ const navLinks = [
   { label: '分类筛选', icon: 'bi-funnel', to: '/filter/all' },
   { label: '搜索', icon: 'bi-search', to: '/search' },
   { label: '应用管理', icon: 'bi-gear', to: '/manage/apps' },
+  { label: '关于本站', icon: 'bi-info-circle', to: '/about' },
 ];
 
 const relatedLinks = [
@@ -64,8 +65,14 @@ const beian = {
             <div>
               <div class="footer-title">相关链接</div>
               <ul class="list-unstyled mb-0">
-                <li v-for="link in relatedLinks" :key="link.href">
+                <li v-for="link in relatedLinks" :key="link.to || link.href">
+                  <!-- 站内路由链接 -->
+                  <router-link v-if="link.to" :to="link.to" class="footer-link">
+                    <i :class="['bi', link.icon, 'me-2']" aria-hidden="true"></i>{{ link.label }}
+                  </router-link>
+                  <!-- 外部链接 -->
                   <a
+                    v-else
                     :href="link.href"
                     class="footer-link"
                     :target="link.external ? '_blank' : undefined"
