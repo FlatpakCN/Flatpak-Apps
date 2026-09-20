@@ -571,15 +571,28 @@ onUnmounted(() => {
       <i :class="['bi', statusIconName, { spinning: connectionStatus.checking }]" aria-hidden="true"></i>
     </button>
 
-    <!-- 运行时状态对话框 -->
-    <AppModal
-      v-model="statusDialog"
-      headline="服务状态"
-      icon="bi-hdd-stack"
-      size="modal-lg"
-      scrollable
-      @close="closeStatusDialog"
+    <!-- 服务状态右侧抽屉（替代模态框，更清晰） -->
+    <div
+      class="status-drawer"
+      :class="{ open: statusDialog }"
+      role="dialog"
+      aria-modal="true"
+      aria-label="服务状态"
     >
+      <!-- 抽屉头部 -->
+      <div class="status-drawer__header d-flex align-items-center gap-2">
+        <i class="bi bi-hdd-stack" aria-hidden="true"></i>
+        <span class="fw-semibold">服务状态</span>
+        <button
+          type="button"
+          class="btn-close ms-auto"
+          aria-label="关闭"
+          @click="closeStatusDialog"
+        ></button>
+      </div>
+
+      <!-- 抽屉内容（滚动区） -->
+      <div class="status-drawer__body">
       <!-- 连接状态 -->
       <div
         class="connection-row rounded-3 p-3 d-flex align-items-center gap-3"
@@ -706,11 +719,15 @@ onUnmounted(() => {
       <div v-else class="text-center text-body-secondary py-4">
         <p class="mb-0">连接 FlatpakCN 服务后可查看任务进度</p>
       </div>
+      </div>
+    </div>
 
-      <template #footer>
-        <button type="button" class="btn btn-primary" @click="closeStatusDialog">关闭</button>
-      </template>
-    </AppModal>
+    <!-- 抽屉遮罩 -->
+    <div
+      v-if="statusDialog"
+      class="status-drawer__backdrop"
+      @click="closeStatusDialog"
+    ></div>
 
     <!-- 非 Linux 系统提示对话框（仅提示一次） -->
     <AppModal
