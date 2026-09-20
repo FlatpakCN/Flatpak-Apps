@@ -481,7 +481,7 @@ onUnmounted(() => {
     <nav class="navbar app-navbar d-none d-md-flex">
       <div class="container-xl flex-nowrap">
         <router-link class="app-navbar__brand d-flex align-items-center gap-2 me-4" to="/">
-          <img src="/logo-white.svg" alt="" width="26" height="26" />
+          <img src="/logo-white.svg" alt="" width="32" height="32" />
           Flatpak Apps
         </router-link>
 
@@ -805,12 +805,11 @@ onUnmounted(() => {
 
 .app-navbar__brand {
   font-weight: 700;
-  font-size: 1.25rem;
+  font-size: 1.5rem;
   color: #fff;
   text-decoration: none;
   line-height: 1;
-  /* 品牌字号比菜单大，flex 居中对齐时基线会比菜单低约 0.3×(20-16)px，
-     这里往上补偿，让标题与菜单文字落在同一条基线上 */
+  /* 品牌字号比菜单大，flex 居中对齐时基线会比菜单文字低，这里往上补偿对齐 */
   position: relative;
   top: -2px;
 }
