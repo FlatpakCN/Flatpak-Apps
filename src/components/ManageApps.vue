@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { snackbar } from '../services/toast.js';
 import AppModal from './AppModal.vue';
 import AppListSkeleton from './AppListSkeleton.vue';
+import PermissionPanel from './PermissionPanel.vue';
 import {
   fetchInstalledList,
   fetchUserData,
@@ -46,6 +47,17 @@ function appKey(app) {
 const infoDialog = ref(null);
 const infoData = ref(null);
 const infoLoading = ref(false);
+
+// 权限对话框
+const permDialog = ref(false);
+const permAppId = ref('');
+const permAppName = ref('');
+
+function openPermissions(app) {
+  permAppId.value = app.app_id;
+  permAppName.value = app.name || app.app_id;
+  permDialog.value = true;
+}
 
 // 日志对话框
 const logDialog = ref(null);
@@ -858,6 +870,14 @@ async function doImport() {
               </button>
               <button
                 type="button"
+                class="btn btn-secondary app-action-btn"
+                title="权限"
+                @click="openPermissions(app)"
+              >
+                <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>权限
+              </button>
+              <button
+                type="button"
                 class="btn btn-danger app-action-btn"
                 title="卸载"
                 :disabled="operating"
@@ -1010,6 +1030,22 @@ async function doImport() {
 
       <template #footer>
         <button type="button" class="btn btn-primary" @click="closeInfo">关闭</button>
+      </template>
+    </AppModal>
+
+    <!-- 权限对话框 -->
+    <AppModal
+      v-model="permDialog"
+      :headline="`应用权限：${permAppName}`"
+      icon="bi-shield-lock"
+      size="modal-lg"
+      close-on-overlay-click
+      close-on-esc
+    >
+      <PermissionPanel :app-id="permAppId" />
+
+      <template #footer>
+        <button type="button" class="btn btn-primary" @click="permDialog = false">关闭</button>
       </template>
     </AppModal>
 

@@ -244,6 +244,37 @@ export async function submitFlatpakPlatformTask(action, password) {
 }
 
 // ===========================================================================
+// 应用权限管理
+// ===========================================================================
+
+/**
+ * 读取应用权限（metadata 基线 + override 覆盖）
+ * GET /api/permissions/:app_id
+ */
+export async function fetchPermissions(appId, scope = 'system') {
+  return runtimeFetch(`/api/permissions/${encodeURIComponent(appId)}?scope=${scope}`, { method: 'GET' });
+}
+
+/**
+ * 重置应用的全部 override（恢复打包默认权限）
+ * DELETE /api/permissions/:app_id
+ */
+export async function resetPermissions(appId, scope = 'system') {
+  return runtimeFetch(`/api/permissions/${encodeURIComponent(appId)}?scope=${scope}`, { method: 'DELETE' });
+}
+
+/**
+ * 设置应用权限覆盖
+ * POST /api/override
+ */
+export async function setPermissionOverride(params) {
+  return runtimeFetch('/api/override', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+// ===========================================================================
 // 源测速
 // ===========================================================================
 
