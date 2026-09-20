@@ -575,6 +575,14 @@ a {
   flex-direction: column;
 }
 
+/* 手机端：抽屉全屏 */
+@media (max-width: 575.98px) {
+  .status-drawer {
+    width: 100vw;
+    max-width: 100vw;
+  }
+}
+
 .status-drawer.open {
   transform: translateX(0);
 }

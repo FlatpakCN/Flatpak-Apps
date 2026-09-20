@@ -636,8 +636,8 @@ onUnmounted(() => {
         <CodeInput :code="installCommand" label="安装命令" />
       </div>
 
-      <!-- 任务列表 -->
-      <div v-if="connectionStatus.ok" class="mt-3">
+      <!-- 任务列表（超出抽屉可视高度时内部滚动） -->
+      <div v-if="connectionStatus.ok" class="mt-3 task-queue-scroll">
         <div class="d-flex align-items-center gap-2 border-top pt-3 mb-2">
           <span class="fw-medium">任务队列</span>
           <span v-if="tasks.length" class="small text-body-secondary">共 {{ tasks.length }} 个</span>
@@ -947,3 +947,10 @@ onUnmounted(() => {
   }
 }
 </style>
+
+/* 任务队列：超出抽屉高度时内部滚动，不撑破抽屉布局 */
+.task-queue-scroll {
+  max-height: calc(100dvh - 220px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
