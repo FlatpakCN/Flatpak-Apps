@@ -29,46 +29,7 @@ function onSignOut() {
   signOut().catch((e) => snackbar({ message: e?.message || '退出失败', placement: 'bottom' }));
 }
 
-// ===== 账号资料（昵称）与账号安全（跳转账户中心） =====
-const nickname = ref('');
-const savingNickname = ref(false);
-
-// 登录态就绪后同步当前昵称到输入框
-watch(
-  () => (authState.value.ready ? authState.value.user : null),
-  (user) => {
-    if (user) nickname.value = user.name || '';
-  },
-  { immediate: true }
-);
-
-async function saveNickname() {
-  if (savingNickname.value) return;
-  savingNickname.value = true;
-  try {
-    const base = config.apiBase.replace(/\/+$/, '');
-    const res = await fetch(`${base}/api/v2/auth/profile`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ displayName: nickname.value }),
-    });
-    const json = await res.json();
-    if (!res.ok || json?.code !== 0) {
-      throw new Error(json?.message || '保存失败');
-    }
-    // 立即更新本地登录态（界面昵称随之刷新）
-    if (authState.value.user) {
-      authState.value.user.name = json.data.displayName || null;
-    }
-    snackbar({ message: json.message || '昵称已更新', placement: 'bottom' });
-  } catch (e) {
-    snackbar({ message: e?.message || '保存失败，请稍后再试', placement: 'bottom' });
-  } finally {
-    savingNickname.value = false;
-  }
-}
-
+// 前往账户中心修改昵称 / 密码（由 Jumbotron 账号托管）
 function openAccountCenter() {
   window.open('https://auth.jumbotron.cn/account', '_blank', 'noopener');
 }
@@ -202,36 +163,14 @@ function resetAll() {
               <i class="bi bi-box-arrow-right me-1" aria-hidden="true"></i>退出登录
             </button>
           </div>
-          <!-- 昵称修改 -->
-          <div class="mt-3">
-            <label class="form-label small mb-1" for="account-nickname">昵称</label>
-            <div class="d-flex gap-2">
-              <input
-                id="account-nickname"
-                v-model="nickname"
-                class="form-control form-control-sm"
-                maxlength="50"
-                placeholder="留空则显示用户名"
-                :disabled="savingNickname"
-                @keyup.enter="saveNickname"
-              >
-              <button
-                type="button"
-                class="btn btn-sm btn-outline-primary flex-shrink-0"
-                :disabled="savingNickname"
-                @click="saveNickname"
-              >
-                <span v-if="savingNickname" class="spinner-border spinner-border-sm me-1"></span>保存
-              </button>
-            </div>
-            <div class="form-text">昵称显示在评论区与登录状态中，最多 50 个字符。</div>
-          </div>
-          <!-- 账号安全 -->
+          <!-- 账户中心：昵称 / 密码均由 Jumbotron 账号托管 -->
           <div class="mt-3 pt-3 border-top">
             <div class="small fw-medium mb-1">账号安全</div>
-            <p class="text-body-secondary small mb-2">密码由 Jumbotron 账号统一托管，前往账户中心可修改密码与安全设置。</p>
+            <p class="text-body-secondary small mb-2">
+              昵称与密码由 Jumbotron 账号统一托管，前往账户中心修改后重新登录即可生效。
+            </p>
             <button type="button" class="btn btn-sm btn-outline-secondary" @click="openAccountCenter">
-              <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>前往账户中心修改密码
+              <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>前往账户中心
             </button>
           </div>
         </template>
