@@ -95,7 +95,7 @@
 import { ref, computed, watch } from 'vue';
 import { snackbar } from '../services/toast.js';
 import config from '../services/config.js';
-import { authState, signIn } from '../services/logto.js';
+import { authState, signIn, ensureBackendSession } from '../services/logto.js';
 
 const props = defineProps({
   /** 评论对象类型：distro / docs / app */
@@ -161,6 +161,11 @@ async function submit() {
   if (!content || submitting.value) return;
   submitting.value = true;
   try {
+    // 提交前确保后端会话 Cookie 存在（页面加载时的会话同步可能失败或未完成）
+    const hasSession = await ensureBackendSession();
+    if (!hasSession) {
+      throw new Error('登录会话已失效，请点击登录后重试');
+    }
     const base = config.apiBase.replace(/\/+$/, '');
     const res = await fetch(`${base}/api/v2/comments`, {
       method: 'POST',
