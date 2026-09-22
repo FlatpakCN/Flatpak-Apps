@@ -3,7 +3,7 @@
     <template v-if="error">
       <i class="bi bi-x-circle text-danger display-5"></i>
       <p class="mt-3 mb-1 fw-medium">登录失败</p>
-      <p class="text-body-secondary small">{{ error }}</p>
+      <p class="text-body-secondary small" style="white-space: pre-line;">{{ error }}</p>
       <router-link to="/" class="btn btn-primary">返回首页</router-link>
     </template>
     <template v-else>
@@ -21,6 +21,18 @@ import { getClient, refreshAuth } from '../services/logto.js';
 
 const error = ref('');
 
+/** 组合完整错误信息（含 Logto 重定向回传的 error / error_description） */
+function describeError(e) {
+  // LogtoError：e.data 为 OidcError { error, errorDescription }（授权端点回传的失败原因）
+  const oidc = e?.data;
+  if (oidc?.error) {
+    return `${e.message}\n${oidc.error}${oidc.errorDescription ? `：${oidc.errorDescription}` : ''}`;
+  }
+  // LogtoRequestError：携带服务端错误码
+  if (e?.code) return `${e.code}：${e.message}`;
+  return e?.message || '未知错误';
+}
+
 onMounted(async () => {
   try {
     // 登录回调处理：换取 token；若登录时带了 postRedirectUri，SDK 会自动跳回原页面
@@ -28,7 +40,7 @@ onMounted(async () => {
     await refreshAuth();
   } catch (e) {
     // 没有进行中的登录会话（如直接访问本页）时展示错误
-    error.value = e?.message || '未知错误';
+    error.value = describeError(e);
   }
 });
 </script>
