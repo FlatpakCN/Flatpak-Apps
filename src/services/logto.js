@@ -12,9 +12,11 @@ import LogtoClient from '@logto/browser';
 import { ref } from 'vue';
 import config from './config.js';
 
-const endpoint = import.meta.env.VITE_LOGTO_ENDPOINT || '';
-const appId = import.meta.env.VITE_LOGTO_APP_ID || '';
-const resource = import.meta.env.VITE_LOGTO_API_RESOURCE || '';
+// 生产配置直接写死为默认值（均为公开信息，SPA 应用 ID 本就随前端源码可见）；
+// 环境变量仍可覆盖，便于换租户或本地联调
+const endpoint = import.meta.env.VITE_LOGTO_ENDPOINT || 'https://auth.jumbotron.cn';
+const appId = import.meta.env.VITE_LOGTO_APP_ID || '7olvb727nx6cznyuo3zl7';
+const resource = import.meta.env.VITE_LOGTO_API_RESOURCE || 'https://api.flatpak.cn';
 
 /** 是否已在构建时配置 Logto */
 export const logtoConfigured = Boolean(endpoint && appId);
