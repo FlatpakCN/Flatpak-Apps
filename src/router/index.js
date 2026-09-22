@@ -1,11 +1,13 @@
 import { createRouter, createWebHistory } from 'vue-router';
 // 首页保持同步加载（落地页要最快出内容），其余页面按需分包
 import BrowsePage from '../components/BrowsePage.vue';
+import { LOGTO_CALLBACK_PATH } from '../services/logto.js';
 
 const FilterPage = () => import('../components/FilterPage.vue');
 const ManagePage = () => import('../components/ManagePage.vue');
 const AppDetail = () => import('../components/AppDetail.vue');
 const AboutPage = () => import('../components/AboutPage.vue');
+const AuthCallback = () => import('../components/AuthCallback.vue');
 
 const routes = [
   {
@@ -13,6 +15,13 @@ const routes = [
     name: 'browse',
     component: BrowsePage,
     meta: { title: '浏览' },
+  },
+  {
+    // Logto 登录回调（路径由 services/logto.js 统一定义）
+    path: LOGTO_CALLBACK_PATH,
+    name: 'auth-callback',
+    component: AuthCallback,
+    meta: { title: '登录' },
   },
   {
     path: '/filter',

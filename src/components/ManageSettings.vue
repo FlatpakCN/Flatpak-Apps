@@ -16,6 +16,18 @@ import AppModal from './AppModal.vue';
 import { fetchPlatform, submitFlatpakPlatformTask, fetchTaskDetail } from '../services/runtimeApi.js';
 import { friendlyErrorMessage } from '../services/errorText.js';
 import { snackbar } from '../services/toast.js';
+import { authState, signIn, signOut } from '../services/logto.js';
+
+// ===== Jumbotron 账号（Logto OIDC） =====
+function onSignIn() {
+  // 跳转 Logto 托管登录页，完成后自动回到当前页
+  signIn().catch((e) => snackbar({ message: e?.message || '登录暂不可用', placement: 'bottom' }));
+}
+
+function onSignOut() {
+  // 结束 Logto 会话并回跳站点首页
+  signOut().catch((e) => snackbar({ message: e?.message || '退出失败', placement: 'bottom' }));
+}
 
 // ===== Flatpak 平台（系统 flatpak 本体）=====
 const platform = ref(null); // { installed, flatpak_version, package_manager }
@@ -121,6 +133,43 @@ function resetAll() {
 
 <template>
   <div class="manage-settings app-page settings-wrap">
+    <!-- 账号（Jumbotron 账号登录） -->
+    <div class="card">
+      <div class="card-body">
+        <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
+          <i class="bi bi-person-badge" aria-hidden="true"></i>账号
+        </h2>
+        <p class="text-body-secondary small mb-3">通过 Jumbotron 账号登录 FlatpakCN，同步你的身份与权限。</p>
+
+        <template v-if="authState.authenticated && authState.user">
+          <div class="d-flex align-items-center gap-3">
+            <i class="bi bi-person-circle fs-3 text-primary" aria-hidden="true"></i>
+            <div class="min-w-0 flex-grow-1">
+              <div class="fw-medium text-truncate">{{ authState.user.name || authState.user.username }}</div>
+              <div v-if="authState.user.email" class="small text-body-secondary text-truncate">
+                {{ authState.user.email }}
+              </div>
+            </div>
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-danger flex-shrink-0"
+              @click="onSignOut"
+            >
+              <i class="bi bi-box-arrow-right me-1" aria-hidden="true"></i>退出登录
+            </button>
+          </div>
+        </template>
+        <button
+          v-else
+          type="button"
+          class="btn btn-primary"
+          @click="onSignIn"
+        >
+          <i class="bi bi-box-arrow-in-right me-1" aria-hidden="true"></i>使用 Jumbotron 账号登录
+        </button>
+      </div>
+    </div>
+
     <!-- 服务连接状态：以下两个区块依赖本地服务，未连接时隐藏并显示提示 -->
     <template v-if="runtimeVersionState.status !== 'unknown'">
       <!-- Flatpak 平台 -->
@@ -350,5 +399,9 @@ function resetAll() {
 .theme-switch {
   gap: 0.5rem;
   flex-wrap: wrap;
+}
+
+.min-w-0 {
+  min-width: 0;
 }
 </style>

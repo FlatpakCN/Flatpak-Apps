@@ -11,6 +11,7 @@
  */
 
 import config from './config.js';
+import { getAccessToken } from './logto.js';
 
 // ---------------------------------------------------------------------------
 // 底层请求工具
@@ -18,6 +19,7 @@ import config from './config.js';
 
 /**
  * 基础 fetch 封装，自动拼接 /api/v2 前缀
+ * 已登录 Logto 时自动附加 Authorization: Bearer 头（未登录则匿名请求）
  * @param {string} path  - 以 / 开头的路径（如 /appstream）
  * @param {object} [options] - fetch 选项
  * @returns {Promise<any>}  JSON 响应 body
@@ -26,10 +28,11 @@ async function apiFetch(path, options = {}) {
   const base = config.apiBase.replace(/\/+$/, '');
   const prefix = base.endsWith('/api/v2') ? '' : '/api/v2';
   const url = `${base}${prefix}${path}`;
-  const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...options.headers },
-    ...options,
-  });
+  const { headers: extraHeaders, ...rest } = options;
+  const headers = { 'Content-Type': 'application/json', ...extraHeaders };
+  const token = await getAccessToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(url, { ...rest, headers });
   if (!res.ok) {
     throw new Error(`API ${res.status}: ${res.statusText}`);
   }
