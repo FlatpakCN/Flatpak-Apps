@@ -14,6 +14,7 @@ import AppCard from './AppCard.vue';
 import AppListSkeleton from './AppListSkeleton.vue';
 import CodeInput from './CodeInput.vue';
 import Carousel from './Carousel.vue';
+import Comments from './Comments.vue';
 
 const router = useRouter();
 const route = useRoute();
@@ -1000,6 +1001,11 @@ async function onRunClick() {
             </div>
           </div>
         </div>
+      </section>
+
+      <!-- 应用评论（按包名自动关联） -->
+      <section class="app-comments">
+        <Comments target-type="app" :target-key="appId" />
       </section>
     </template>
 
