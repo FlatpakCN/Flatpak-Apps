@@ -119,7 +119,7 @@ const hasMore = computed(() => comments.value.length < total.value);
 async function fetchComments(targetPage) {
   const base = config.apiBase.replace(/\/+$/, '');
   const res = await fetch(
-    `${base}/api/v2/comments?target_type=${encodeURIComponent(props.targetType)}&target_key=${encodeURIComponent(props.targetKey)}&page=${targetPage}&pageSize=${pageSize}`
+    `${base}/api/v2/comments?targetType=${encodeURIComponent(props.targetType)}&targetKey=${encodeURIComponent(props.targetKey)}&page=${targetPage}&pageSize=${pageSize}`
   );
   if (!res.ok) throw new Error('加载评论失败');
   const json = await res.json();
