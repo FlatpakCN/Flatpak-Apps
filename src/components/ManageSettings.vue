@@ -29,9 +29,13 @@ function onSignOut() {
   signOut().catch((e) => snackbar({ message: e?.message || '退出失败', placement: 'bottom' }));
 }
 
-// 前往账户中心修改昵称 / 密码（由 Jumbotron 账号托管）
-function openAccountCenter() {
-  window.open('https://auth.jumbotron.cn/account', '_blank', 'noopener');
+/**
+ * 前往 Jumbotron 账户中心的特定流程页
+ * 携带 redirect 参数：操作成功后自动返回本页（整页加载会重新拉取登录态）
+ */
+function openAccountCenter(path) {
+  const back = window.location.origin + window.location.pathname;
+  window.open(`https://auth.jumbotron.cn${path}?redirect=${encodeURIComponent(back)}`, '_blank', 'noopener');
 }
 
 // ===== Flatpak 平台（系统 flatpak 本体）=====
@@ -163,15 +167,20 @@ function resetAll() {
               <i class="bi bi-box-arrow-right me-1" aria-hidden="true"></i>退出登录
             </button>
           </div>
-          <!-- 账户中心：昵称 / 密码均由 Jumbotron 账号托管 -->
+          <!-- 账户中心：昵称 / 密码均由 Jumbotron 账号托管，直达对应流程页 -->
           <div class="mt-3 pt-3 border-top">
             <div class="small fw-medium mb-1">账号安全</div>
             <p class="text-body-secondary small mb-2">
-              昵称与密码由 Jumbotron 账号统一托管，前往账户中心修改后重新登录即可生效。
+              昵称与密码由 Jumbotron 账号统一托管，修改完成后重新登录（或稍后）自动生效。
             </p>
-            <button type="button" class="btn btn-sm btn-outline-secondary" @click="openAccountCenter">
-              <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>前往账户中心
-            </button>
+            <div class="d-flex gap-2 flex-wrap">
+              <button type="button" class="btn btn-sm btn-outline-secondary" @click="openAccountCenter('/account/profile')">
+                <i class="bi bi-pencil me-1" aria-hidden="true"></i>修改昵称
+              </button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" @click="openAccountCenter('/account/password')">
+                <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>修改密码
+              </button>
+            </div>
           </div>
         </template>
         <button
