@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router';
 // 首页保持同步加载（落地页要最快出内容），其余页面按需分包
 import BrowsePage from '../components/BrowsePage.vue';
-import { LOGTO_CALLBACK_PATH } from '../services/logto.js';
+import { LOGTO_CALLBACK_PATH, refreshAuth } from '../services/logto.js';
 
 const FilterPage = () => import('../components/FilterPage.vue');
 const ManagePage = () => import('../components/ManagePage.vue');
@@ -79,6 +79,11 @@ router.afterEach(() => {
 router.afterEach((to) => {
   const title = to.meta?.title || 'Flatpak Apps';
   document.title = `${title} | Flatpak Apps`;
+});
+
+// 切换页面时静默刷新登录态（在账户中心修改昵称/密码后切页即可同步，失败不闪断）
+router.afterEach((to, from) => {
+  if (to.path !== from.path) refreshAuth(true);
 });
 
 export default router;
