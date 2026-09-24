@@ -7,13 +7,11 @@ import AppFooter from './components/AppFooter.vue';
 import CodeInput from './components/CodeInput.vue';
 import TermView from './components/TermView.vue';
 import { authState } from './services/logto.js';
+import NotifPanel from './components/NotifPanel.vue';
 import {
   unreadCount,
-  notifications,
-  notificationsLoaded,
   fetchUnreadCount,
   fetchNotifications,
-  markNotificationsRead,
 } from './services/notifications.js';
 import {
   RUNTIME_INSTALL_COMMAND,
@@ -40,9 +38,13 @@ function dismissVersionWarning() {
 const router = useRouter();
 const route = useRoute();
 
-// ===== 通知铃铛（已登录显示；Apps 站未引入 Bootstrap JS，下拉面板手动实现） =====
+// ===== 通知（已登录显示；Apps 站未引入 Bootstrap JS，下拉面板手动实现） =====
+// 桌面端：顶栏铃铛下拉；移动端：右下角多功能 FAB（任务 / 通知）+ 悬浮通知面板
 const notifOpen = ref(false);
 const notifWrap = ref(null);
+const fabMenuOpen = ref(false);
+const mobileNotifOpen = ref(false);
+const fabWrap = ref(null);
 let notifTimer = null;
 
 function toggleNotif() {
@@ -52,51 +54,31 @@ function toggleNotif() {
 
 /** 点击面板外部时关闭（原生监听，配合 ref 判断归属） */
 function onDocClick(e) {
-  if (notifOpen.value && notifWrap.value && !notifWrap.value.contains(e.target)) {
-    notifOpen.value = false;
+  const inDesktop = notifWrap.value && notifWrap.value.contains(e.target);
+  const inFab = fabWrap.value && fabWrap.value.contains(e.target);
+  if (notifOpen.value && !inDesktop) notifOpen.value = false;
+  if (!inFab) {
+    fabMenuOpen.value = false;
+    if (mobileNotifOpen.value) mobileNotifOpen.value = false;
   }
 }
 
-function markAllRead() {
-  markNotificationsRead({ all: true });
+/** 移动端多功能 FAB：展开 / 收起菜单 */
+function toggleFabMenu() {
+  fabMenuOpen.value = !fabMenuOpen.value;
 }
 
-const NOTIF_TARGET_LABELS = { distro: '发行版配置', docs: '文档', app: '应用' };
-function targetLabel(type) {
-  return NOTIF_TARGET_LABELS[type] || '评论';
+/** 移动端菜单项：任务（打开服务状态抽屉，含任务队列与连接状态） */
+function openMobileTask() {
+  fabMenuOpen.value = false;
+  openStatusDialog();
 }
 
-/** 通知跳转地址：app 站内路由；distro/docs 跳主站 */
-function notificationLink(n) {
-  if (!n.targetType || !n.targetKey) return null;
-  if (n.targetType === 'app') return `/app/${encodeURIComponent(n.targetKey)}`;
-  if (n.targetType === 'distro') return `https://flatpak.cn/distro/${encodeURIComponent(n.targetKey)}`;
-  if (n.targetType === 'docs') return `https://flatpak.cn/docs/${encodeURIComponent(n.targetKey)}`;
-  return null;
-}
-
-function timeAgo(dateStr) {
-  const t = new Date(dateStr).getTime();
-  if (!Number.isFinite(t)) return '';
-  const diff = Math.floor((Date.now() - t) / 1000);
-  if (diff < 60) return '刚刚';
-  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`;
-  if (diff < 86400 * 30) return `${Math.floor(diff / 86400)} 天前`;
-  return new Date(dateStr).toLocaleDateString('zh-CN');
-}
-
-function openNotification(n) {
-  if (!n.isRead) markNotificationsRead({ ids: [n.id] });
-  const link = notificationLink(n);
-  notifOpen.value = false;
-  if (link) {
-    if (link.startsWith('http')) {
-      window.open(link, '_blank');
-    } else {
-      router.push(link);
-    }
-  }
+/** 移动端菜单项：通知（悬浮面板，铃铛带未读角标） */
+function openMobileNotif() {
+  fabMenuOpen.value = false;
+  mobileNotifOpen.value = true;
+  fetchNotifications();
 }
 
 function startNotifPolling() {
@@ -120,6 +102,8 @@ watch(
     else {
       stopNotifPolling();
       notifOpen.value = false;
+      fabMenuOpen.value = false;
+      mobileNotifOpen.value = false;
     }
   },
   { immediate: true }
@@ -227,14 +211,6 @@ onUnmounted(() => {
 const connectionStatus = useRuntimeStatus();
 const checkConnection = checkRuntime;
 const getApiBase = () => localStorage.getItem('runtime_api_base') || 'http://127.0.0.1:52013';
-
-/** 浮动按钮配色：连接中 / 已连接 / 版本过旧（橙色警示）/ 未连接 */
-const fabClass = computed(() => {
-  if (connectionStatus.value.checking) return 'btn-secondary';
-  if (runtimeVersionState.value.status === 'outdated') return 'btn-warning';
-  if (connectionStatus.value.ok) return 'btn-success';
-  return 'btn-danger';
-});
 
 /** 顶部导航栏内的状态按钮配色（蓝底上用浅色描边；版本过旧用橙黄，未连接用红色） */
 const statusButtonClass = computed(() => {
@@ -610,41 +586,7 @@ onUnmounted(() => {
             <i class="bi bi-bell" aria-hidden="true"></i>
             <span v-if="unreadCount > 0 && !notifOpen" class="badge rounded-pill bg-danger notif-badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
           </button>
-          <div v-if="notifOpen" class="notif-menu">
-            <div class="d-flex align-items-center notif-header">
-              <span class="fw-semibold">通知</span>
-              <button v-if="unreadCount > 0" type="button" class="btn btn-sm btn-link text-decoration-none ms-auto p-0" @click="markAllRead">全部已读</button>
-            </div>
-            <div class="notif-list">
-              <template v-if="notifications.length > 0">
-                <button
-                  v-for="n in notifications"
-                  :key="n.id"
-                  type="button"
-                  class="notif-item"
-                  :class="{ 'is-unread': !n.isRead }"
-                  @click="openNotification(n)"
-                >
-                  <img v-if="n.actor?.avatar" :src="n.actor.avatar" alt="" class="notif-avatar">
-                  <i v-else :class="['bi', n.type === 'mention' ? 'bi-at' : 'bi-chat-left-text', 'notif-icon']" aria-hidden="true"></i>
-                  <div class="notif-body">
-                    <div class="notif-text">
-                      <strong>{{ n.actor?.displayName || '有人' }}</strong>{{ n.type === 'mention' ? ' 在评论中提到了你' : ' 回复了你的评论' }}
-                    </div>
-                    <div class="notif-excerpt text-truncate">{{ n.excerpt }}</div>
-                    <div class="notif-meta">
-                      <span>{{ targetLabel(n.targetType) }}</span>
-                      <span class="ms-auto">{{ timeAgo(n.createdAt) }}</span>
-                    </div>
-                  </div>
-                  <span v-if="!n.isRead" class="notif-dot" title="未读"></span>
-                </button>
-              </template>
-              <div v-else class="text-center text-body-secondary py-4 small">
-                {{ notificationsLoaded ? '暂无通知' : '加载中...' }}
-              </div>
-            </div>
-          </div>
+          <NotifPanel v-if="notifOpen" class="notif-dropdown" @navigate="notifOpen = false" />
         </div>
 
         <button
@@ -708,17 +650,39 @@ onUnmounted(() => {
       </div>
     </nav>
 
-    <!-- 移动端浮动按钮：运行时状态 -->
-    <button
-      type="button"
-      class="btn rounded-circle shadow status-fab d-md-none"
-      :class="fabClass"
-      :title="statusText"
-      :aria-label="statusText"
-      @click="openStatusDialog"
-    >
-      <i :class="['bi', statusIconName, { spinning: connectionStatus.checking }]" aria-hidden="true"></i>
-    </button>
+    <!-- 移动端多功能浮动按钮：点击弹出「任务 / 通知」菜单 -->
+    <div ref="fabWrap" class="d-md-none">
+      <!-- 向上弹出菜单 -->
+      <div v-if="fabMenuOpen" class="fab-menu">
+        <button type="button" class="fab-action" @click="openMobileTask">
+          <span class="fab-action__label">任务</span>
+          <span class="fab-action__icon position-relative">
+            <i class="bi bi-list-task" aria-hidden="true"></i>
+          </span>
+        </button>
+        <button type="button" class="fab-action" @click="openMobileNotif">
+          <span class="fab-action__label">通知</span>
+          <span class="fab-action__icon position-relative">
+            <i class="bi bi-bell" aria-hidden="true"></i>
+            <span v-if="unreadCount > 0" class="badge rounded-pill bg-danger fab-notif-badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
+          </span>
+        </button>
+      </div>
+
+      <!-- 悬浮通知面板 -->
+      <NotifPanel v-if="mobileNotifOpen" class="notif-panel-mobile" @navigate="mobileNotifOpen = false" />
+
+      <!-- FAB 主按钮：品牌蓝，展开时旋转为 × -->
+      <button
+        type="button"
+        class="btn rounded-circle shadow status-fab"
+        :class="{ 'is-open': fabMenuOpen }"
+        aria-label="快捷菜单"
+        @click="toggleFabMenu"
+      >
+        <i class="bi bi-plus-lg fab-icon" aria-hidden="true"></i>
+      </button>
+    </div>
 
     <!-- 服务状态右侧抽屉（替代模态框，更清晰） -->
     <div
@@ -1019,98 +983,20 @@ onUnmounted(() => {
   line-height: 1.2;
 }
 
-.notif-menu {
+/* 通知面板定位：桌面顶栏下拉 / 移动端 FAB 上方悬浮（面板基础样式在 NotifPanel 组件内） */
+.notif-dropdown {
   position: absolute;
   right: 0;
   top: calc(100% + 0.5rem);
-  width: 320px;
-  max-width: calc(100vw - 2rem);
-  background: var(--bs-body-bg);
-  color: var(--bs-body-color);
-  border-radius: 0.6rem;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
   z-index: 1050;
-  overflow: hidden;
 }
 
-.notif-header {
-  padding: 0.65rem 1rem;
-  border-bottom: 1px solid var(--bs-border-color);
-}
-
-.notif-list {
-  max-height: 380px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.notif-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.6rem;
-  width: 100%;
-  padding: 0.65rem 1rem;
-  background: none;
-  border: none;
-  border-bottom: 1px solid var(--bs-border-color);
-  text-align: left;
-  font-size: 0.875rem;
-  color: var(--bs-body-color);
-}
-.notif-item:last-child {
-  border-bottom: none;
-}
-.notif-item:hover {
-  background: var(--bs-tertiary-bg);
-}
-.notif-item.is-unread {
-  background: var(--bs-secondary-bg);
-}
-
-.notif-avatar {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  object-fit: cover;
-  flex-shrink: 0;
-  margin-top: 2px;
-  background: var(--bs-secondary-bg);
-}
-
-.notif-icon {
-  font-size: 1.25rem;
-  color: var(--bs-secondary-color);
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-
-.notif-body {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.notif-text {
-  line-height: 1.4;
-}
-.notif-excerpt {
-  color: var(--bs-secondary-color);
-  margin-top: 2px;
-}
-.notif-meta {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: var(--bs-tertiary-color);
-  font-size: 0.75rem;
-  margin-top: 4px;
-}
-
-.notif-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #dc3545;
-  flex-shrink: 0;
-  margin-top: 6px;
+.notif-panel-mobile {
+  position: fixed;
+  right: 1rem;
+  bottom: calc(var(--app-bottom-nav-height) + 1rem + 3.75rem);
+  z-index: 1041;
+  animation: fabMenuIn 0.15s ease;
 }
 
 /* 移动端底部导航：与顶栏共用品牌蓝配色，但高度用自己的变量
@@ -1160,7 +1046,8 @@ onUnmounted(() => {
   line-height: 1;
 }
 
-/* 浮动状态按钮（移动端，位于底部导航之上） */
+/* 浮动多功能按钮（移动端，位于底部导航之上）：品牌蓝入口，
+   点击弹出「任务 / 通知」菜单，展开时 + 旋转为 ×；连接状态在任务抽屉内查看 */
 .status-fab {
   position: fixed;
   right: 1rem;
@@ -1173,6 +1060,71 @@ onUnmounted(() => {
   justify-content: center;
   padding: 0;
   font-size: 1.25rem;
+  background: var(--app-primary);
+  border-color: var(--app-primary);
+  color: #fff;
+}
+.status-fab:hover {
+  background: var(--app-primary);
+  border-color: var(--app-primary);
+  color: #fff;
+  filter: brightness(1.08);
+}
+.status-fab .fab-icon {
+  transition: transform 0.2s ease;
+}
+.status-fab.is-open .fab-icon {
+  transform: rotate(135deg);
+}
+
+/* FAB 向上弹出菜单：白色胶囊按钮（文字 + 图标） */
+.fab-menu {
+  position: fixed;
+  right: 1rem;
+  bottom: calc(var(--app-bottom-nav-height) + 1rem + 3.75rem);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.6rem;
+  z-index: 1040;
+}
+
+.fab-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.9rem;
+  border: none;
+  border-radius: 2rem;
+  background: var(--bs-body-bg);
+  color: var(--bs-body-color);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
+  font-size: 0.9rem;
+  animation: fabMenuIn 0.15s ease;
+}
+.fab-action__icon {
+  font-size: 1rem;
+  line-height: 1;
+  display: inline-flex;
+}
+.fab-action__icon .badge {
+  position: absolute;
+  top: -0.5rem;
+  right: -0.7rem;
+  font-size: 0.6rem;
+  padding: 0.15rem 0.3rem;
+  line-height: 1.2;
+}
+
+@keyframes fabMenuIn {
+  from {
+    opacity: 0;
+    transform: translateY(0.4rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* 连接状态区域 */
