@@ -64,8 +64,12 @@ function onDocClick(e) {
   }
 }
 
-/** 移动端多功能 FAB：展开 / 收起菜单 */
+/** 移动端浮动按钮：已登录展开多功能菜单（任务 / 通知）；未登录直达任务列表抽屉 */
 function toggleFabMenu() {
+  if (!authState.value.authenticated) {
+    openStatusDialog();
+    return;
+  }
   fabMenuOpen.value = !fabMenuOpen.value;
 }
 
@@ -659,8 +663,9 @@ onUnmounted(() => {
       </div>
     </nav>
 
-    <!-- 移动端多功能浮动按钮：点击弹出「任务 / 通知」菜单 -->
-    <div ref="fabWrap" class="d-md-none">
+    <!-- 移动端浮动按钮（仅运行时已连接时显示）：
+         已登录点击弹出「任务 / 通知」菜单，未登录点击直达任务列表抽屉 -->
+    <div v-if="connectionStatus.ok" ref="fabWrap" class="d-md-none">
       <!-- 向上弹出菜单 -->
       <div v-if="fabMenuOpen" class="fab-menu">
         <button type="button" class="fab-action" @click="openMobileTask">
@@ -678,15 +683,16 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <!-- FAB 主按钮：品牌蓝，展开时旋转为 × -->
+      <!-- FAB 主按钮：品牌蓝，已登录展开时 + 旋转为 ×；未登录为任务列表图标 -->
       <button
         type="button"
         class="btn rounded-circle shadow status-fab"
         :class="{ 'is-open': fabMenuOpen }"
-        aria-label="快捷菜单"
+        :aria-label="authState.authenticated ? '快捷菜单' : '任务列表'"
         @click="toggleFabMenu"
       >
-        <i class="bi bi-plus-lg fab-icon" aria-hidden="true"></i>
+        <i v-if="authState.authenticated" class="bi bi-plus-lg fab-icon" aria-hidden="true"></i>
+        <i v-else class="bi bi-list-task" aria-hidden="true"></i>
       </button>
     </div>
 
