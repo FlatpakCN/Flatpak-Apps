@@ -302,7 +302,7 @@ function resetAll() {
           class="btn btn-primary"
           @click="onSignIn"
         >
-          <i class="bi bi-box-arrow-in-right me-1" aria-hidden="true"></i>使用 Jumbotron 账号登录
+          <i class="bi bi-box-arrow-in-right me-1" aria-hidden="true"></i>使用 Jumbotron 账号登录 / 注册
         </button>
       </div>
     </div>
