@@ -8,10 +8,12 @@ import CodeInput from './components/CodeInput.vue';
 import TermView from './components/TermView.vue';
 import { authState } from './services/logto.js';
 import NotifPanel from './components/NotifPanel.vue';
+import NotifList from './components/NotifList.vue';
 import {
   unreadCount,
   fetchUnreadCount,
   fetchNotifications,
+  markNotificationsRead,
 } from './services/notifications.js';
 import {
   RUNTIME_INSTALL_COMMAND,
@@ -39,11 +41,11 @@ const router = useRouter();
 const route = useRoute();
 
 // ===== 通知（已登录显示；Apps 站未引入 Bootstrap JS，下拉面板手动实现） =====
-// 桌面端：顶栏铃铛下拉；移动端：右下角多功能 FAB（任务 / 通知）+ 悬浮通知面板
+// 桌面端：顶栏铃铛下拉；移动端：右下角多功能 FAB（任务 / 通知），通知为右侧抽屉
 const notifOpen = ref(false);
 const notifWrap = ref(null);
 const fabMenuOpen = ref(false);
-const mobileNotifOpen = ref(false);
+const notifDrawerOpen = ref(false);
 const fabWrap = ref(null);
 let notifTimer = null;
 
@@ -59,7 +61,6 @@ function onDocClick(e) {
   if (notifOpen.value && !inDesktop) notifOpen.value = false;
   if (!inFab) {
     fabMenuOpen.value = false;
-    if (mobileNotifOpen.value) mobileNotifOpen.value = false;
   }
 }
 
@@ -74,11 +75,19 @@ function openMobileTask() {
   openStatusDialog();
 }
 
-/** 移动端菜单项：通知（悬浮面板，铃铛带未读角标） */
+/** 移动端菜单项：通知（右侧抽屉，与任务列表抽屉同款交互，铃铛带未读角标） */
 function openMobileNotif() {
   fabMenuOpen.value = false;
-  mobileNotifOpen.value = true;
+  notifDrawerOpen.value = true;
   fetchNotifications();
+}
+
+function closeNotifDrawer() {
+  notifDrawerOpen.value = false;
+}
+
+function markAllRead() {
+  markNotificationsRead({ all: true });
 }
 
 function startNotifPolling() {
@@ -103,7 +112,7 @@ watch(
       stopNotifPolling();
       notifOpen.value = false;
       fabMenuOpen.value = false;
-      mobileNotifOpen.value = false;
+      notifDrawerOpen.value = false;
     }
   },
   { immediate: true }
@@ -669,9 +678,6 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <!-- 悬浮通知面板 -->
-      <NotifPanel v-if="mobileNotifOpen" class="notif-panel-mobile" @navigate="mobileNotifOpen = false" />
-
       <!-- FAB 主按钮：品牌蓝，展开时旋转为 × -->
       <button
         type="button"
@@ -842,6 +848,47 @@ onUnmounted(() => {
       @click="closeStatusDialog"
     ></div>
 
+    <!-- 通知右侧抽屉（移动端，与任务列表抽屉同款交互） -->
+    <div
+      class="status-drawer"
+      :class="{ open: notifDrawerOpen }"
+      role="dialog"
+      aria-modal="true"
+      aria-label="通知"
+    >
+      <!-- 抽屉头部 -->
+      <div class="status-drawer__header d-flex align-items-center gap-2">
+        <i class="bi bi-bell" aria-hidden="true"></i>
+        <span class="fw-semibold">通知</span>
+        <div class="ms-auto d-flex align-items-center gap-3">
+          <button
+            v-if="unreadCount > 0"
+            type="button"
+            class="btn btn-sm btn-link text-decoration-none p-0"
+            @click="markAllRead"
+          >全部已读</button>
+          <button
+            type="button"
+            class="btn-close"
+            aria-label="关闭"
+            @click="closeNotifDrawer"
+          ></button>
+        </div>
+      </div>
+
+      <!-- 抽屉内容（滚动区） -->
+      <div class="status-drawer__body notif-drawer-body">
+        <NotifList @navigate="closeNotifDrawer" />
+      </div>
+    </div>
+
+    <!-- 通知抽屉遮罩 -->
+    <div
+      v-if="notifDrawerOpen"
+      class="status-drawer__backdrop"
+      @click="closeNotifDrawer"
+    ></div>
+
     <!-- 非 Linux 系统提示对话框（仅提示一次） -->
     <AppModal
       v-model="systemNoticeDialog"
@@ -965,13 +1012,19 @@ onUnmounted(() => {
   --bs-btn-focus-shadow-rgb: 255, 255, 255;
 }
 
-/* ===== 通知铃铛 ===== */
+/* ===== 通知铃铛（PC 端无描边，与顶栏融合） ===== */
 .app-navbar__bell {
   width: 2.25rem;
   height: 2.25rem;
   padding: 0;
   font-size: 1.05rem;
   border-radius: 0.5rem;
+  border: none;
+  color: #fff;
+}
+.app-navbar__bell:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
 }
 
 .notif-badge {
@@ -983,7 +1036,7 @@ onUnmounted(() => {
   line-height: 1.2;
 }
 
-/* 通知面板定位：桌面顶栏下拉 / 移动端 FAB 上方悬浮（面板基础样式在 NotifPanel 组件内） */
+/* 通知面板定位：桌面顶栏下拉（面板基础样式在 NotifPanel 组件内） */
 .notif-dropdown {
   position: absolute;
   right: 0;
@@ -991,12 +1044,12 @@ onUnmounted(() => {
   z-index: 1050;
 }
 
-.notif-panel-mobile {
-  position: fixed;
-  right: 1rem;
-  bottom: calc(var(--app-bottom-nav-height) + 1rem + 3.75rem);
-  z-index: 1041;
-  animation: fabMenuIn 0.15s ease;
+/* 通知抽屉：内容区不留白，通知项通栏显示；列表不限高，由抽屉内容区统一滚动 */
+.notif-drawer-body {
+  padding: 0;
+}
+.notif-drawer-body :deep(.notif-list) {
+  max-height: none;
 }
 
 /* 移动端底部导航：与顶栏共用品牌蓝配色，但高度用自己的变量
