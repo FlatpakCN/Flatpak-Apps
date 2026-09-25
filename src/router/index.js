@@ -8,6 +8,7 @@ const ManagePage = () => import('../components/ManagePage.vue');
 const AppDetail = () => import('../components/AppDetail.vue');
 const AboutPage = () => import('../components/AboutPage.vue');
 const AuthCallback = () => import('../components/AuthCallback.vue');
+const NotFoundPage = () => import('../components/NotFoundPage.vue');
 
 const routes = [
   {
@@ -60,6 +61,13 @@ const routes = [
     name: 'about',
     component: AboutPage,
     meta: { title: '关于' },
+  },
+  {
+    // 兜底：所有未匹配路径统一进入 404 页
+    path: '/:pathMatch(.*)*',
+    name: 'not-found',
+    component: NotFoundPage,
+    meta: { title: '页面不存在' },
   },
 ];
 

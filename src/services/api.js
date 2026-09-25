@@ -34,7 +34,9 @@ async function apiFetch(path, options = {}) {
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(url, { ...rest, headers });
   if (!res.ok) {
-    throw new Error(`API ${res.status}: ${res.statusText}`);
+    const err = new Error(`API ${res.status}: ${res.statusText}`);
+    err.status = res.status;
+    throw err;
   }
   return res.json();
 }

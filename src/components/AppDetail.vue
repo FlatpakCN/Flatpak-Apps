@@ -19,11 +19,22 @@ import Comments from './Comments.vue';
 const router = useRouter();
 const route = useRoute();
 const {
-  data: app, loading, error, fetchDetail
+  data: app, loading, error, errorStatus, fetchDetail
 } = useAppstream();
 const commandDialogOpen = ref(false);
 
 const appId = computed(() => route.params.appId);
+
+/** 是否为「应用不存在」的 404（区别于网络/服务器错误） */
+const isNotFound = computed(() => errorStatus.value === 404);
+
+/** 404 页操作：用 app ID 作关键词去搜索，或返回首页 */
+function goSearch() {
+  router.push({ path: '/search', query: { keyword: appId.value, page: 1 } });
+}
+function goHome() {
+  router.push('/');
+}
 const connectionOk = ref(false);
 const isInstalled = ref(false);
 /** 已安装应用所在的安装范围（"user"|"system"|""），卸载时携带以定位正确的安装 */
@@ -160,6 +171,8 @@ async function loadApp() {
     if (appTitle) {
       document.title = `${appTitle}${appSummary ? ` - ${appSummary}` : ''} | Flatpak Apps`;
     }
+  } else if (error.value) {
+    document.title = `${isNotFound.value ? '应用未找到' : '加载失败'} | Flatpak Apps`;
   }
 
   // 检查运行时连接和安装状态
@@ -635,6 +648,27 @@ async function onRunClick() {
 
       <span class="visually-hidden">加载中...</span>
     </template>
+
+    <!-- 404：应用不存在 -->
+    <div v-else-if="isNotFound" class="notfound-state text-center py-5">
+      <div class="notfound-card">
+        <div class="notfound-code" aria-hidden="true">404</div>
+        <i class="bi bi-box-seam notfound-icon d-block mb-3" aria-hidden="true"></i>
+        <h1 class="h5 mb-2">未找到该应用</h1>
+        <p class="text-body-secondary mb-1">
+          应用 <code class="notfound-appid">{{ appId }}</code> 可能不存在、已下架，或尚未被收录
+        </p>
+        <p class="text-body-secondary small mb-4">链接可能有误，也可以搜索类似的应用</p>
+        <div class="d-flex justify-content-center gap-2 flex-wrap">
+          <button type="button" class="btn btn-primary" @click="goSearch">
+            <i class="bi bi-search me-1" aria-hidden="true"></i>搜索相关应用
+          </button>
+          <button type="button" class="btn btn-outline-primary" @click="goHome">
+            <i class="bi bi-house me-1" aria-hidden="true"></i>返回首页
+          </button>
+        </div>
+      </div>
+    </div>
 
     <!-- 错误 -->
     <div v-else-if="error" class="empty-state text-center py-5">
@@ -1273,6 +1307,35 @@ async function onRunClick() {
 .empty-icon {
   font-size: 3rem;
   opacity: 0.4;
+}
+
+/* 404：应用不存在 */
+.notfound-card {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 3rem 1.5rem;
+  border-radius: var(--app-radius);
+  box-shadow: var(--app-shadow);
+}
+.notfound-code {
+  font-size: clamp(3.5rem, 14vw, 5.5rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  color: var(--bs-primary);
+  opacity: 0.22;
+}
+.notfound-icon {
+  font-size: 2.5rem;
+  opacity: 0.45;
+}
+.notfound-appid {
+  color: var(--bs-body-color);
+  background: var(--bs-secondary-bg);
+  padding: 0.1rem 0.4rem;
+  border-radius: 0.35rem;
+  font-size: 0.85em;
+  word-break: break-all;
 }
 
 /* 顶部信息卡：边框、阴影与圆角同 AppCard 保持一致（AppCard 已去边框） */

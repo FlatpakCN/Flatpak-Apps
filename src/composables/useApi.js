@@ -70,21 +70,25 @@ export function useAppstream() {
   const data = ref(null);
   const loading = ref(false);
   const error = ref(null);
+  /** 最近一次请求失败的 HTTP 状态码（如 404），成功或网络错误时为 null */
+  const errorStatus = ref(null);
 
   async function fetchDetail(appId, locale = 'zh') {
     loading.value = true;
     error.value = null;
+    errorStatus.value = null;
     data.value = null;
     try {
       data.value = await api.fetchAppstream(appId, locale);
     } catch (e) {
       error.value = e.message || '获取应用详情失败';
+      errorStatus.value = e.status ?? null;
     } finally {
       loading.value = false;
     }
   }
 
-  return { data, loading, error, fetchDetail };
+  return { data, loading, error, errorStatus, fetchDetail };
 }
 
 // ===========================================================================
