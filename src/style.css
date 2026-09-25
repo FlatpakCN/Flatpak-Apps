@@ -618,3 +618,13 @@ a {
   background: rgba(0, 0, 0, 0.35);
   z-index: 1040;
 }
+
+/* 抽屉遮罩淡入淡出（与 App.vue 中 Transition name="drawer-fade" 配合） */
+.drawer-fade-enter-active,
+.drawer-fade-leave-active {
+  transition: opacity 0.2s ease;
+}
+.drawer-fade-enter-from,
+.drawer-fade-leave-to {
+  opacity: 0;
+}

@@ -847,12 +847,14 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 抽屉遮罩 -->
-    <div
-      v-if="statusDialog"
-      class="status-drawer__backdrop"
-      @click="closeStatusDialog"
-    ></div>
+    <!-- 抽屉遮罩（淡入淡出） -->
+    <Transition name="drawer-fade">
+      <div
+        v-if="statusDialog"
+        class="status-drawer__backdrop"
+        @click="closeStatusDialog"
+      ></div>
+    </Transition>
 
     <!-- 通知右侧抽屉（移动端，与任务列表抽屉同款交互） -->
     <div
@@ -888,12 +890,14 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 通知抽屉遮罩 -->
-    <div
-      v-if="notifDrawerOpen"
-      class="status-drawer__backdrop"
-      @click="closeNotifDrawer"
-    ></div>
+    <!-- 通知抽屉遮罩（淡入淡出） -->
+    <Transition name="drawer-fade">
+      <div
+        v-if="notifDrawerOpen"
+        class="status-drawer__backdrop"
+        @click="closeNotifDrawer"
+      ></div>
+    </Transition>
 
     <!-- 非 Linux 系统提示对话框（仅提示一次） -->
     <AppModal

@@ -69,45 +69,84 @@ onBeforeUnmount(unlockBody);
 
 <template>
   <Teleport to="body">
-    <div
-      v-if="modelValue"
-      class="modal app-modal show d-block"
-      tabindex="-1"
-      role="dialog"
-      aria-modal="true"
-      :aria-labelledby="titleId"
-      @click.self="closeOnOverlayClick && close()"
-    >
+    <Transition name="app-modal">
       <div
-        class="modal-dialog"
-        :class="[size, dialogClass, { 'modal-dialog-centered': centered, 'modal-dialog-scrollable': scrollable }]"
+        v-if="modelValue"
+        class="modal app-modal show d-block"
+        tabindex="-1"
+        role="dialog"
+        aria-modal="true"
+        :aria-labelledby="titleId"
+        @click.self="closeOnOverlayClick && close()"
       >
-        <div class="modal-content">
-          <div class="modal-header">
-            <h5 class="modal-title d-flex align-items-center gap-2 text-break" :id="titleId">
-              <i v-if="icon" :class="['bi', icon]"></i>
-              <slot name="headline">{{ headline }}</slot>
-            </h5>
-            <button
-              v-if="!hideClose"
-              type="button"
-              class="btn-close"
-              aria-label="关闭"
-              @click="close"
-            ></button>
-          </div>
+        <div
+          class="modal-dialog"
+          :class="[size, dialogClass, { 'modal-dialog-centered': centered, 'modal-dialog-scrollable': scrollable }]"
+        >
+          <div class="modal-content">
+            <div class="modal-header">
+              <h5 class="modal-title d-flex align-items-center gap-2 text-break" :id="titleId">
+                <i v-if="icon" :class="['bi', icon]"></i>
+                <slot name="headline">{{ headline }}</slot>
+              </h5>
+              <button
+                v-if="!hideClose"
+                type="button"
+                class="btn-close"
+                aria-label="关闭"
+                @click="close"
+              ></button>
+            </div>
 
-          <div class="modal-body">
-            <slot />
-          </div>
+            <div class="modal-body">
+              <slot />
+            </div>
 
-          <div v-if="slots.footer" class="modal-footer">
-            <slot name="footer" />
+            <div v-if="slots.footer" class="modal-footer">
+              <slot name="footer" />
+            </div>
           </div>
         </div>
       </div>
-    </div>
+    </Transition>
 
-    <div v-if="modelValue" class="modal-backdrop show"></div>
+    <Transition name="app-modal-backdrop">
+      <div v-if="modelValue" class="modal-backdrop show"></div>
+    </Transition>
   </Teleport>
 </template>
+
+<!-- 渐入渐出动画：全局样式（Teleport 到 body，Transition 类不做 scoped） -->
+<style>
+.app-modal-enter-active,
+.app-modal-leave-active {
+  transition: opacity 0.2s ease;
+}
+.app-modal-enter-from,
+.app-modal-leave-to {
+  opacity: 0;
+}
+.app-modal-enter-active .modal-dialog {
+  transition: transform 0.25s ease, opacity 0.2s ease;
+}
+.app-modal-leave-active .modal-dialog {
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+.app-modal-enter-from .modal-dialog {
+  transform: translateY(-16px);
+  opacity: 0;
+}
+.app-modal-leave-to .modal-dialog {
+  transform: translateY(-8px);
+  opacity: 0;
+}
+
+.app-modal-backdrop-enter-active,
+.app-modal-backdrop-leave-active {
+  transition: opacity 0.2s ease;
+}
+.app-modal-backdrop-enter-from,
+.app-modal-backdrop-leave-to {
+  opacity: 0;
+}
+</style>
