@@ -6,7 +6,6 @@ import { LOGTO_CALLBACK_PATH, refreshAuth } from '../services/logto.js';
 const FilterPage = () => import('../components/FilterPage.vue');
 const ManagePage = () => import('../components/ManagePage.vue');
 const AppDetail = () => import('../components/AppDetail.vue');
-const AboutPage = () => import('../components/AboutPage.vue');
 const AuthCallback = () => import('../components/AuthCallback.vue');
 const NotFoundPage = () => import('../components/NotFoundPage.vue');
 
@@ -57,12 +56,6 @@ const routes = [
     meta: { title: '' }, // 在 AppDetail.vue 中动态设置
   },
   {
-    path: '/about',
-    name: 'about',
-    component: AboutPage,
-    meta: { title: '关于' },
-  },
-  {
     // 兜底：所有未匹配路径统一进入 404 页
     path: '/:pathMatch(.*)*',
     name: 'not-found',
@@ -74,6 +67,14 @@ const routes = [
 const router = createRouter({
   history: createWebHistory(),
   routes,
+});
+
+// 关于页已合并至主站（flatpak.cn/about），旧链接无缝外跳，避免 404
+router.beforeEach((to) => {
+  if (to.path === '/about') {
+    window.location.replace('https://flatpak.cn/about');
+    return false;
+  }
 });
 
 // 每次切换路由（含同页面内的分类 / 翻页 / 搜索词变化）都把内容区滚回顶部。

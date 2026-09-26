@@ -370,6 +370,7 @@ function resetAll() {
         </h2>
         <p class="text-body-secondary small mb-3">
           FlatpakCN 服务的当前版本与兼容状态（最低兼容 {{ MIN_RUNTIME_VERSION }}）。
+          服务为开源软件，仅在本地监听，不会上传您的个人数据。
         </p>
 
         <div class="d-flex align-items-center gap-2 mb-1">

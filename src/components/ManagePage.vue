@@ -76,6 +76,9 @@ watch(
             应用安装、卸载与远程仓库管理都依赖本机 FlatpakCN 服务。在终端执行以下命令即可一键安装并开机自启：
           </p>
           <CodeInput :code="RUNTIME_INSTALL_COMMAND" label="安装 FlatpakCN 服务的命令" />
+          <p class="mb-0 text-body-secondary small">
+            FlatpakCN 服务为开源软件，仅在本地监听，不会上传您的个人数据。
+          </p>
         </div>
       </div>
 

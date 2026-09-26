@@ -828,6 +828,9 @@ async function onRunClick() {
             </p>
             <p class="text-body-secondary small mb-2">在终端执行以下命令即可一键安装并开机自启：</p>
             <CodeInput :code="runtimeInstallCommand" label="安装 FlatpakCN 服务" />
+            <p class="text-body-secondary small mb-0 mt-2">
+              FlatpakCN 服务为开源软件，仅在本地监听，不会上传您的个人数据。
+            </p>
           </div>
         </template>
       </AppModal>

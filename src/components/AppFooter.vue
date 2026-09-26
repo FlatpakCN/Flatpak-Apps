@@ -6,7 +6,8 @@ const navLinks = [
   { label: '分类筛选', icon: 'bi-funnel', to: '/filter/all' },
   { label: '搜索', icon: 'bi-search', to: '/search' },
   { label: '应用管理', icon: 'bi-gear', to: '/manage/apps' },
-  { label: '关于本站', icon: 'bi-info-circle', to: '/about' },
+  // 关于页已合并至主站，此处外链跳转
+  { label: '关于本站', icon: 'bi-info-circle', href: 'https://flatpak.cn/about', external: true },
 ];
 
 const relatedLinks = [
@@ -54,10 +55,21 @@ const beian = {
               <!-- 标题不用 h 标签：避免破坏页面标题层级顺序（heading-order 审计项） -->
               <div class="footer-title">导航</div>
               <ul class="list-unstyled mb-0">
-                <li v-for="link in navLinks" :key="link.to">
-                  <router-link :to="link.to" class="footer-link">
+                <li v-for="link in navLinks" :key="link.to || link.href">
+                  <!-- 站内路由链接 -->
+                  <router-link v-if="link.to" :to="link.to" class="footer-link">
                     <i :class="['bi', link.icon, 'me-2']" aria-hidden="true"></i>{{ link.label }}
                   </router-link>
+                  <!-- 外部链接 -->
+                  <a
+                    v-else
+                    :href="link.href"
+                    class="footer-link"
+                    :target="link.external ? '_blank' : undefined"
+                    :rel="link.external ? 'noopener' : undefined"
+                  >
+                    <i :class="['bi', link.icon, 'me-2']" aria-hidden="true"></i>{{ link.label }}
+                  </a>
                 </li>
               </ul>
             </div>

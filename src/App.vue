@@ -804,6 +804,9 @@ onUnmounted(() => {
             </p>
         <p class="small text-body-secondary mb-2">在终端执行以下命令即可一键安装并开机自启：</p>
         <CodeInput :code="installCommand" label="安装命令" />
+        <p class="small text-body-secondary mb-0 mt-2">
+          FlatpakCN 服务为开源软件，仅在本地监听，不会上传您的个人数据。
+        </p>
       </div>
 
       <!-- 任务列表（超出抽屉可视高度时内部滚动） -->
