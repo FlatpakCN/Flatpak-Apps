@@ -41,6 +41,29 @@ function dismissVersionWarning() {
 const qqNoticeDismissed = ref(false);
 const qqNoticeDialog = ref(false);
 
+// ===== Cookie 隐私提示（首次访问显示，同意后本地记住不再弹出；政策页在主站） =====
+const COOKIE_NOTICE_KEY = 'cookie_notice_dismissed';
+
+function hasCookieNoticeDismissed() {
+  try {
+    return !!localStorage.getItem(COOKIE_NOTICE_KEY);
+  } catch {
+    // 存储不可用（如隐私模式）时每次会话内提示一次
+    return false;
+  }
+}
+
+const cookieNoticeDismissed = ref(hasCookieNoticeDismissed());
+
+function dismissCookieNotice() {
+  cookieNoticeDismissed.value = true;
+  try {
+    localStorage.setItem(COOKIE_NOTICE_KEY, '1');
+  } catch {
+    // 忽略持久化失败，仅本次会话不再提示
+  }
+}
+
 const router = useRouter();
 const route = useRoute();
 
@@ -958,6 +981,17 @@ onUnmounted(() => {
       </div>
     </AppModal>
 
+    <!-- Cookie 隐私提示条（Bootstrap Alert，首次访问显示，政策页在主站） -->
+    <div v-if="!cookieNoticeDismissed" class="alert alert-primary cookie-notice" role="alert">
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <span class="small">
+          <i class="bi bi-cookie me-1" aria-hidden="true"></i>我们使用 Cookie 与本地存储保持登录状态并改善浏览体验。
+          继续访问即表示同意<a href="https://flatpak.cn/privacy" target="_blank" rel="noopener" class="alert-link text-decoration-none">隐私政策</a>。
+        </span>
+        <button type="button" class="btn-close flex-shrink-0 ms-auto" aria-label="关闭" @click="dismissCookieNotice"></button>
+      </div>
+    </div>
+
     <!-- 实时日志面板：从状态抽屉底部滑出（点击任务「日志」时展开） -->
     <div class="task-log-panel" :class="{ open: terminalOpen }" role="region" aria-label="任务日志">
       <div class="d-flex align-items-center gap-2 px-3 py-2 border-bottom flex-shrink-0">
@@ -1260,6 +1294,23 @@ onUnmounted(() => {
   max-width: 100%;
   height: auto;
   border-radius: 0.75rem;
+}
+
+/* Cookie 隐私提示条：Bootstrap Alert 底部悬浮（alert 语义变量自动适配深色模式）；
+   移动端抬高避开底部导航，z-index 低于抽屉(1045)/模态框(1055) */
+.cookie-notice {
+  position: fixed;
+  left: 0.75rem;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  z-index: 1035;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.16);
+}
+
+@media (max-width: 767.98px) {
+  .cookie-notice {
+    bottom: calc(var(--app-bottom-nav-height) + 0.75rem);
+  }
 }
 
 /* 任务日志面板：吸附在状态抽屉（26rem，最大 92vw）内底部，打开时向上滑出 */

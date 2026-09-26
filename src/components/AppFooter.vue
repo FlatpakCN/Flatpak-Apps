@@ -14,6 +14,7 @@ const relatedLinks = [
   { label: 'Flatpak 官网', icon: 'bi-arrow-up-right', href: 'https://flatpak.org/', external: true },
   { label: 'Flathub', icon: 'bi-arrow-up-right', href: 'https://flathub.org/', external: true },
   { label: '云原生构建（CNB）', icon: 'bi-git', href: 'https://cnb.cool/FlatpakCN/Flatpak-Apps', external: true },
+  { label: '隐私政策', icon: 'bi-shield-lock', href: 'https://flatpak.cn/privacy', external: true },
 ];
 
 // 新增友链按此格式追加：{ name: 站点名称, url: 网址, icon: Bootstrap 图标类名 }
