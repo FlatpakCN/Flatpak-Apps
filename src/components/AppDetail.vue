@@ -9,6 +9,7 @@ import { fetchHealth, fetchInstalledList, fetchRemotes, fetchVersion, runApp, ve
 import { fetchCollection } from '../services/api.js';
 import { useTaskMonitor } from '../composables/useTaskMonitor.js';
 import { RUNTIME_INSTALL_COMMAND, RUNTIME_REPO_URL } from '../services/runtimeStatus.js';
+import { isLocalNetworkBlocked } from '../services/errorText.js';
 import AppModal from './AppModal.vue';
 import AppCard from './AppCard.vue';
 import AppListSkeleton from './AppListSkeleton.vue';
@@ -37,6 +38,8 @@ function goHome() {
 }
 const connectionOk = ref(false);
 const isInstalled = ref(false);
+/** 连接失败是否因浏览器拦截本地网络请求（Chrome LNA 权限被拒），用于展示授权引导 */
+const runtimeBlocked = ref(false);
 /** 已安装应用所在的安装范围（"user"|"system"|""），卸载时携带以定位正确的安装 */
 const installedInstallation = ref('');
 const remotes = ref([]);
@@ -202,8 +205,11 @@ async function resolveRuntimeStatus() {
   try {
     await fetchHealth();
     connectionOk.value = true;
+    runtimeBlocked.value = false;
   } catch {
     connectionOk.value = false;
+    // 连不上时区分「服务未启动」与「浏览器拦截本地网络请求」（Chrome LNA 权限被拒）
+    runtimeBlocked.value = (await isLocalNetworkBlocked()) === true;
     return;
   }
   // 连接后取服务能力：是否以 root 运行（决定系统级安装是否需要提权）
@@ -817,20 +823,29 @@ async function onRunClick() {
           </div>
         </div>
 
-        <!-- 未连接运行时时的一键安装提示（运行时已存在时隐藏） -->
+        <!-- 未连接运行时时的一键安装提示（运行时已存在时隐藏）；被浏览器拦截时改为授权引导 -->
         <template v-if="!connectionOk">
           <hr class="my-3" />
 
           <div>
-            <p class="fw-medium mb-1">
-              尚未安装
-              <a :href="RUNTIME_REPO_URL" target="_blank" rel="noopener">FlatpakCN 服务</a>？
-            </p>
-            <p class="text-body-secondary small mb-2">在终端执行以下命令即可一键安装并开机自启：</p>
-            <CodeInput :code="runtimeInstallCommand" label="安装 FlatpakCN 服务" />
-            <p class="text-body-secondary small mb-0 mt-2">
-              FlatpakCN 服务为开源软件，仅在本地监听，不会上传您的个人数据。
-            </p>
+            <template v-if="runtimeBlocked">
+              <p class="fw-medium mb-1">浏览器已拦截本地网络请求</p>
+              <p class="text-body-secondary small mb-0">
+                本站需要访问您电脑上的 FlatpakCN 服务，浏览器要求先获得授权：
+                点击地址栏左侧的站点设置，将「本地网络访问」权限设为「允许」，然后刷新页面重试。
+              </p>
+            </template>
+            <template v-else>
+              <p class="fw-medium mb-1">
+                尚未安装
+                <a :href="RUNTIME_REPO_URL" target="_blank" rel="noopener">FlatpakCN 服务</a>？
+              </p>
+              <p class="text-body-secondary small mb-2">在终端执行以下命令即可一键安装并开机自启：</p>
+              <CodeInput :code="runtimeInstallCommand" label="安装 FlatpakCN 服务" />
+              <p class="text-body-secondary small mb-0 mt-2">
+                FlatpakCN 服务为开源软件，仅在本地监听，不会上传您的个人数据。
+              </p>
+            </template>
           </div>
         </template>
       </AppModal>

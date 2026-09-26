@@ -760,7 +760,7 @@ onUnmounted(() => {
             v{{ connectionStatus.version }}
           </div>
           <div v-if="!connectionStatus.checking && !connectionStatus.ok" class="small opacity-75">
-            请确保已启动 FlatpakCN 服务
+            {{ connectionStatus.blocked ? '浏览器已拦截本地网络请求' : '请确保已启动 FlatpakCN 服务' }}
           </div>
         </div>
         <button
@@ -774,17 +774,26 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <!-- 未安装运行时时的一键安装提示 -->
+      <!-- 未安装运行时的一键安装提示；被浏览器拦截本地网络时改为授权引导 -->
       <div v-if="!connectionStatus.checking && !connectionStatus.ok" class="mt-3 p-3 rounded-3 bg-body-tertiary">
-        <p class="fw-medium mb-1">
-              尚未安装
-              <a :href="RUNTIME_REPO_URL" target="_blank" rel="noopener">FlatpakCN 服务</a>？
-            </p>
-        <p class="small text-body-secondary mb-2">在终端执行以下命令即可一键安装并开机自启：</p>
-        <CodeInput :code="installCommand" label="安装命令" />
-        <p class="small text-body-secondary mb-0 mt-2">
-          FlatpakCN 服务为开源软件，仅在本地监听，不会上传您的个人数据。
-        </p>
+        <template v-if="connectionStatus.blocked">
+          <p class="fw-medium mb-1">浏览器已拦截本地网络请求</p>
+          <p class="small text-body-secondary mb-2">
+            本站需要访问您电脑上的 FlatpakCN 服务（127.0.0.1），浏览器要求先获得授权：
+            点击地址栏左侧的站点设置，将「本地网络访问」权限设为「允许」，然后点击右上角刷新重连。
+          </p>
+        </template>
+        <template v-else>
+          <p class="fw-medium mb-1">
+            尚未安装
+            <a :href="RUNTIME_REPO_URL" target="_blank" rel="noopener">FlatpakCN 服务</a>？
+          </p>
+          <p class="small text-body-secondary mb-2">在终端执行以下命令即可一键安装并开机自启：</p>
+          <CodeInput :code="installCommand" label="安装命令" />
+          <p class="small text-body-secondary mb-0 mt-2">
+            FlatpakCN 服务为开源软件，仅在本地监听，不会上传您的个人数据。
+          </p>
+        </template>
       </div>
 
       <!-- 任务列表（超出抽屉可视高度时内部滚动） -->

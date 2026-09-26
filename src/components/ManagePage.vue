@@ -8,6 +8,7 @@ import CodeInput from './CodeInput.vue';
 import {
   RUNTIME_INSTALL_COMMAND,
   RUNTIME_REPO_URL,
+  checkRuntime,
   runtimeKnownDown,
   useRuntimeStatus,
 } from '../services/runtimeStatus.js';
@@ -62,23 +63,37 @@ watch(
     </ul>
 
     <div class="tab-content d-flex flex-column gap-3">
-      <!-- 未安装服务：提示卡片（含一键安装命令），宽度与设置页卡片一致 -->
+      <!-- 未安装服务 / 浏览器拦截本地网络：提示卡片，宽度与设置页卡片一致 -->
       <div v-if="runtimeKnownDown" class="card runtime-missing">
         <div class="card-body d-flex flex-column gap-3">
           <div class="d-flex align-items-center gap-2">
             <i class="bi bi-exclamation-circle fs-5 text-warning" aria-hidden="true"></i>
-            <span class="fw-medium">
+            <span v-if="runtimeStatus.blocked" class="fw-medium">浏览器已拦截本地网络请求</span>
+            <span v-else class="fw-medium">
               尚未安装
               <a :href="RUNTIME_REPO_URL" target="_blank" rel="noopener">FlatpakCN 服务</a>
             </span>
           </div>
-          <p class="mb-0 text-body-secondary small">
-            应用安装、卸载与远程仓库管理都依赖本机 FlatpakCN 服务。在终端执行以下命令即可一键安装并开机自启：
-          </p>
-          <CodeInput :code="RUNTIME_INSTALL_COMMAND" label="安装 FlatpakCN 服务的命令" />
-          <p class="mb-0 text-body-secondary small">
-            FlatpakCN 服务为开源软件，仅在本地监听，不会上传您的个人数据。
-          </p>
+          <template v-if="runtimeStatus.blocked">
+            <p class="mb-0 text-body-secondary small">
+              本页需要访问您电脑上的 FlatpakCN 服务，浏览器要求先获得授权：
+              点击地址栏左侧的站点设置，将「本地网络访问」权限设为「允许」，然后刷新页面重试。
+            </p>
+            <div>
+              <button type="button" class="btn btn-sm btn-outline-primary" @click="checkRuntime({ immediate: true })">
+                <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>重新检测
+              </button>
+            </div>
+          </template>
+          <template v-else>
+            <p class="mb-0 text-body-secondary small">
+              应用安装、卸载与远程仓库管理都依赖本机 FlatpakCN 服务。在终端执行以下命令即可一键安装并开机自启：
+            </p>
+            <CodeInput :code="RUNTIME_INSTALL_COMMAND" label="安装 FlatpakCN 服务的命令" />
+            <p class="mb-0 text-body-secondary small">
+              FlatpakCN 服务为开源软件，仅在本地监听，不会上传您的个人数据。
+            </p>
+          </template>
         </div>
       </div>
 

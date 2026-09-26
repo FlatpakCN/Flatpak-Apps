@@ -4,6 +4,22 @@
  */
 
 /**
+ * 检测浏览器是否已拒绝「本地网络访问」权限（Chrome LNA 限制）。
+ * 公网站点访问本机服务（127.0.0.1 等）需用户明确授权，被拒后所有本地请求直接失败，
+ * 表现与「服务未启动」完全一样，只能通过权限状态区分。
+ * @returns {Promise<boolean|null>} true=已被拒绝；false=已允许；null=浏览器不支持该权限、无法判断
+ */
+export async function isLocalNetworkBlocked() {
+  try {
+    if (!navigator.permissions?.query) return null;
+    const status = await navigator.permissions.query({ name: 'local-network-access' });
+    return status.state === 'denied';
+  } catch {
+    return null;
+  }
+}
+
+/**
  * 将错误转换为友好的中文提示
  * @param {Error} e - runtimeApi 抛出的错误（含 message / code / installedApps）
  * @param {string} fallback - 无法识别具体原因时的兜底文案（如「加载应用列表失败」）

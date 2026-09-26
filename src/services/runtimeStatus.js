@@ -6,6 +6,7 @@
  */
 import { computed, ref } from 'vue';
 import { DEFAULT_RUNTIME_API_BASE } from './config.js';
+import { isLocalNetworkBlocked } from './errorText.js';
 
 /** 运行时项目仓库地址 */
 export const RUNTIME_REPO_URL = 'https://cnb.cool/FlatpakCN/Flatpak-Runtime';
@@ -18,6 +19,8 @@ const state = ref({
   checking: true,
   ok: false,
   version: '',
+  /** 连接失败且判定为浏览器拦截本地网络请求（Chrome LNA 权限被拒），用于展示授权引导 */
+  blocked: false,
 });
 
 /** 是否已确认运行时不可用（检查中不算，避免首屏误判成“未安装”） */
@@ -62,6 +65,13 @@ export async function checkRuntime({ immediate = false } = {}) {
     if (immediate || consecutiveFailures >= 2) state.value.ok = false;
   }
   state.value.checking = false;
+  // 连接失败时判定是否因浏览器拦截本地网络请求（Chrome 本地网络访问权限被拒），
+  // 判定时机与 ok 翻转为 false 一致，避免瞬时失败误报
+  if (state.value.ok) {
+    state.value.blocked = false;
+  } else if (immediate || consecutiveFailures >= 2) {
+    state.value.blocked = (await isLocalNetworkBlocked()) === true;
+  }
 }
 
 /** 启动轮询（幂等，重复调用不会叠加定时器） */
