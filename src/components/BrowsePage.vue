@@ -1,11 +1,15 @@
 <script setup>
-import { ref, onMounted } from 'vue';
+import { ref, watch, onMounted } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import Carousel from './Carousel.vue';
 import AppCard from './AppCard.vue';
 import AppCardSkeleton from './AppCardSkeleton.vue';
 import DailyPickCard from './DailyPickCard.vue';
 import { fetchCollection, fetchDailyPick } from '../services/api.js';
 import { useHorizontalScrollHint } from '../composables/useHorizontalScrollHint.js';
+
+const route = useRoute();
+const router = useRouter();
 
 // 标签条横向滚动：被遮挡时两侧显示渐隐遮罩
 const tabsEl = ref(null);
@@ -98,16 +102,83 @@ async function loadApps(page, append = false) {
 
 function switchTab(tab) {
   if (tab === activeTab.value) return;
-  activeTab.value = tab;
-  apps.value = [];
-  currentPage.value = 1;
-  loadApps(1);
+  // 只写 URL，由路由监听统一驱动加载（默认标签不写参数，保持首页地址干净）
+  router.push({ query: tab === 'hot' ? {} : { tab } });
 }
 
 function loadMore() {
-  if (loadingMore.value || !hasMore()) return;
-  loadApps(currentPage.value + 1, true);
+  if (loading.value || loadingMore.value || !hasMore()) return;
+  router.push({ query: { ...route.query, page: currentPage.value + 1 } });
 }
+
+/**
+ * 从 URL 同步状态并加载数据（与 FilterPage 相同的模式：操作只改路由，这里统一消费）。
+ * 支持：切换标签、加载更多、浏览器前进/后退、直接打开带 ?tab/?page 的链接。
+ * @param {boolean} [force] 首次挂载时为 true，即使页码与当前一致也要加载
+ */
+function syncFromRoute(force = false) {
+  const qTab = TYPE_MAP[route.query.tab] ? route.query.tab : 'hot';
+  const qPage = Math.max(1, parseInt(route.query.page, 10) || 1);
+
+  // 换了标签：一律重置列表，再按目标页加载
+  if (qTab !== activeTab.value) {
+    activeTab.value = qTab;
+    apps.value = [];
+    currentPage.value = 1;
+    if (qPage > 1) loadRange(1, qPage);
+    else loadApps(1);
+    return;
+  }
+
+  // 页码一致且非首次挂载：无需处理
+  if (!force && qPage === currentPage.value) return;
+  if (force && qPage === currentPage.value && apps.value.length > 0) return;
+
+  if (qPage < currentPage.value) {
+    // 后退到更早的页：清空后从第 1 页重建到目标页
+    apps.value = [];
+    currentPage.value = 1;
+    if (qPage > 1) loadRange(1, qPage);
+    else loadApps(1);
+  } else if (qPage === currentPage.value + 1 && apps.value.length > 0) {
+    // 前进一页：走加载更多（追加）
+    loadApps(qPage, true);
+  } else {
+    // 首次挂载直接带 page、或跨页前进：从第 1 页顺序补齐到目标页，保证列表连续
+    loadRange(1, qPage);
+  }
+}
+
+/**
+ * 顺序加载 [start, end] 区间的页并追加（跨页补齐用）。
+ * 列表为空时显示整屏骨架，否则显示加载更多骨架；某页不满一页则提前结束。
+ */
+async function loadRange(start, end) {
+  if (apps.value.length === 0) loading.value = true;
+  else loadingMore.value = true;
+  try {
+    for (let p = start; p <= end; p++) {
+      const list = await fetchCollection(TYPE_MAP[activeTab.value], p, PAGE_SIZE);
+      if (list.length > 0) await preloadIcons(list);
+      apps.value = [...apps.value, ...list];
+      currentPage.value = p;
+      if (list.length < PAGE_SIZE) break;
+    }
+  } catch (e) {
+    console.error('获取收藏集失败', e);
+    loadError.value = e?.message || '请求失败';
+  } finally {
+    loading.value = false;
+    loadingMore.value = false;
+  }
+}
+
+// 路由变化统一驱动数据加载（标签切换 / 加载更多 / 前进后退都走这里）；
+// 离开首页的导航不处理（组件即将卸载，别再发请求）
+watch(() => route.fullPath, () => {
+  if (route.path !== '/') return;
+  syncFromRoute();
+});
 
 // 轮播图幻灯片（接口不可用时的兜底数据，颜色会由组件统一提亮为浅色调）
 const carouselSlides = [
@@ -144,7 +215,7 @@ async function loadDailyPick() {
 }
 
 onMounted(() => {
-  loadApps(1);
+  syncFromRoute(true);
   loadDailyPick();
 });
 </script>
