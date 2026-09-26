@@ -79,7 +79,16 @@ router.beforeEach((to) => {
 
 // 每次切换路由（含同页面内的分类 / 翻页 / 搜索词变化）都把内容区滚回顶部。
 // 滚动容器是 .main-content 而不是 window，所以在这里手动处理。
-router.afterEach(() => {
+// 例外：首页「加载更多」是追加内容（同标签下页码 +1），不打断浏览位置。
+router.afterEach((to, from) => {
+  const toPage = Number(to.query.page) || 1;
+  const fromPage = Number(from.query.page) || 1;
+  const isLoadMore =
+    to.path === from.path &&
+    to.path === '/' &&
+    (to.query.tab || '') === (from.query.tab || '') &&
+    toPage === fromPage + 1;
+  if (isLoadMore) return;
   const el = document.querySelector('.main-content');
   if (el) el.scrollTop = 0;
 });
