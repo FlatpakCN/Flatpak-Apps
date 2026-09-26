@@ -1,6 +1,6 @@
 <script setup>
-import { computed, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { computed } from 'vue';
+import { useRoute } from 'vue-router';
 import ManageApps from './ManageApps.vue';
 import ManageRemotes from './ManageRemotes.vue';
 import ManageSettings from './ManageSettings.vue';
@@ -13,38 +13,23 @@ import {
   useRuntimeStatus,
 } from '../services/runtimeStatus.js';
 
-const router = useRouter();
 const route = useRoute();
 
 const runtimeStatus = useRuntimeStatus();
 
-const ALL_TABS = [
+// 页签始终全部保留：运行时离线（未安装 / 浏览器拦截本地网络请求）时
+// 由页内提示卡说明原因，不再强制重定向到设置页（那会让用户觉得「页面点不开」）
+const tabs = [
   { value: 'apps', label: '应用', icon: 'bi-box-seam' },
   { value: 'remotes', label: '远程仓库', icon: 'bi-hdd-network' },
   { value: 'settings', label: '设置', icon: 'bi-gear' },
 ];
-
-/** 未安装运行时（已确认连不上）时只保留「设置」页签 */
-const tabs = computed(() =>
-  runtimeKnownDown.value ? ALL_TABS.filter((tab) => tab.value === 'settings') : ALL_TABS,
-);
 
 const activeTab = computed(() => {
   const tab = route.params.tab;
   if (['apps', 'remotes', 'settings'].includes(tab)) return tab;
   return 'apps';
 });
-
-// 运行时不可用时直接落到设置页（含地址配置，便于用户改地址后重连）
-watch(
-  [runtimeKnownDown, activeTab],
-  () => {
-    if (runtimeKnownDown.value && activeTab.value !== 'settings') {
-      router.replace('/manage/settings');
-    }
-  },
-  { immediate: true },
-);
 </script>
 
 <template>
