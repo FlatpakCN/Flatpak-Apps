@@ -374,6 +374,8 @@ function closeStatusDialog() {
     clearInterval(tasksPoller);
     tasksPoller = null;
   }
+  // 日志面板吸附在任务抽屉之上，抽屉关闭时跟随关闭并断开实时日志
+  closeTerminal();
 }
 
 function taskTypeLabel(type) {
@@ -1314,7 +1316,6 @@ onUnmounted(() => {
     height: 100dvh;
   }
 }
-</style>
 
 /* 任务队列：超出抽屉高度时内部滚动，不撑破抽屉布局 */
 .task-queue-scroll {
@@ -1322,3 +1323,5 @@ onUnmounted(() => {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+</style>
+
