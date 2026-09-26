@@ -172,10 +172,10 @@ async function loadApp() {
     const appTitle = app.value.name || '';
     const appSummary = app.value.summary || '';
     if (appTitle) {
-      document.title = `${appTitle}${appSummary ? ` - ${appSummary}` : ''} | Flatpak Apps`;
+      document.title = `${appTitle}${appSummary ? ` - ${appSummary}` : ''} - Flatpak Apps - Linux应用商店`;
     }
   } else if (error.value) {
-    document.title = `${isNotFound.value ? '应用未找到' : '加载失败'} | Flatpak Apps`;
+    document.title = `${isNotFound.value ? '应用未找到' : '加载失败'} - Flatpak Apps - Linux应用商店`;
   }
 
   // 检查运行时连接和安装状态

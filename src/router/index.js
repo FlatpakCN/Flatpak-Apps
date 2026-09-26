@@ -93,10 +93,10 @@ router.afterEach((to, from) => {
   if (el) el.scrollTop = 0;
 });
 
-// 全局路由守卫：设置页面标题
+// 全局路由守卫：设置页面标题（AppDetail 等会动态覆盖）
 router.afterEach((to) => {
-  const title = to.meta?.title || 'Flatpak Apps';
-  document.title = `${title} | Flatpak Apps`;
+  const title = to.meta?.title || '';
+  document.title = title ? `${title} - Flatpak Apps - Linux应用商店` : 'Flatpak Apps - Linux应用商店';
 });
 
 // 切换页面时静默刷新登录态（在账户中心修改昵称/密码后切页即可同步，失败不闪断）

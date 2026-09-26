@@ -154,7 +154,7 @@ function syncFromRoute() {
     // 设置页面标题：分类名称 + 页码 + 筛选
     const catLabel = CATEGORY_NAMES[cat] || cat;
     const pageStr = p > 1 ? ` - 第 ${p} 页` : '';
-    document.title = `${catLabel}${pageStr} - 筛选 | Flatpak Apps`;
+    document.title = `${catLabel}${pageStr} - 筛选 - Flatpak Apps - Linux应用商店`;
   }
 }
 
