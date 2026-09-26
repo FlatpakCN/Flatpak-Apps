@@ -126,17 +126,21 @@ onBeforeUnmount(unlockBody);
 .app-modal-leave-to {
   opacity: 0;
 }
-.app-modal-enter-active .modal-dialog {
+/* dialog 规则加 .app-modal 前缀提高优先级：
+   Bootstrap 的 .modal.show .modal-dialog { transform: none }（0,3,0）会覆盖
+   单类前缀（0,2,0）的位移，导致弹层滑下/上移动画失效；双类前缀同分但后加载胜出 */
+.app-modal.app-modal-enter-active .modal-dialog {
   transition: transform 0.25s ease, opacity 0.2s ease;
 }
-.app-modal-leave-active .modal-dialog {
-  transition: transform 0.15s ease, opacity 0.15s ease;
+/* 关闭时 dialog 与遮罩统一 0.2s，淡出 + 上移完全同步结束 */
+.app-modal.app-modal-leave-active .modal-dialog {
+  transition: transform 0.2s ease, opacity 0.2s ease;
 }
-.app-modal-enter-from .modal-dialog {
+.app-modal.app-modal-enter-from .modal-dialog {
   transform: translateY(-16px);
   opacity: 0;
 }
-.app-modal-leave-to .modal-dialog {
+.app-modal.app-modal-leave-to .modal-dialog {
   transform: translateY(-8px);
   opacity: 0;
 }
