@@ -94,13 +94,19 @@ export async function fetchAppList(params = {}) {
 
 /**
  * 获取单个应用的完整详情
- * @param {string} appId       - 应用 ID，如 org.gimp.GIMP
- * @param {string} [locale]    - 语言代码，如 zh / en
+ * @param {string} appId            - 应用 ID，如 org.gimp.GIMP
+ * @param {string} [locale]         - 语言代码，如 zh / en
+ * @param {object} [options]
+ * @param {boolean} [options.countView=true] - 是否计入详情页访问统计；
+ *                                             程序性批量拉取请传 false，避免污染热门/趋势计数
  * @returns {Promise<object|null>}
  */
-export async function fetchAppstream(appId, locale = 'en') {
-  const qs = locale ? `?locale=${encodeURIComponent(locale)}` : '';
-  const data = await apiFetch(`/appstream/${encodeURIComponent(appId)}${qs}`);
+export async function fetchAppstream(appId, locale = 'en', { countView = true } = {}) {
+  const qs = new URLSearchParams();
+  if (locale) qs.set('locale', encodeURIComponent(locale));
+  if (!countView) qs.set('countView', '0');
+  const query = qs.toString() ? `?${qs}` : '';
+  const data = await apiFetch(`/appstream/${encodeURIComponent(appId)}${query}`);
   return unwrap(data, null, null);
 }
 
