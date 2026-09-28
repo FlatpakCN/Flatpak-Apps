@@ -324,7 +324,9 @@ async function loadDeveloperApps(devName) {
   try {
     const res = await fetchSearch({ developer: devName, pageSize: 8 });
     if (seq !== developerReqSeq) return;
+    // 搜索响应的列表项只有 id 字段（无 app_id），两者都取再排除当前应用
     developerApps.value = (res.list || [])
+      .map((a) => ({ ...a, app_id: a.app_id || a.id }))
       .filter((a) => a.app_id && a.app_id !== appId.value)
       .slice(0, 6);
   } catch (e) {
