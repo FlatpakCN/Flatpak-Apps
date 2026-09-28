@@ -25,7 +25,9 @@ const routes = [
   },
   {
     path: '/filter',
-    redirect: '/filter/all',
+    // 函数式重定向：保留 query（如 keyword_tag 标签筛选参数）
+    // 字符串重定向会丢弃 query，导致详情页点标签后筛选参数丢失
+    redirect: (to) => ({ path: '/filter/all', query: to.query }),
   },
   {
     path: '/filter/:category?',
