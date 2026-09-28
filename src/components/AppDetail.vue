@@ -710,10 +710,14 @@ async function onRunClick() {
                   <a v-if="licenseLink" :href="licenseLink" target="_blank" rel="noopener" class="badge-link">{{ licenseName }}</a>
                   <span v-else>{{ licenseName }}</span>
                 </span>
+                <!-- 管理员推荐（AppStream 元数据 is_recommended） -->
+                <span v-if="app.is_recommended" class="badge rounded-pill fw-normal app-badge-recommended">
+                  <i class="bi bi-star-fill me-1" aria-hidden="true"></i>推荐
+                </span>
                 <span v-if="app.is_free_license" class="badge rounded-pill fw-normal text-success-emphasis bg-success-subtle">
                   免费开源
                 </span>
-                <span v-if="app.isMobileFriendly" class="badge rounded-pill fw-normal text-info-emphasis bg-info-subtle">
+                <span v-if="app.is_mobile_friendly" class="badge rounded-pill fw-normal text-info-emphasis bg-info-subtle">
                   移动端友好
                 </span>
               </div>
@@ -1459,5 +1463,20 @@ async function onRunClick() {
 
 .release-desc :deep(p:last-child) {
   margin-bottom: 0;
+}
+</style>
+
+<style scoped>
+/* 管理员推荐徽标：明暗主题各配色 */
+.app-badge-recommended {
+  color: #855808;
+  background: #fff3cd;
+  border: 1px solid #ffe08a;
+}
+
+[data-bs-theme='dark'] .app-badge-recommended {
+  color: #ffe08a;
+  background: rgba(255, 193, 7, 0.14);
+  border-color: rgba(255, 193, 7, 0.35);
 }
 </style>

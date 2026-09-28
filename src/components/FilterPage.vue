@@ -292,6 +292,7 @@ function pageTo(p) {
                 :title="app.name"
                 :desc="app.summary"
                 :app-id="app.app_id || app.id"
+                :recommended="!!app.is_recommended"
               />
             </div>
           </div>
@@ -375,6 +376,7 @@ function pageTo(p) {
             :title="app.name"
             :desc="app.summary"
             :app-id="app.app_id || app.id"
+            :recommended="!!app.is_recommended"
           />
         </div>
       </div>

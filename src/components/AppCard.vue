@@ -10,6 +10,8 @@ const props = defineProps({
   appId: { type: String, default: '' },
   /** 紧凑版：更小的图标与内边距、摘要只留一行（详情页侧栏使用） */
   compact: { type: Boolean, default: false },
+  /** 管理员推荐的 AppStream 元数据标记（is_recommended） */
+  recommended: { type: Boolean, default: false },
 });
 
 // 解析图标：优先用传入的 icon
@@ -40,7 +42,12 @@ const isImageUrl = computed(() => {
       </div>
 
       <div class="flex-grow-1 min-w-0">
-        <div class="app-card__title line-clamp-1">{{ title }}</div>
+        <div class="app-card__title-row">
+          <div class="app-card__title line-clamp-1">{{ title }}</div>
+          <span v-if="recommended" class="badge rounded-pill app-card__badge" title="管理员推荐应用">
+            <i class="bi bi-star-fill me-1" aria-hidden="true"></i>推荐
+          </span>
+        </div>
         <div
           v-if="desc"
           class="app-card__desc text-body-secondary line-clamp-2"
@@ -54,6 +61,29 @@ const isImageUrl = computed(() => {
 </template>
 
 <style scoped>
+.app-card__title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.app-card__badge {
+  flex-shrink: 0;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  padding: 0.2em 0.55em;
+  color: #855808;
+  background: #fff3cd;
+  border: 1px solid #ffe08a;
+}
+
+[data-bs-theme='dark'] .app-card__badge {
+  color: #ffe08a;
+  background: rgba(255, 193, 7, 0.14);
+  border-color: rgba(255, 193, 7, 0.35);
+}
+
 .app-card {
   /* 渲染成 <a> 时去掉下划线与链接色，观感与原来的 div 一致 */
   text-decoration: none;
