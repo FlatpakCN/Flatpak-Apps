@@ -5,6 +5,7 @@ import AppCard from './AppCard.vue';
 import AppCardSkeleton from './AppCardSkeleton.vue';
 import Pagination from './Pagination.vue';
 import { useSearch, useCategories, useCategoryApps, useAppList } from '../composables/useApi.js';
+import * as api from '../services/api.js';
 
 const router = useRouter();
 const route = useRoute();
@@ -98,6 +99,30 @@ const catPage = ref(1);
 const catTotalPages = ref(0);
 const catTotalHits = ref(0);
 
+// 标签筛选（/filter?keyword_tag=xxx）：复用搜索通道，结果与分类浏览共用展示区
+const activeKeywordTag = ref('');
+
+/** 按标签检索应用（AppStream keywords 精确 ILIKE 匹配，后端已排除隐藏应用） */
+async function doTagSearch(page = 1, tag) {
+  const t = tag || activeKeywordTag.value;
+  if (!t) return;
+  catResultLoading.value = true;
+  try {
+    const data = await api.fetchSearch({ keyword_tag: t, page, pageSize: BROWSE_PAGE_SIZE, sort: 'name' });
+    catResults.value = data.list || [];
+    catTotalHits.value = data.total || 0;
+    catTotalPages.value = Math.ceil((data.total || 0) / (data.pageSize || BROWSE_PAGE_SIZE)) || 0;
+    catPage.value = data.page || page;
+    preloadIcons(catResults.value);
+  } catch {
+    catResults.value = [];
+    catTotalHits.value = 0;
+    catTotalPages.value = 0;
+  } finally {
+    catResultLoading.value = false;
+  }
+}
+
 // 搜索
 const keyword = ref('');
 /** 分类 / 全部应用每页条数（与首页一致） */
@@ -147,6 +172,17 @@ function syncFromRoute() {
       searchInputRef.value?.focus();
     });
   } else if (route.path.startsWith('/filter')) {
+    // 标签筛选：/filter?keyword_tag=xxx，复用搜索通道按 keyword_tag 检索
+    const tag = route.query.keyword_tag || '';
+    if (tag) {
+      activeKeywordTag.value = tag;
+      selectedCategory.value = ''; // 清除分类导航高亮（当前处于标签筛选模式）
+      const p = parseInt(route.query.page) || 1;
+      doTagSearch(p, tag);
+      document.title = `「${tag}」标签 - 筛选 - Flatpak Apps - Linux应用商店`;
+      return;
+    }
+    activeKeywordTag.value = '';
     const cat = route.params.category || ALL_CATEGORY;
     selectedCategory.value = cat;
     const p = parseInt(route.query.page) || 1;
@@ -226,6 +262,10 @@ function goToPage(page) {
 /** 分页条每一页的链接目标：翻页后由路由变化统一驱动数据加载 */
 function pageTo(p) {
   if (activeTab.value === 'category') {
+    // 标签筛选模式：翻页保留 keyword_tag 参数
+    if (activeKeywordTag.value) {
+      return { path: route.path, query: { keyword_tag: activeKeywordTag.value, page: p } };
+    }
     return { path: route.path, query: { page: p } };
   }
   return { path: '/search', query: { keyword: keyword.value.trim(), page: p } };
@@ -267,8 +307,17 @@ function pageTo(p) {
         </nav>
 
         <div class="filter-results">
+          <!-- 标签筛选模式：显示当前标签与"清除筛选"入口 -->
+          <div v-if="activeKeywordTag" class="result-stats d-flex align-items-center gap-2">
+            <h1 class="h5 mb-0">
+              <i class="bi bi-tag me-1" aria-hidden="true"></i>{{ activeKeywordTag }}
+            </h1>
+            <router-link class="btn btn-sm btn-outline-secondary" to="/filter/all">
+              <i class="bi bi-x-lg me-1" aria-hidden="true"></i>清除筛选
+            </router-link>
+          </div>
           <!-- 结果统计（加载中显示骨架） -->
-          <div v-if="catResultLoading || appListLoading || catIconLoading" class="result-stats">
+          <div v-else-if="catResultLoading || appListLoading || catIconLoading" class="result-stats">
             <div class="app-skeleton stats-skeleton"></div>
           </div>
           <div v-else-if="catTotalHits > 0" class="result-stats small text-body-secondary">

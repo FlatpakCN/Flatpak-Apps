@@ -6,7 +6,7 @@ import { alert } from '../services/dialog.js';
 import { useAppstream } from '../composables/useApi.js';
 import { resolveUrl } from '../services/config.js';
 import { fetchHealth, fetchInstalledList, fetchRemotes, fetchVersion, runApp, verifyElevation, fetchRunningApps, killApp } from '../services/runtimeApi.js';
-import { fetchCollection } from '../services/api.js';
+import { fetchCollection, fetchSearch } from '../services/api.js';
 import { useTaskMonitor } from '../composables/useTaskMonitor.js';
 import { RUNTIME_INSTALL_COMMAND, RUNTIME_REPO_URL } from '../services/runtimeStatus.js';
 import { isLocalNetworkBlocked } from '../services/errorText.js';
@@ -308,6 +308,38 @@ async function loadRecommendedApps() {
   }
 }
 
+// ===== 同作者的其他应用：按 developer_name 检索（排除当前应用，最多 6 个） =====
+const developerApps = ref([]);
+const developerAppsLoading = ref(false);
+let developerReqSeq = 0; // 竞态守卫：快速切换应用时只采纳最后一次请求的结果
+
+async function loadDeveloperApps(devName) {
+  const seq = ++developerReqSeq;
+  if (!devName) {
+    developerApps.value = [];
+    developerAppsLoading.value = false;
+    return;
+  }
+  developerAppsLoading.value = true;
+  try {
+    const res = await fetchSearch({ developer: devName, pageSize: 8 });
+    if (seq !== developerReqSeq) return;
+    developerApps.value = (res.list || [])
+      .filter((a) => a.app_id && a.app_id !== appId.value)
+      .slice(0, 6);
+  } catch (e) {
+    // 检索失败时静默隐藏该区块
+    if (seq === developerReqSeq) developerApps.value = [];
+  } finally {
+    if (seq === developerReqSeq) developerAppsLoading.value = false;
+  }
+}
+
+// 应用详情加载完成后（developer_name 变化时）刷新同作者应用
+watch(() => app.value?.developer_name, (name) => {
+  loadDeveloperApps(name || '');
+});
+
 onMounted(() => {
   loadApp();
   loadSidebarApps();
@@ -322,6 +354,12 @@ onUnmounted(() => {
 watch(appId, loadApp);
 
 const resolvedIcon = computed(() => resolveUrl(app.value?.icon || ''));
+
+/** 应用标签（AppStream keywords，已由后端清洗），点击跳转同标签应用列表 */
+const appTags = computed(() => {
+  const kw = app.value?.keywords;
+  return Array.isArray(kw) ? kw.filter((k) => typeof k === 'string' && k.trim()).slice(0, 12) : [];
+});
 
 /** 应用图标加载失败（URL 看着合法但 404 等），失败后回退到图标占位 */
 const iconFailed = ref(false);
@@ -721,6 +759,18 @@ async function onRunClick() {
                   移动端友好
                 </span>
               </div>
+              <!-- 标签：点击查看同标签的应用 -->
+              <div v-if="appTags.length > 0" class="d-flex flex-wrap gap-2 mt-2">
+                <router-link
+                  v-for="tag in appTags"
+                  :key="tag"
+                  class="badge rounded-pill fw-normal app-tag-link"
+                  :to="{ path: '/filter', query: { keyword_tag: tag } }"
+                  :title="`查看「${tag}」标签下的应用`"
+                >
+                  <i class="bi bi-tag me-1" aria-hidden="true"></i>{{ tag }}
+                </router-link>
+              </div>
             </div>
           </div>
 
@@ -997,6 +1047,25 @@ async function onRunClick() {
       <section v-if="app.description" class="d-flex flex-column gap-2">
         <h2 class="h6 fw-semibold mb-0">描述</h2>
         <div class="description-content" v-html="app.description"></div>
+      </section>
+
+      <!-- 同作者的其他应用：说明底部按开发者检索（排除当前应用） -->
+      <section v-if="developerAppsLoading || developerApps.length > 0" class="d-flex flex-column gap-2">
+        <h2 class="h6 fw-semibold mb-0">{{ app.developer_name }} 的其他应用</h2>
+        <div v-if="developerAppsLoading" class="d-flex flex-column gap-2">
+          <AppListSkeleton :count="2" compact flat />
+        </div>
+        <div v-else class="row row-cols-1 row-cols-md-2 g-3">
+          <div v-for="dev in developerApps" :key="dev.app_id || dev.id" class="col">
+            <AppCard
+              :icon="dev.icon || ''"
+              :title="dev.name"
+              :desc="dev.summary"
+              :app-id="dev.app_id || dev.id"
+              :recommended="!!dev.is_recommended"
+            />
+          </div>
+        </div>
       </section>
 
       <!-- 链接：按类型使用不同按钮配色，便于快速区分 -->
@@ -1478,5 +1547,21 @@ async function onRunClick() {
   color: #ffe08a;
   background: rgba(255, 193, 7, 0.14);
   border-color: rgba(255, 193, 7, 0.35);
+}
+
+/* 可点击标签：静态观感与普通徽标一致，hover 提示可点击 */
+.app-tag-link {
+  text-decoration: none;
+  color: var(--bs-secondary-color);
+  background: var(--bs-tertiary-bg);
+  border: 1px solid var(--bs-border-color);
+  transition: color 0.15s ease-in-out, background-color 0.15s ease-in-out, border-color 0.15s ease-in-out;
+}
+
+.app-tag-link:hover,
+.app-tag-link:focus {
+  color: var(--bs-primary);
+  border-color: var(--bs-primary);
+  text-decoration: none;
 }
 </style>
