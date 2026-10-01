@@ -23,6 +23,10 @@
   "devDependencies": {
     "@tauri-apps/cli": "^2.11.2",
     "@vitejs/plugin-vue": "^6.0.6",
+    "postcss": "8.5.18",
     "vite": "^8.0.12"
+  },
+  "overrides": {
+    "postcss": "8.5.18"
   }
 }
