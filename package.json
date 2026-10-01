@@ -27,6 +27,7 @@
     "vite": "^8.0.12"
   },
   "overrides": {
+    "nanoid": "5.1.6",
     "postcss": "8.5.18"
   }
 }
