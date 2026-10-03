@@ -9,6 +9,7 @@
 import { ref, computed, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppCard from './AppCard.vue';
+import AppCardSkeleton from './AppCardSkeleton.vue';
 import Comments from './Comments.vue';
 import AppModal from './AppModal.vue';
 import { authState, signIn } from '../services/logto.js';
@@ -170,9 +171,15 @@ function onLogin() {
 
 <template>
   <div class="collection-page app-page">
-    <!-- 加载中 -->
-    <div v-if="loading" class="text-body-secondary small py-5 text-center">
-      <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>加载应用集中...
+    <!-- 加载中：页面骨架（返回条 + 名称 + 说明卡 + 卡片网格），与真实布局同构 -->
+    <div v-if="loading" aria-busy="true">
+      <div class="d-flex align-items-center gap-2 mb-3">
+        <div class="app-skeleton collection-skel-btn"></div>
+        <div class="app-skeleton collection-skel-title"></div>
+      </div>
+      <div class="app-skeleton collection-skel-desc mb-3"></div>
+      <AppCardSkeleton :count="8" />
+      <span class="visually-hidden">加载中...</span>
     </div>
 
     <!-- 不存在 / 加载失败 -->
@@ -351,6 +358,23 @@ function onLogin() {
 </template>
 
 <style scoped>
+/* 页面加载骨架尺寸：对齐真实头部（返回按钮 2rem 高）与说明卡 */
+.collection-skel-btn {
+  width: 4.5rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+}
+
+.collection-skel-title {
+  width: 12rem;
+  height: 1.5rem;
+}
+
+.collection-skel-desc {
+  height: 4.5rem;
+  border-radius: var(--app-radius);
+}
+
 .empty-state {
   color: var(--bs-secondary-color);
 }

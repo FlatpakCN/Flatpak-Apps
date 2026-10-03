@@ -6,10 +6,11 @@
  * - 应用集：我创建的应用合集，点击进入独立页 /collections/:id（可分享、可被他人收藏）。
  * 状态同步到 URL（?tab= / ?type=），刷新与前进后退可用。
  */
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppCard from './AppCard.vue';
 import AppSetIcon from './AppSetIcon.vue';
+import AppCardSkeleton from './AppCardSkeleton.vue';
 import AppModal from './AppModal.vue';
 import { authState, signIn, signOut, updateAccountProfile, uploadAvatarData } from '../services/logto.js';
 import { snackbar } from '../services/toast.js';
@@ -165,6 +166,24 @@ const nameBusy = ref(false);
 const avatarBusy = ref(false);
 const avatarInput = ref(null);
 
+// 昵称原位编辑：点击昵称旁的铅笔图标后，昵称变输入框 + 确认/取消
+const editNameOpen = ref(false);
+const nameInputRef = ref(null);
+
+function startEditName() {
+  nameInput.value = authState.value.user?.name || '';
+  editNameOpen.value = true;
+  nextTick(() => {
+    nameInputRef.value?.focus();
+    nameInputRef.value?.select();
+  });
+}
+
+function cancelEditName() {
+  editNameOpen.value = false;
+  nameInput.value = authState.value.user?.name || '';
+}
+
 // 与 Jumbotron 账号资料对比，未改动时禁用保存按钮
 const nameDirty = computed(
   () => (nameInput.value || '').trim() !== (authState.value.user?.name || '')
@@ -225,6 +244,7 @@ async function saveNickname() {
   nameBusy.value = true;
   try {
     applyProfile(await updateAccountProfile({ displayName: name }));
+    editNameOpen.value = false;
     snackbar({ message: '昵称已保存', placement: 'bottom' });
   } catch (err) {
     snackbar({ message: err?.message || '保存失败', placement: 'bottom' });
@@ -234,10 +254,10 @@ async function saveNickname() {
 }
 
 /**
- * 前往 Jumbotron 账户中心的特定流程页
+ * 前往 Jumbotron 账户中心（默认账户管理页）
  * 携带 redirect 参数：操作成功后自动返回本页（整页加载会重新拉取登录态）
  */
-function openAccountCenter(path) {
+function openAccountCenter(path = '/account') {
   const back = window.location.origin + window.location.pathname;
   window.open(`https://auth.jumbotron.cn${path}?redirect=${encodeURIComponent(back)}`, '_blank', 'noopener');
 }
@@ -278,10 +298,63 @@ function goCollection(id) {
               @change="onAvatarChange"
             />
             <div class="flex-grow-1 min-w-0">
-              <h1 class="h5 mb-1 text-truncate">{{ displayName }}</h1>
-              <p class="text-body-secondary small mb-0 text-truncate">
-                {{ user?.email || `登录账号：${user?.username || user?.sub || '—'}` }}
-              </p>
+              <!-- 昵称：默认展示，点铅笔图标原位编辑 -->
+              <template v-if="!editNameOpen">
+                <h1 class="h5 mb-1 d-flex align-items-center gap-2">
+                  <span class="text-truncate">{{ displayName }}</span>
+                  <button
+                    type="button"
+                    class="btn btn-link p-0 text-body-secondary name-edit-btn flex-shrink-0"
+                    title="修改昵称"
+                    aria-label="修改昵称"
+                    @click="startEditName"
+                  >
+                    <i class="bi bi-pencil-square" aria-hidden="true"></i>
+                  </button>
+                </h1>
+                <p class="text-body-secondary small mb-0 text-truncate">
+                  {{ user?.email || `登录账号：${user?.username || user?.sub || '—'}` }}
+                </p>
+              </template>
+              <!-- 编辑中：昵称原位变输入框 + 确认 / 取消 -->
+              <template v-else>
+                <div class="d-flex align-items-center gap-2 mb-1">
+                  <input
+                    ref="nameInputRef"
+                    v-model="nameInput"
+                    type="text"
+                    class="form-control form-control-sm name-edit-input"
+                    maxlength="40"
+                    placeholder="输入新昵称"
+                    aria-label="新昵称"
+                    @keyup.enter="saveNickname"
+                    @keyup.esc="cancelEditName"
+                  />
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-primary flex-shrink-0"
+                    :disabled="nameBusy || !nameDirty"
+                    :title="nameDirty ? '确认修改' : '昵称未改动'"
+                    aria-label="确认修改昵称"
+                    @click="saveNickname"
+                  >
+                    <span v-if="nameBusy" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                    <i v-else class="bi bi-check-lg" aria-hidden="true"></i>
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-outline-secondary flex-shrink-0"
+                    title="取消"
+                    aria-label="取消修改昵称"
+                    @click="cancelEditName"
+                  >
+                    <i class="bi bi-x-lg" aria-hidden="true"></i>
+                  </button>
+                </div>
+                <p class="text-body-secondary small mb-0 text-truncate">
+                  {{ user?.email || `登录账号：${user?.username || user?.sub || '—'}` }}
+                </p>
+              </template>
             </div>
             <button type="button" class="btn btn-sm btn-outline-danger flex-shrink-0" @click="onSignOut">
               <i class="bi bi-box-arrow-right me-1" aria-hidden="true"></i>退出登录
@@ -307,37 +380,18 @@ function goCollection(id) {
           </div>
         </div>
 
-        <!-- 个人资料 + 账号安全（登录后显示） -->
-        <div v-if="authState.ready && authState.authenticated" class="mt-3 pt-3 border-top">
-          <div class="small fw-medium mb-1">个人资料</div>
-          <p class="text-body-secondary small mb-2">昵称与头像保存到 Jumbotron 账号，其他站点会自动同步；密码等安全设置前往账户中心修改。</p>
-          <div class="d-flex flex-wrap align-items-center gap-2">
-            <input
-              v-model="nameInput"
-              type="text"
-              class="form-control form-control-sm profile-input"
-              maxlength="40"
-              placeholder="输入昵称"
-              aria-label="昵称"
-              @keyup.enter="saveNickname"
-            />
-            <button
-              type="button"
-              class="btn btn-sm btn-outline-primary flex-shrink-0"
-              :disabled="nameBusy || !nameDirty"
-              @click="saveNickname"
-            >
-              <span v-if="nameBusy" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-              保存昵称
-            </button>
-            <button
-              type="button"
-              class="btn btn-sm btn-outline-secondary flex-shrink-0 ms-sm-auto"
-              @click="openAccountCenter('/account/password')"
-            >
-              <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>修改密码
-            </button>
+        <!-- 账户管理（登录后显示）：密码等安全设置由 Jumbotron 账户中心托管 -->
+        <div v-if="authState.ready && authState.authenticated" class="mt-3 pt-3 border-top d-flex flex-wrap align-items-center gap-2">
+          <div class="flex-grow-1 text-body-secondary small">
+            昵称与头像保存到 Jumbotron 账号，密码等安全设置在账户中心统一管理。
           </div>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-secondary flex-shrink-0"
+            @click="openAccountCenter('/account')"
+          >
+            <i class="bi bi-person-gear me-1" aria-hidden="true"></i>账户管理
+          </button>
         </div>
       </div>
     </div>
@@ -381,8 +435,21 @@ function goCollection(id) {
           </li>
         </ul>
 
-        <div v-if="favLoading" class="text-body-secondary small py-3">
-          <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>加载中...
+        <!-- 收藏加载骨架：按子页签区分（应用卡片 / 应用集卡片） -->
+        <AppCardSkeleton v-if="favLoading && favType === 'app'" :count="6" />
+        <div v-else-if="favLoading" class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3" aria-busy="true">
+          <div v-for="n in 6" :key="n" class="col">
+            <div class="card appset-skel h-100">
+              <div class="card-body d-flex align-items-center gap-3">
+                <div class="app-skeleton appset-skel__icon flex-shrink-0"></div>
+                <div class="flex-grow-1">
+                  <div class="app-skeleton appset-skel__line" style="width: 55%"></div>
+                  <div class="app-skeleton appset-skel__sub mt-1" style="width: 40%"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <span class="visually-hidden">加载中...</span>
         </div>
 
         <div v-else-if="favError" class="empty-state text-center py-4">
@@ -490,8 +557,20 @@ function goCollection(id) {
           <button type="button" class="btn btn-outline-primary btn-sm" @click="loadCollections">重试</button>
         </div>
 
-        <div v-else-if="collectionsLoading" class="text-body-secondary small py-3">
-          <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>加载中...
+        <!-- 应用集加载骨架：与应用集卡片同构（图标方块 + 名称 + 计数） -->
+        <div v-else-if="collectionsLoading" class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3" aria-busy="true">
+          <div v-for="n in 6" :key="n" class="col">
+            <div class="card appset-skel h-100">
+              <div class="card-body d-flex align-items-center gap-3">
+                <div class="app-skeleton appset-skel__icon flex-shrink-0"></div>
+                <div class="flex-grow-1">
+                  <div class="app-skeleton appset-skel__line" style="width: 55%"></div>
+                  <div class="app-skeleton appset-skel__sub mt-1" style="width: 40%"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <span class="visually-hidden">加载中...</span>
         </div>
 
         <div v-else-if="collections.length === 0" class="empty-state text-center py-4">
@@ -634,8 +713,22 @@ function goCollection(id) {
   box-shadow: 0 0 0 2px var(--bs-body-bg);
 }
 
-.profile-input {
-  max-width: 14rem;
+/* 昵称原位编辑：铅笔图标默认低调显示，悬浮/聚焦时提亮；输入框窄宽不挤占头部 */
+.name-edit-btn {
+  font-size: 0.875rem;
+  line-height: 1;
+  opacity: 0.55;
+  transition: opacity 0.15s ease-in-out, color 0.15s ease-in-out;
+}
+
+.name-edit-btn:hover,
+.name-edit-btn:focus-visible {
+  opacity: 1;
+  color: var(--app-primary);
+}
+
+.name-edit-input {
+  max-width: 12rem;
 }
 
 .min-w-0 {
@@ -664,6 +757,27 @@ function goCollection(id) {
 .empty-icon {
   font-size: 2.5rem;
   opacity: 0.4;
+}
+
+/* 应用集加载骨架：与 collection-card 同构（图标方块 2.75rem + 两行文字） */
+.appset-skel {
+  border: 0;
+  border-radius: var(--app-radius);
+  box-shadow: var(--app-shadow);
+}
+
+.appset-skel__icon {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.75rem;
+}
+
+.appset-skel__line {
+  height: 1rem;
+}
+
+.appset-skel__sub {
+  height: 0.8rem;
 }
 
 /* 应用集卡片：与 AppCard 同款质感 */

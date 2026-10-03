@@ -11,7 +11,7 @@ defineProps({
 </script>
 
 <template>
-  <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-4 g-3" aria-busy="true">
+  <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-3 g-3" aria-busy="true">
     <div v-for="n in count" :key="n" class="col">
       <div class="card h-100">
         <div class="card-body d-flex align-items-center gap-3">
@@ -43,7 +43,7 @@ defineProps({
 
 /* 与 AppCard 的「标题 1 行 + 摘要 2 行 + 信息行」等高 */
 .app-skeleton-text {
-  min-height: 5.2rem;
+  min-height: 5.3rem;
 }
 
 .skeleton-line {
@@ -54,7 +54,8 @@ defineProps({
   height: 0.875rem;
 }
 
+/* 信息行：与 .app-card__meta（0.75rem / 行高 1.4）一致 */
 .skeleton-line-xs {
-  height: 0.75rem;
+  height: 1.05rem;
 }
 </style>
