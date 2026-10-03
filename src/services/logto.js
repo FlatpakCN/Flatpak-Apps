@@ -24,6 +24,13 @@ export const logtoConfigured = Boolean(endpoint && appId);
 /** 登录回调路由 */
 export const LOGTO_CALLBACK_PATH = '/auth/callback';
 
+/**
+ * 退出登录后的回跳地址（Logto 控制台注册的 Post sign-out redirect URI）。
+ * 必须与控制台注册值完全一致：用当前页面 origin 的话，非规范域名访问
+ * （本地调试 / 预览域名 / 带端口）会被 Logto 拒绝回跳，用户卡在错误页。
+ */
+const POST_LOGOUT_REDIRECT = import.meta.env.VITE_LOGTO_POST_LOGOUT_REDIRECT || 'https://apps.flatpak.cn/';
+
 let client = null;
 
 /** 获取 Logto 客户端单例（仅登录回调页直接使用） */
@@ -224,14 +231,23 @@ export function consumePostRedirect() {
   }
 }
 
-/** 退出登录（回到站点首页，同时清除后端共享会话） */
+/** 退出登录（清除后端共享会话与登录来源页，并跳转 Logto 结束会话） */
 export async function signOut() {
+  // 登录来源页残留一并清理：退出后不应再被旧回跳地址带走
+  try {
+    sessionStorage.removeItem(POST_REDIRECT_KEY);
+  } catch {
+    // 忽略存储不可用
+  }
   await clearBackendSession();
   try {
-    await getClient().signOut(window.location.origin);
-  } finally {
+    await getClient().signOut(POST_LOGOUT_REDIRECT);
+  } catch (e) {
+    // 跳转失败（网络等）：本地登出状态仍然生效，把错误抛给按钮做提示
     authState.value = { ready: true, authenticated: false, user: null };
+    throw e;
   }
+  authState.value = { ready: true, authenticated: false, user: null };
 }
 
 /**

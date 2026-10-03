@@ -235,9 +235,19 @@ function onLogin() {
 }
 
 // ===== 账号管理（自设置页迁入：退出 / 头像 / 昵称 / 账号安全）=====
-function onSignOut() {
-  // 结束 Logto 会话并回跳站点首页
-  signOut().catch((e) => snackbar({ message: e?.message || '退出失败', placement: 'bottom' }));
+// 退出有两段网络等待（清后端会话 + Logto 结束会话跳转），用 loading 态覆盖空窗
+const signOutBusy = ref(false);
+
+async function onSignOut() {
+  if (signOutBusy.value) return;
+  signOutBusy.value = true;
+  try {
+    await signOut();
+  } catch (e) {
+    snackbar({ message: e?.message || '退出失败，请检查网络后重试', placement: 'bottom' });
+  } finally {
+    signOutBusy.value = false;
+  }
 }
 
 const nameInput = ref('');
@@ -435,8 +445,14 @@ function goCollection(id) {
                 </p>
               </template>
             </div>
-            <button type="button" class="btn btn-sm btn-outline-danger flex-shrink-0" @click="onSignOut">
-              <i class="bi bi-box-arrow-right me-1" aria-hidden="true"></i>退出登录
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-danger flex-shrink-0"
+              :disabled="signOutBusy"
+              @click="onSignOut"
+            >
+              <span v-if="signOutBusy" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+              <i v-else class="bi bi-box-arrow-right me-1" aria-hidden="true"></i>退出登录
             </button>
           </template>
 
