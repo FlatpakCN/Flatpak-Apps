@@ -288,14 +288,16 @@ async function userCollectionFetch(path, options = {}) {
 }
 
 /**
- * 应用集专区（首页右侧栏 / 全局搜索的应用集结果；公开接口，仅收录非空应用集）
- * @param {number} [limit=10] - 数量上限（后端最大 20；搜索时后端自动放宽到 50）
+ * 应用集专区（首页右侧栏 / 全局搜索的应用集结果 / 应用集列表页；公开接口，仅收录非空应用集）
+ * @param {number} [limit=10] - 数量上限（后端最大 100；搜索时后端自动放宽到 50）
  * @param {string} [keyword] - 搜索关键词（按名称 / 说明模糊匹配）
+ * @param {'new'|'hot'} [sort='new'] - 排序：最新更新 / 按累计访问量
  * @returns {Promise<{ list: Array<{id, name, description, appCount, icons, owner, updatedAt}>, total: number }>}
  */
-export async function fetchAppCollections(limit = 10, keyword = '') {
+export async function fetchAppCollections(limit = 10, keyword = '', sort = 'new') {
   const params = new URLSearchParams({ limit: String(limit) });
   if (keyword.trim()) params.set('keyword', keyword.trim());
+  if (sort === 'hot') params.set('sort', 'hot');
   return userCollectionFetch(`/app-collections?${params.toString()}`);
 }
 

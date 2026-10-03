@@ -50,6 +50,13 @@ const routes = [
     meta: { title: '我的' },
   },
   {
+    // 应用集列表页（/collections，与详情页 /collections/:id 统一路径族）
+    path: '/collections',
+    name: 'collections',
+    component: () => import('../components/AppSetsPage.vue'),
+    meta: { title: '应用集' },
+  },
+  {
     // 应用集详情页（按 id 路由；开放查看，可收藏别人的应用集）
     path: '/collections/:id',
     name: 'user-collection',

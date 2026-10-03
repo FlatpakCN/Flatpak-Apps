@@ -350,11 +350,25 @@ onActivated(() => {
 
       <!-- 应用集专区：宽屏在应用列表右侧纵向排列（与应用详情右侧栏布局一致），窄屏掉到列表下方 -->
       <aside v-if="appCollectionsLoading || appCollections.length > 0" class="home-aside">
-        <h2 class="h6 fw-semibold home-aside__title">应用集</h2>
+        <!-- 标题整行是指向应用集列表页的链接，右箭头引导 -->
+        <router-link to="/collections" class="home-aside__title-link">
+          <h2 class="h6 fw-semibold home-aside__title mb-0">应用集</h2>
+          <i class="bi bi-chevron-right home-aside__title-arrow" aria-hidden="true"></i>
+        </router-link>
         <div class="home-aside__list">
-          <div v-if="appCollectionsLoading" class="text-body-secondary small">
-            <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>加载中...
-          </div>
+          <!-- 加载骨架：与应用集卡片同构（2×2 封面位 + 名称 + 元信息） -->
+          <template v-if="appCollectionsLoading">
+            <div v-for="n in 4" :key="n" class="card appset-skel" aria-hidden="true">
+              <div class="card-body d-flex align-items-center gap-3">
+                <div class="app-skeleton appset-skel__icon flex-shrink-0"></div>
+                <div class="flex-grow-1">
+                  <div class="app-skeleton appset-skel__line" style="width: 55%"></div>
+                  <div class="app-skeleton appset-skel__sub mt-1" style="width: 40%"></div>
+                </div>
+              </div>
+            </div>
+            <span class="visually-hidden">加载中...</span>
+          </template>
           <AppSetCard v-else v-for="collection in appCollections" :key="collection.id" :collection="collection" />
         </div>
       </aside>
@@ -430,11 +444,32 @@ onActivated(() => {
   flex: 1 1 auto;
   min-width: 0;
 }
-/* 专区标题：行高与 tabs 的 nav-link（.5rem×2 padding + 1.5rem 行高）一致，
+/* 专区标题链接：整行（文字 + 右箭头）可点，进应用集列表页。
+   行高与 tabs 的 nav-link（.5rem×2 padding + 1.5rem 行高）一致，
    margin 与左侧列表的 .home-list 间距（1rem）一致——首张应用集卡片与左侧首张应用卡片顶边齐平 */
-.home-aside__title {
+.home-aside__title-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   line-height: 2.5rem;
   margin-bottom: 1rem;
+  text-decoration: none;
+  color: inherit;
+}
+
+.home-aside__title {
+  margin-bottom: 0;
+}
+
+.home-aside__title-arrow {
+  color: var(--bs-secondary-color);
+  font-size: 1rem;
+  transition: color 0.15s ease-in-out, transform 0.15s ease-in-out;
+}
+
+.home-aside__title-link:hover .home-aside__title-arrow {
+  color: var(--app-primary);
+  transform: translateX(0.125rem);
 }
 
 /* 专区列表：侧栏 18rem 内单列；窄屏专区掉到列表下方后按最小列宽自动多列 */
@@ -445,6 +480,27 @@ onActivated(() => {
 }
 
 /* 应用集卡片：与 AppCard 同款质感 */
+/* 应用集加载骨架：与 AppSetCard 同款质感 */
+.appset-skel {
+  border: 0;
+  border-radius: var(--app-radius);
+  box-shadow: var(--app-shadow);
+}
+
+.appset-skel__icon {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.5rem;
+}
+
+.appset-skel__line {
+  height: 0.9rem;
+}
+
+.appset-skel__sub {
+  height: 0.75rem;
+}
+
 /* 宽屏：应用列表与应用集专区并排，布局与应用详情右侧栏一致 */
 @media (min-width: 992px) {
   .home-body {
