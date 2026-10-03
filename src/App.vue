@@ -1284,8 +1284,12 @@ onUnmounted(() => {
 }
 
 @media (max-width: 767.98px) {
+  /* 移动端放到顶部：底部有底栏导航与浮动按钮（FAB），会遮住提示条的关闭按钮 */
   .cookie-notice {
-    bottom: calc(var(--app-bottom-nav-height) + 0.75rem);
+    top: calc(0.5rem + env(safe-area-inset-top, 0px));
+    bottom: auto;
+    left: 0.5rem;
+    right: 0.5rem;
   }
 }
 
