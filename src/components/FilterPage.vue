@@ -6,6 +6,8 @@ import AppCardSkeleton from './AppCardSkeleton.vue';
 import Pagination from './Pagination.vue';
 import { useSearch, useCategories, useCategoryApps, useAppList } from '../composables/useApi.js';
 import * as api from '../services/api.js';
+import { alert } from '../services/dialog.js';
+import { matchSensitiveWord } from '../services/sensitiveWords.js';
 
 const router = useRouter();
 const route = useRoute();
@@ -125,6 +127,22 @@ async function doTagSearch(page = 1, tag) {
 
 // 搜索
 const keyword = ref('');
+
+// 敏感词合规提醒：命中词表时弹模态框提醒遵守法律法规，不拦截搜索
+let lastComplianceKeyword = '';
+
+/** 同一关键词只提醒一次，避免翻页 / 重复搜索时反复打扰 */
+function maybeAlertCompliance(kw) {
+  if (!kw || kw === lastComplianceKeyword) return;
+  if (matchSensitiveWord(kw)) {
+    lastComplianceKeyword = kw;
+    alert({
+      headline: '温馨提示',
+      description:
+        '您搜索的内容涉及敏感词。根据国家相关法律法规，请自觉遵守法律法规，文明上网，合理使用搜索功能。',
+    });
+  }
+}
 /** 分类 / 全部应用每页条数（与首页一致） */
 const BROWSE_PAGE_SIZE = 24;
 
@@ -162,6 +180,7 @@ function syncFromRoute() {
     }
     const p = parseInt(route.query.page) || 1;
     if (q) {
+      maybeAlertCompliance(q);
       doSearch(p, q);
     } else {
       searchResults.value = [];
