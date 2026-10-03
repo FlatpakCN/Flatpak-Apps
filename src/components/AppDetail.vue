@@ -6,7 +6,7 @@ import { alert } from '../services/dialog.js';
 import { useAppstream } from '../composables/useApi.js';
 import { resolveUrl } from '../services/config.js';
 import { fetchHealth, fetchInstalledList, fetchRemotes, fetchVersion, runApp, verifyElevation, fetchRunningApps, killApp } from '../services/runtimeApi.js';
-import { fetchCollection, fetchSearch } from '../services/api.js';
+import { fetchCollection, fetchSearch, fetchAppCollectionsForApp } from '../services/api.js';
 import { isAppFavorite, toggleAppFavorite } from '../services/userFavorites.js';
 import QRCode from 'qrcode';
 import { authState, signIn } from '../services/logto.js';
@@ -21,6 +21,7 @@ import { RUNTIME_INSTALL_COMMAND, RUNTIME_REPO_URL } from '../services/runtimeSt
 import { isLocalNetworkBlocked } from '../services/errorText.js';
 import AppModal from './AppModal.vue';
 import AppCard from './AppCard.vue';
+import AppSetCard from './AppSetCard.vue';
 import AppListSkeleton from './AppListSkeleton.vue';
 import CodeInput from './CodeInput.vue';
 import Carousel from './Carousel.vue';
@@ -457,6 +458,36 @@ async function loadDeveloperApps(devName) {
 watch(() => app.value?.developer_name, (name) => {
   loadDeveloperApps(name || '');
 });
+
+// ===== 相关应用集：包含当前应用的应用集（公开接口，按累计访问量取前 6） =====
+const relatedCollections = ref([]);
+const relatedCollectionsLoading = ref(false);
+let relatedReqSeq = 0; // 竞态守卫：快速切换应用时只采纳最后一次请求的结果
+
+async function loadRelatedCollections() {
+  const seq = ++relatedReqSeq;
+  if (!appId.value) {
+    relatedCollections.value = [];
+    relatedCollectionsLoading.value = false;
+    return;
+  }
+  relatedCollectionsLoading.value = true;
+  try {
+    const data = await fetchAppCollectionsForApp(appId.value, 6);
+    if (seq !== relatedReqSeq) return;
+    relatedCollections.value = data.list || [];
+  } catch {
+    // 接口失败时静默隐藏该区块
+    if (seq === relatedReqSeq) relatedCollections.value = [];
+  } finally {
+    if (seq === relatedReqSeq) relatedCollectionsLoading.value = false;
+  }
+}
+
+// 应用详情加载完成后刷新相关应用集（含当前应用的集合随内容变化）
+watch(appId, () => {
+  loadRelatedCollections();
+}, { immediate: true });
 
 onMounted(() => {
   loadApp();
@@ -1302,6 +1333,30 @@ async function onRunClick() {
         </div>
       </section>
 
+      <!-- 相关应用集：包含当前应用的应用集（按累计访问量取前 6，区块为空时隐藏） -->
+      <section v-if="relatedCollectionsLoading || relatedCollections.length > 0" class="d-flex flex-column gap-2">
+        <h2 class="h6 fw-semibold mb-0">相关应用集</h2>
+        <div v-if="relatedCollectionsLoading" class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3" aria-busy="true">
+          <div v-for="n in 3" :key="n" class="col">
+            <div class="card appset-skel" aria-hidden="true">
+              <div class="card-body d-flex align-items-center gap-3">
+                <div class="app-skeleton appset-skel__icon flex-shrink-0"></div>
+                <div class="flex-grow-1">
+                  <div class="app-skeleton appset-skel__line" style="width: 55%"></div>
+                  <div class="app-skeleton appset-skel__sub mt-1" style="width: 40%"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <span class="visually-hidden">加载中...</span>
+        </div>
+        <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
+          <div v-for="collection in relatedCollections" :key="collection.id" class="col">
+            <AppSetCard :collection="collection" />
+          </div>
+        </div>
+      </section>
+
       <!-- 链接：按类型使用不同按钮配色，便于快速区分 -->
       <section v-if="linkItems.length" class="d-flex flex-column gap-2">
         <h2 class="h6 fw-semibold mb-0">链接</h2>
@@ -1670,6 +1725,27 @@ async function onRunClick() {
   box-shadow: var(--app-shadow);
   /* 右上角纯图标操作区的定位基准 */
   position: relative;
+}
+
+/* 相关应用集加载骨架：与应用集卡片同构 */
+.appset-skel {
+  border: 0;
+  border-radius: var(--app-radius);
+  box-shadow: var(--app-shadow);
+}
+
+.appset-skel__icon {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.5rem;
+}
+
+.appset-skel__line {
+  height: 0.9rem;
+}
+
+.appset-skel__sub {
+  height: 0.75rem;
 }
 
 /* 右上角操作区：收藏 / 应用集 / 分享，纯图标无边框 */

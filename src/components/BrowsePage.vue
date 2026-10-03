@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import Carousel from './Carousel.vue';
 import AppCard from './AppCard.vue';
 import AppCardSkeleton from './AppCardSkeleton.vue';
-import AppSetIcon from './AppSetIcon.vue';
+import AppSetCard from './AppSetCard.vue';
 import DailyPickCard from './DailyPickCard.vue';
 import { fetchCollection, fetchDailyPick, fetchAppCollections } from '../services/api.js';
 import { useHorizontalScrollHint } from '../composables/useHorizontalScrollHint.js';
@@ -226,7 +226,7 @@ const appCollectionsLoading = ref(true);
 
 async function loadAppCollections() {
   try {
-    const data = await fetchAppCollections(10);
+    const data = await fetchAppCollections(8);
     appCollections.value = data.list || [];
   } catch (e) {
     console.warn('获取应用集专区失败', e);
@@ -355,22 +355,7 @@ onActivated(() => {
           <div v-if="appCollectionsLoading" class="text-body-secondary small">
             <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>加载中...
           </div>
-          <router-link
-            v-else
-            v-for="collection in appCollections"
-            :key="collection.id"
-            class="appset-card"
-            :to="{ name: 'user-collection', params: { id: collection.id } }"
-          >
-            <span class="appset-card__icon flex-shrink-0">
-              <AppSetIcon :icons="collection.icons || []" />
-            </span>
-            <span class="appset-card__text">
-              <span class="appset-card__name line-clamp-1">{{ collection.name }}</span>
-              <span class="appset-card__meta line-clamp-1">{{ collection.appCount }} 个应用 · by {{ collection.owner.displayName }}</span>
-            </span>
-            <i class="bi bi-chevron-right appset-card__go" aria-hidden="true"></i>
-          </router-link>
+          <AppSetCard v-else v-for="collection in appCollections" :key="collection.id" :collection="collection" />
         </div>
       </aside>
     </div>
@@ -446,10 +431,10 @@ onActivated(() => {
   min-width: 0;
 }
 /* 专区标题：行高与 tabs 的 nav-link（.5rem×2 padding + 1.5rem 行高）一致，
-   使「应用集」标题与「热门应用」 pills 居中同行 */
+   margin 与左侧列表的 .home-list 间距（1rem）一致——首张应用集卡片与左侧首张应用卡片顶边齐平 */
 .home-aside__title {
   line-height: 2.5rem;
-  margin-bottom: 0.5rem;
+  margin-bottom: 1rem;
 }
 
 /* 专区列表：侧栏 18rem 内单列；窄屏专区掉到列表下方后按最小列宽自动多列 */
@@ -460,66 +445,6 @@ onActivated(() => {
 }
 
 /* 应用集卡片：与 AppCard 同款质感 */
-.appset-card {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  padding: 0.5rem 0.625rem;
-  background: var(--bs-body-bg);
-  border-radius: var(--app-radius);
-  box-shadow: var(--app-shadow);
-  text-decoration: none;
-  color: inherit;
-  transition: background-color 0.15s ease-in-out;
-}
-
-.appset-card:hover {
-  background-color: var(--bs-tertiary-bg);
-}
-
-.appset-card__icon {
-  width: 2.5rem;
-  height: 2.5rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bs-secondary-bg);
-  border-radius: 0.5rem;
-  color: var(--app-primary);
-  font-size: 1.2rem;
-  overflow: hidden;
-}
-
-.appset-card__icon img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.appset-card__text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.appset-card__name {
-  font-weight: 500;
-  font-size: 0.9rem;
-  line-height: 1.35;
-}
-
-.appset-card__meta {
-  font-size: 0.75rem;
-  color: var(--bs-secondary-color);
-  line-height: 1.35;
-}
-
-.appset-card__go {
-  color: var(--bs-secondary-color);
-  font-size: 1rem;
-}
-
 /* 宽屏：应用列表与应用集专区并排，布局与应用详情右侧栏一致 */
 @media (min-width: 992px) {
   .home-body {

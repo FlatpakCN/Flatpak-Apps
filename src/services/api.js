@@ -300,6 +300,16 @@ export async function fetchAppCollections(limit = 10, keyword = '') {
 }
 
 /**
+ * 包含某应用的应用集（应用详情页"相关应用集"；公开，按累计访问量取前 6）
+ * @param {string} appId
+ * @param {number} [limit=6]
+ * @returns {Promise<{ list: Array<{id, name, description, appCount, icons, owner, updatedAt}>, total: number }>}
+ */
+export async function fetchAppCollectionsForApp(appId, limit = 6) {
+  return userCollectionFetch(`/app-collections/for-app/${encodeURIComponent(appId)}?limit=${encodeURIComponent(limit)}`);
+}
+
+/**
  * 我的应用集列表
  * @param {string} [containsAppId] - 传入应用 ID 时，每个应用集附带 containsApp 标记
  * @returns {Promise<{ list: Array<{id, name, appCount, containsApp?: boolean}> }>}
@@ -381,6 +391,16 @@ export async function removeUserFavorite(type, id) {
   return userCollectionFetch(`/user/favorites/${encodeURIComponent(type)}/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
+}
+
+/**
+ * 我的评论列表（分页，附目标类型与名称）
+ * @param {number} [page=1]
+ * @param {number} [pageSize=10] - 上限 50
+ * @returns {Promise<{ list: Array<{id, targetType, targetKey, parentId, content, status, createdAt, parentExcerpt, targetName}>, total, page, pageSize, totalPages }>}
+ */
+export async function fetchMyComments(page = 1, pageSize = 10) {
+  return userCollectionFetch(`/user/comments?page=${encodeURIComponent(page)}&pageSize=${encodeURIComponent(pageSize)}`);
 }
 
 // ---------------------------------------------------------------------------

@@ -1,9 +1,10 @@
 <script setup>
 /**
- * 我的页面：用户信息 + Tabs（收藏 / 应用集）
+ * 我的页面：用户信息 + Tabs（收藏 / 应用集 / 我的评论）
  *
  * - 收藏（账户级，需登录）：细分「应用」与「应用集（收藏别人的应用集）」两个子页签；
- * - 应用集：我创建的应用合集，点击进入独立页 /collections/:id（可分享、可被他人收藏）。
+ * - 应用集：我创建的应用合集，点击进入独立页 /collections/:id（可分享、可被他人收藏）；
+ * - 我的评论：我在全站（应用 / 应用集 / 发行版 / 文档）发过的评论，可跳回原处。
  * 状态同步到 URL（?tab= / ?type=），刷新与前进后退可用。
  */
 import { ref, computed, watch, nextTick } from 'vue';
@@ -19,6 +20,7 @@ import {
   removeUserFavorite,
   fetchUserCollections,
   createUserCollection,
+  fetchMyComments,
 } from '../services/api.js';
 
 const route = useRoute();
@@ -30,12 +32,13 @@ const displayName = computed(() => user.value?.name || user.value?.username || '
 const isLoggedIn = computed(() => authState.value.ready && authState.value.authenticated);
 
 // ===== Tabs（同步到 URL）=====
-const tab = ref(route.query.tab === 'collections' ? 'collections' : 'favorites');
+const TAB_VALUES = ['favorites', 'collections', 'comments'];
+const tab = ref(TAB_VALUES.includes(route.query.tab) ? route.query.tab : 'favorites');
 const favType = ref(route.query.type === 'collection' ? 'collection' : 'app');
 
 function switchTab(value) {
   tab.value = value;
-  router.replace({ query: { ...route.query, tab: value === 'collections' ? value : undefined } });
+  router.replace({ query: { ...route.query, tab: value === 'favorites' ? undefined : value } });
 }
 
 function switchFavType(value) {
@@ -67,10 +70,15 @@ async function loadFavorites() {
   }
 }
 
+// 登录态就绪后加载当前 tab 的数据；tab 切换 / URL 直达（含登录未就绪时）也各自触发
 watch(
   () => [authState.value.ready, authState.value.authenticated],
   ([ready, authenticated]) => {
-    if (ready && authenticated) loadFavorites();
+    if (ready && authenticated) {
+      loadFavorites();
+      if (tab.value === 'collections') loadCollections();
+      if (tab.value === 'comments') loadMyComments(true);
+    }
   },
   { immediate: true },
 );
@@ -122,7 +130,78 @@ async function loadCollections() {
 // 进入页面时 tab 已经是 collections 也要加载（URL 直达场景）
 watch(tab, (value) => {
   if (value === 'collections') loadCollections();
+  if (value === 'comments') loadMyComments(true);
 }, { immediate: true });
+
+// ===== 我的评论 =====
+const myComments = ref([]);
+const commentsTotal = ref(0);
+const commentsPage = ref(1);
+const commentsLoading = ref(false);
+const commentsLoadingMore = ref(false);
+const commentsError = ref('');
+const COMMENTS_PAGE_SIZE = 10;
+
+async function loadMyComments(reset = false) {
+  if (!isLoggedIn.value) return;
+  if (reset) {
+    commentsLoading.value = true;
+    commentsPage.value = 1;
+  } else {
+    commentsLoadingMore.value = true;
+  }
+  commentsError.value = '';
+  const targetPage = reset ? 1 : commentsPage.value + 1;
+  try {
+    const data = await fetchMyComments(targetPage, COMMENTS_PAGE_SIZE);
+    myComments.value = reset ? (data.list || []) : [...myComments.value, ...(data.list || [])];
+    commentsTotal.value = data.total || 0;
+    commentsPage.value = data.page || targetPage;
+  } catch (e) {
+    commentsError.value = e.message || '加载评论失败';
+  } finally {
+    commentsLoading.value = false;
+    commentsLoadingMore.value = false;
+  }
+}
+
+const hasMoreComments = computed(() => myComments.value.length < commentsTotal.value);
+
+const COMMENT_TARGET_LABELS = { distro: '发行版配置', docs: '文档', app: '应用', collection: '应用集' };
+
+function commentTargetLabel(item) {
+  const label = COMMENT_TARGET_LABELS[item.targetType] || '评论';
+  if (item.targetName) return `${label}「${item.targetName}」`;
+  if (item.targetType === 'collection') return `${label}（已删除）`;
+  return label;
+}
+
+function commentTargetLink(item) {
+  if (!item.targetType || !item.targetKey) return null;
+  if (item.targetType === 'app') return `/app/${encodeURIComponent(item.targetKey)}`;
+  if (item.targetType === 'collection') return `/collections/${encodeURIComponent(item.targetKey)}`;
+  if (item.targetType === 'distro') return `https://flatpak.cn/distro/${encodeURIComponent(item.targetKey)}`;
+  if (item.targetType === 'docs') return `https://flatpak.cn/docs/${encodeURIComponent(item.targetKey)}`;
+  return null;
+}
+
+function openCommentTarget(item) {
+  const link = commentTargetLink(item);
+  if (!link) return;
+  if (link.startsWith('http')) window.open(link, '_blank', 'noopener');
+  else router.push(link);
+}
+
+function timeAgo(dateStr) {
+  const t = new Date(dateStr).getTime();
+  if (!Number.isFinite(t)) return '';
+  const diff = Math.floor((Date.now() - t) / 1000);
+  if (diff < 60) return '刚刚';
+  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`;
+  if (diff < 86400 * 30) return `${Math.floor(diff / 86400)} 天前`;
+  return new Date(dateStr).toLocaleDateString('zh-CN');
+}
 
 // 创建应用集走模态框
 const createOpen = ref(false);
@@ -396,7 +475,7 @@ function goCollection(id) {
       </div>
     </div>
 
-    <!-- ===== 主 Tabs：收藏 / 应用集 ===== -->
+    <!-- ===== 主 Tabs：收藏 / 应用集 / 我的评论 ===== -->
     <ul class="nav nav-pills my-tabs mb-3">
       <li class="nav-item">
         <button type="button" class="nav-link d-flex align-items-center gap-2" :class="{ active: tab === 'favorites' }" @click="switchTab('favorites')">
@@ -406,6 +485,11 @@ function goCollection(id) {
       <li class="nav-item">
         <button type="button" class="nav-link d-flex align-items-center gap-2" :class="{ active: tab === 'collections' }" @click="switchTab('collections')">
           <i class="bi bi-collection" aria-hidden="true"></i>我的应用集
+        </button>
+      </li>
+      <li class="nav-item">
+        <button type="button" class="nav-link d-flex align-items-center gap-2" :class="{ active: tab === 'comments' }" @click="switchTab('comments')">
+          <i class="bi bi-chat-left-text" aria-hidden="true"></i>我的评论
         </button>
       </li>
     </ul>
@@ -534,7 +618,7 @@ function goCollection(id) {
     </template>
 
     <!-- ===== 我的应用集 ===== -->
-    <template v-else>
+    <template v-else-if="tab === 'collections'">
       <div v-if="authState.ready && !authState.authenticated" class="empty-state text-center py-5">
         <i class="bi bi-collection empty-icon d-block mb-2" aria-hidden="true"></i>
         <p class="mb-2">登录后即可创建和管理应用集</p>
@@ -598,6 +682,80 @@ function goCollection(id) {
             </div>
           </div>
         </div>
+      </template>
+    </template>
+
+    <!-- ===== 我的评论 ===== -->
+    <template v-else-if="tab === 'comments'">
+      <div v-if="authState.ready && !authState.authenticated" class="empty-state text-center py-5">
+        <i class="bi bi-chat-left-text empty-icon d-block mb-2" aria-hidden="true"></i>
+        <p class="mb-2">登录后即可查看你在全站发表的评论</p>
+        <button type="button" class="btn btn-outline-primary btn-sm" @click="onLogin">
+          <i class="bi bi-box-arrow-in-right me-1" aria-hidden="true"></i>去登录
+        </button>
+      </div>
+
+      <template v-else>
+        <!-- 加载骨架：评论行（头像位 + 两行文字） -->
+        <div v-if="commentsLoading" class="card my-comments-card" aria-busy="true">
+          <div v-for="n in 4" :key="n" class="comment-skel">
+            <div class="app-skeleton comment-skel__avatar flex-shrink-0"></div>
+            <div class="flex-grow-1">
+              <div class="app-skeleton comment-skel__line" style="width: 70%"></div>
+              <div class="app-skeleton comment-skel__line comment-skel__line--sm mt-1" style="width: 45%"></div>
+            </div>
+          </div>
+          <span class="visually-hidden">加载中...</span>
+        </div>
+
+        <div v-else-if="commentsError" class="empty-state text-center py-4">
+          <i class="bi bi-exclamation-triangle empty-icon d-block mb-2" aria-hidden="true"></i>
+          <p class="small mb-2">{{ commentsError }}</p>
+          <button type="button" class="btn btn-outline-primary btn-sm" @click="loadMyComments(true)">重试</button>
+        </div>
+
+        <div v-else-if="myComments.length === 0" class="empty-state text-center py-5">
+          <i class="bi bi-chat-left-text empty-icon d-block mb-2" aria-hidden="true"></i>
+          <p class="mb-0">还没有发表过评论</p>
+          <p class="small text-body-secondary mb-0">在应用或应用集页面的评论区畅所欲言吧</p>
+        </div>
+
+        <template v-else>
+          <div class="card my-comments-card">
+            <button
+              v-for="item in myComments"
+              :key="item.id"
+              type="button"
+              class="my-comment"
+              @click="openCommentTarget(item)"
+            >
+              <span class="my-comment__icon flex-shrink-0">
+                <i class="bi" :class="item.targetType === 'collection' ? 'bi-collection' : item.targetType === 'app' ? 'bi-box-seam' : 'bi-file-text'" aria-hidden="true"></i>
+              </span>
+              <span class="my-comment__body">
+                <span class="my-comment__content line-clamp-2">
+                  <span v-if="item.parentId" class="text-body-secondary">回复：</span>{{ item.content }}
+                </span>
+                <span class="my-comment__meta small text-body-secondary">
+                  评论于 {{ commentTargetLabel(item) }}
+                  <span v-if="item.status !== 'visible'" class="badge rounded-pill fw-normal text-warning-emphasis bg-warning-subtle ms-1">已隐藏</span>
+                  <span class="ms-auto">{{ timeAgo(item.createdAt) }}</span>
+                </span>
+              </span>
+              <i class="bi bi-chevron-right my-comment__go text-body-secondary" aria-hidden="true"></i>
+            </button>
+          </div>
+
+          <div v-if="hasMoreComments" class="d-flex justify-content-center py-2">
+            <button type="button" class="btn btn-outline-primary btn-sm" :disabled="commentsLoadingMore" @click="loadMyComments(false)">
+              <span v-if="commentsLoadingMore" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+              加载更多（{{ myComments.length }} / {{ commentsTotal }}）
+            </button>
+          </div>
+          <p v-else-if="myComments.length > COMMENTS_PAGE_SIZE" class="text-center text-body-secondary small mb-0">
+            已加载全部 {{ commentsTotal }} 条评论
+          </p>
+        </template>
       </template>
     </template>
 
@@ -778,6 +936,99 @@ function goCollection(id) {
 
 .appset-skel__sub {
   height: 0.8rem;
+}
+
+/* 我的评论列表：单卡片分行的可点击评论行 */
+.my-comments-card {
+  border: 0;
+  border-radius: var(--app-radius);
+  box-shadow: var(--app-shadow);
+  overflow: hidden;
+}
+
+.my-comment {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.75rem 1rem;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--bs-border-color);
+  text-align: left;
+  color: inherit;
+  transition: background-color 0.15s ease-in-out;
+}
+
+.my-comment:last-child {
+  border-bottom: 0;
+}
+
+.my-comment:hover {
+  background: var(--bs-tertiary-bg);
+}
+
+.my-comment__icon {
+  width: 2.25rem;
+  height: 2.25rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bs-secondary-bg);
+  border-radius: 0.5rem;
+  color: var(--app-primary);
+  font-size: 1rem;
+}
+
+.my-comment__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.my-comment__content {
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.my-comment__meta {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.my-comment__go {
+  flex-shrink: 0;
+  font-size: 1rem;
+}
+
+/* 评论加载骨架行 */
+.comment-skel {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--bs-border-color);
+}
+
+.comment-skel:last-child {
+  border-bottom: 0;
+}
+
+.comment-skel__avatar {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.5rem;
+}
+
+.comment-skel__line {
+  height: 0.9375rem;
+}
+
+.comment-skel__line--sm {
+  height: 0.75rem;
 }
 
 /* 应用集卡片：与 AppCard 同款质感 */
