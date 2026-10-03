@@ -192,8 +192,8 @@ function onLogin() {
     <template v-else-if="info">
       <!-- 头部：返回 + 名称 + 作者 + 分享 + 收藏 -->
       <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
-        <button type="button" class="btn btn-sm btn-outline-secondary" @click="goBack">
-          <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>返回
+        <button type="button" class="btn back-btn" aria-label="返回" @click="goBack">
+          <i class="bi bi-arrow-left" aria-hidden="true"></i>
         </button>
         <h1 class="h5 mb-0 text-truncate">{{ info.name }}</h1>
         <span class="text-body-secondary small">{{ apps.length }} 个应用</span>
@@ -373,6 +373,29 @@ function onLogin() {
 .collection-skel-desc {
   height: 4.5rem;
   border-radius: var(--app-radius);
+}
+
+/* 返回按钮：与应用详情页同款（圆形、无边框，悬浮/按下用背景色体现） */
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--bs-body-color);
+  background-color: transparent;
+}
+
+.back-btn:hover {
+  background-color: var(--bs-secondary-bg);
+}
+
+.back-btn:active {
+  background-color: var(--bs-border-color);
+  color: var(--bs-body-color);
 }
 
 .empty-state {

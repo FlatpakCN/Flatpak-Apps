@@ -856,7 +856,7 @@ async function onRunClick() {
               <i v-else class="bi bi-box-seam icon-fallback" aria-hidden="true"></i>
             </div>
             <div class="flex-grow-1 min-w-0">
-              <h1 class="h4 mb-1">{{ app.name }}</h1>
+              <h1 class="h4 mb-1 app-name">{{ app.name }}</h1>
               <p class="text-body-secondary mb-2">{{ app.summary }}</p>
               <div class="d-flex flex-wrap gap-2">
                 <span v-if="app.developer_name" class="badge rounded-pill fw-normal text-secondary-emphasis bg-secondary-subtle">
@@ -968,37 +968,37 @@ async function onRunClick() {
             手动安装
           </button>
 
-          <!-- 收藏 / 应用集 / 分享：与安装动作并列，任何状态下都可用 -->
-          <div class="d-flex align-items-center gap-2 flex-shrink-0 align-self-md-center">
-            <button
-              type="button"
-              class="btn btn-outline-secondary app-action-icon"
-              :class="{ 'is-fav': isFav }"
-              :title="isFav ? '取消收藏' : '收藏'"
-              :aria-label="isFav ? `取消收藏 ${app.name}` : `收藏 ${app.name}`"
-              @click="onToggleFavorite"
-            >
-              <i class="bi" :class="isFav ? 'bi-heart-fill' : 'bi-heart'" aria-hidden="true"></i>
-            </button>
-            <button
-              type="button"
-              class="btn btn-outline-secondary app-action-icon"
-              title="添加到应用集"
-              aria-label="添加到应用集"
-              @click="openCollectionDialog"
-            >
-              <i class="bi bi-collection" aria-hidden="true"></i>
-            </button>
-            <button
-              type="button"
-              class="btn btn-outline-secondary app-action-icon"
-              title="分享"
-              :aria-label="`分享 ${app.name}`"
-              @click="openShare"
-            >
-              <i class="bi bi-share" aria-hidden="true"></i>
-            </button>
-          </div>
+        <!-- 右上角：收藏 / 应用集 / 分享（纯图标，任何状态下都可用） -->
+        <div class="app-top-actions">
+          <button
+            type="button"
+            class="btn app-action-icon"
+            :class="{ 'is-fav': isFav }"
+            :title="isFav ? '取消收藏' : '收藏'"
+            :aria-label="isFav ? `取消收藏 ${app.name}` : `收藏 ${app.name}`"
+            @click="onToggleFavorite"
+          >
+            <i class="bi" :class="isFav ? 'bi-heart-fill' : 'bi-heart'" aria-hidden="true"></i>
+          </button>
+          <button
+            type="button"
+            class="btn app-action-icon"
+            title="添加到应用集"
+            aria-label="添加到应用集"
+            @click="openCollectionDialog"
+          >
+            <i class="bi bi-collection" aria-hidden="true"></i>
+          </button>
+          <button
+            type="button"
+            class="btn app-action-icon"
+            title="分享"
+            :aria-label="`分享 ${app.name}`"
+            @click="openShare"
+          >
+            <i class="bi bi-share" aria-hidden="true"></i>
+          </button>
+        </div>
         </div>
       </div>
 
@@ -1668,6 +1668,43 @@ async function onRunClick() {
   border: 0;
   border-radius: var(--app-radius);
   box-shadow: var(--app-shadow);
+  /* 右上角纯图标操作区的定位基准 */
+  position: relative;
+}
+
+/* 右上角操作区：收藏 / 应用集 / 分享，纯图标无边框 */
+.app-top-actions {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+}
+
+.app-top-actions .app-action-icon {
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 0;
+  background: transparent;
+  color: var(--bs-secondary-color);
+  transition: background-color 0.15s ease-in-out, color 0.15s ease-in-out;
+}
+
+.app-top-actions .app-action-icon:hover {
+  background: var(--bs-tertiary-bg);
+  color: var(--bs-body-color);
+}
+
+.app-top-actions .app-action-icon:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 0.25rem rgba(var(--app-primary-rgb), 0.25);
+}
+
+/* 应用名称：给右上角按钮留位，长名称提前换行 */
+.app-name {
+  padding-right: 8.25rem;
 }
 
 /* 收藏 / 分享图标按钮 */
@@ -1683,7 +1720,11 @@ async function onRunClick() {
 
 .app-action-icon.is-fav {
   color: #e6397e;
-  border-color: rgba(230, 57, 126, 0.45);
+}
+
+.app-top-actions .app-action-icon.is-fav:hover {
+  color: #e6397e;
+  background: rgba(230, 57, 126, 0.08);
 }
 
 .app-action-icon.is-fav:hover {

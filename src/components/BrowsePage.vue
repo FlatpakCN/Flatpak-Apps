@@ -445,9 +445,10 @@ onActivated(() => {
   flex: 1 1 auto;
   min-width: 0;
 }
-/* 专区标题：与 tabs 行高对齐 */
+/* 专区标题：行高与 tabs 的 nav-link（.5rem×2 padding + 1.5rem 行高）一致，
+   使「应用集」标题与「热门应用」 pills 居中同行 */
 .home-aside__title {
-  line-height: 2.25rem;
+  line-height: 2.5rem;
   margin-bottom: 0.5rem;
 }
 

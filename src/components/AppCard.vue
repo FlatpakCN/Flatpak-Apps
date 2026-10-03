@@ -165,7 +165,7 @@ function onToggleFavorite() {
   box-shadow: 0 0 0 0.25rem rgba(var(--app-primary-rgb), 0.25);
 }
 
-/* 收藏角标：卡片右上角，默认半透明，悬浮卡片或已收藏时完全显形 */
+/* 收藏角标：卡片右上角，默认隐藏，悬浮卡片（或已收藏）时显示 */
 .app-card__fav {
   position: absolute;
   top: 0.375rem;
@@ -183,21 +183,20 @@ function onToggleFavorite() {
   color: var(--bs-secondary-color);
   font-size: 0.9375rem;
   line-height: 1;
-  opacity: 0.55;
-  transition: opacity 0.15s ease-in-out, color 0.15s ease-in-out, background-color 0.15s ease-in-out;
-}
-
-/* 触屏设备没有 hover，角标常驻显示 */
-@media (hover: none) {
-  .app-card__fav {
-    opacity: 0.75;
-  }
+  opacity: 0;
+  /* 隐藏时不响应点击，避免误触卡片右上角 */
+  visibility: hidden;
+  transition: opacity 0.15s ease-in-out, visibility 0s linear 0.15s;
 }
 
 .app-card:hover .app-card__fav,
+.app-card:focus-within .app-card__fav,
 .app-card__fav:focus-visible,
 .app-card__fav.is-active {
   opacity: 1;
+  visibility: visible;
+  /* 显示时立即生效，隐藏延迟到透明过渡结束 */
+  transition-delay: 0s;
 }
 
 .app-card__fav.is-active {
@@ -206,6 +205,18 @@ function onToggleFavorite() {
 
 .app-card__fav:hover {
   background: var(--bs-tertiary-bg);
+}
+
+/* 触屏设备没有 hover：未收藏的角标常驻显示（否则无法从卡片收藏） */
+@media (hover: none) {
+  .app-card__fav {
+    opacity: 0.75;
+    visibility: visible;
+  }
+
+  .app-card__fav.is-active {
+    opacity: 1;
+  }
 }
 
 /* 备用操作位：收藏角标左侧（无收藏角标时贴右上角） */
