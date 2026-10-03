@@ -48,6 +48,11 @@ defineProps({
   background-color: var(--bs-tertiary-bg);
 }
 
+/* 按下：与 AppCard 一致，加深一档底色 */
+.appset-card:active {
+  background-color: var(--bs-secondary-bg);
+}
+
 .appset-card__icon {
   width: 2.5rem;
   height: 2.5rem;
