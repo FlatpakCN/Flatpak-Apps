@@ -306,19 +306,22 @@ export async function fetchUserCollections(containsAppId) {
   return userCollectionFetch(`/user/collections${query}`);
 }
 
-/** 创建应用集（名称可重复，id 由服务端生成） */
-export async function createUserCollection(name) {
+/** 创建应用集（名称可重复，id 由服务端生成；说明可选，最多 500 字） */
+export async function createUserCollection(name, description = '') {
   return userCollectionFetch('/user/collections', {
     method: 'POST',
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, description }),
   });
 }
 
-/** 重命名应用集 */
-export async function renameUserCollection(id, name) {
+/** 更新应用集信息（name / description 至少一项；应用集详情页的重命名与说明编辑共用） */
+export async function updateUserCollection(id, { name, description } = {}) {
+  const body = {};
+  if (name != null) body.name = name;
+  if (description != null) body.description = description;
   return userCollectionFetch(`/user/collections/${encodeURIComponent(id)}`, {
     method: 'PATCH',
-    body: JSON.stringify({ name }),
+    body: JSON.stringify(body),
   });
 }
 

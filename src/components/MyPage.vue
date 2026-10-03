@@ -101,6 +101,7 @@ const collections = ref([]);
 const collectionsLoading = ref(false);
 const collectionsError = ref('');
 const newName = ref('');
+const newDescription = ref('');
 const creating = ref(false);
 
 async function loadCollections() {
@@ -130,9 +131,10 @@ async function onCreate() {
   }
   creating.value = true;
   try {
-    const created = await createUserCollection(name);
+    const created = await createUserCollection(name, newDescription.value.trim());
     collections.value.unshift(created);
     newName.value = '';
+    newDescription.value = '';
     snackbar({ message: `已创建应用集「${created.name}」，点击卡片添加应用`, placement: 'bottom' });
   } catch (e) {
     snackbar({ message: e.message || '创建失败', placement: 'bottom' });
@@ -469,19 +471,30 @@ function goCollection(id) {
 
       <template v-else>
         <!-- 新建应用集 -->
-        <div class="d-flex flex-column flex-sm-row gap-2 mb-3 collection-create">
-          <input
-            v-model="newName"
-            type="text"
-            class="form-control form-control-sm"
-            placeholder="输入新应用集的名称（最多 60 字，名称可以重复）"
-            maxlength="60"
-            @keydown.enter="onCreate"
-          />
-          <button type="button" class="btn btn-primary btn-sm text-nowrap flex-shrink-0" :disabled="creating" @click="onCreate">
-            <span v-if="creating" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-            <i v-else class="bi bi-plus-lg me-1" aria-hidden="true"></i>创建应用集
-          </button>
+        <div class="collection-create card">
+          <div class="card-body">
+            <div class="d-flex flex-column flex-sm-row gap-2">
+              <input
+                v-model="newName"
+                type="text"
+                class="form-control form-control-sm"
+                placeholder="输入新应用集的名称（最多 60 字，名称可以重复）"
+                maxlength="60"
+                @keydown.enter="onCreate"
+              />
+              <button type="button" class="btn btn-primary btn-sm text-nowrap flex-shrink-0" :disabled="creating" @click="onCreate">
+                <span v-if="creating" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                <i v-else class="bi bi-plus-lg me-1" aria-hidden="true"></i>创建应用集
+              </button>
+            </div>
+            <textarea
+              v-model="newDescription"
+              class="form-control form-control-sm mt-2"
+              rows="2"
+              maxlength="500"
+              placeholder="应用集说明（可选，最多 500 字，会展示在应用集页面）"
+            ></textarea>
+          </div>
         </div>
 
         <div v-if="collectionsError" class="empty-state text-center py-4">
@@ -629,6 +642,13 @@ function goCollection(id) {
 .empty-icon {
   font-size: 2.5rem;
   opacity: 0.4;
+}
+
+/* 创建应用集表单卡片：与全站卡片同质感 */
+.collection-create {
+  border: 0;
+  border-radius: var(--app-radius);
+  box-shadow: var(--app-shadow);
 }
 
 /* 应用集卡片：与 AppCard 同款质感 */

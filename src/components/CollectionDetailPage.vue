@@ -6,17 +6,19 @@
  * - 其他用户：可以 ♡ 收藏这个应用集到自己的账户；
  * - 作者：可以重命名、删除应用集、移除其中的应用。
  */
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppCard from './AppCard.vue';
 import Comments from './Comments.vue';
+import AppModal from './AppModal.vue';
 import { authState, signIn } from '../services/logto.js';
 import { snackbar } from '../services/toast.js';
 import { confirm as confirmDialog } from '../services/dialog.js';
+import QRCode from 'qrcode';
 import {
   fetchUserCollectionApps,
   removeAppFromUserCollection,
-  renameUserCollection,
+  updateUserCollection,
   deleteUserCollection,
 } from '../services/api.js';
 import { isCollectionFavorite, toggleCollectionFavorite } from '../services/userFavorites.js';
@@ -65,21 +67,60 @@ async function onToggleFavorite() {
   if (result !== null) isFav.value = result;
 }
 
-// ===== 作者管理 =====
-const renaming = ref(false);
-const renameValue = ref('');
+// ===== 作者管理（重命名 / 说明编辑 / 删除）=====
+const editing = ref(false); // 编辑条整体展开（名称 + 说明）
+const editName = ref('');
+const editDescription = ref('');
+const editBusy = ref(false);
 
-async function onRename() {
-  const name = renameValue.value.trim();
-  if (!name || !info.value) return;
+async function onSaveEdit() {
+  if (!info.value || editBusy.value) return;
+  const name = editName.value.trim();
+  const description = editDescription.value.trim();
+  if (!name) {
+    snackbar({ message: '应用集名称不能为空', placement: 'bottom' });
+    return;
+  }
+  editBusy.value = true;
   try {
-    await renameUserCollection(info.value.id, name);
-    info.value.name = name;
-    renaming.value = false;
-    document.title = `${name} - 应用集 - Flatpak Apps - Linux应用商店`;
-    snackbar({ message: '已重命名', placement: 'bottom' });
+    const updated = await updateUserCollection(info.value.id, { name, description });
+    info.value.name = updated.name;
+    info.value.description = updated.description || '';
+    editing.value = false;
+    document.title = `${updated.name} - 应用集 - Flatpak Apps - Linux应用商店`;
+    snackbar({ message: '已保存', placement: 'bottom' });
   } catch (e) {
-    snackbar({ message: e.message || '重命名失败', placement: 'bottom' });
+    snackbar({ message: e.message || '保存失败', placement: 'bottom' });
+  } finally {
+    editBusy.value = false;
+  }
+}
+
+// ===== 分享（链接 + 二维码）=====
+const shareOpen = ref(false);
+const shareUrl = ref('');
+const qrDataUrl = ref('');
+const qrLoading = ref(false);
+
+async function openShare() {
+  shareUrl.value = window.location.href;
+  shareOpen.value = true;
+  qrLoading.value = true;
+  try {
+    qrDataUrl.value = await QRCode.toDataURL(shareUrl.value, { margin: 1, width: 220 });
+  } catch {
+    qrDataUrl.value = '';
+  } finally {
+    qrLoading.value = false;
+  }
+}
+
+async function copyShareUrl() {
+  try {
+    await navigator.clipboard.writeText(shareUrl.value);
+    snackbar({ message: '链接已复制', placement: 'bottom' });
+  } catch {
+    snackbar({ message: '复制失败，请手动选择复制', placement: 'bottom' });
   }
 }
 
@@ -136,23 +177,34 @@ function onLogin() {
     </div>
 
     <template v-else-if="info">
-      <!-- 头部：返回 + 名称 + 作者 + 收藏 -->
+      <!-- 头部：返回 + 名称 + 作者 + 分享 + 收藏 -->
       <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
         <button type="button" class="btn btn-sm btn-outline-secondary" @click="goBack">
           <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>返回
         </button>
         <h1 class="h5 mb-0 text-truncate">{{ info.name }}</h1>
         <span class="text-body-secondary small">{{ apps.length }} 个应用</span>
-        <button
-          type="button"
-          class="btn btn-sm ms-auto d-flex align-items-center gap-2"
-          :class="isFav ? 'btn-danger' : 'btn-outline-danger'"
-          :title="isFav ? '取消收藏该应用集' : '收藏该应用集'"
-          @click="onToggleFavorite"
-        >
-          <i class="bi" :class="isFav ? 'bi-heart-fill' : 'bi-heart'" aria-hidden="true"></i>
-          {{ isFav ? '已收藏' : '收藏' }}
-        </button>
+        <div class="d-flex align-items-center gap-2 ms-auto">
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-secondary d-flex align-items-center gap-2"
+            title="分享应用集"
+            aria-label="分享应用集"
+            @click="openShare"
+          >
+            <i class="bi bi-share" aria-hidden="true"></i>分享
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm d-flex align-items-center gap-2"
+            :class="isFav ? 'btn-danger' : 'btn-outline-danger'"
+            :title="isFav ? '取消收藏该应用集' : '收藏该应用集'"
+            @click="onToggleFavorite"
+          >
+            <i class="bi" :class="isFav ? 'bi-heart-fill' : 'bi-heart'" aria-hidden="true"></i>
+            {{ isFav ? '已收藏' : '收藏' }}
+          </button>
+        </div>
       </div>
 
       <!-- 作者行 -->
@@ -168,29 +220,48 @@ function onLogin() {
         <span class="text-body-secondary small">任何人可以通过链接查看并收藏此应用集</span>
       </div>
 
-      <!-- 作者管理条 -->
-      <div v-if="info.isOwner" class="d-flex flex-wrap align-items-center gap-2 mb-3 owner-bar">
-        <template v-if="!renaming">
+      <!-- 应用集说明（作者未填写时对非作者隐藏；作者可见编辑引导） -->
+      <div v-if="info.description || info.isOwner" class="description-card">
+        <template v-if="info.description && !editing">
+          <p class="mb-0 description-text">{{ info.description }}</p>
+        </template>
+        <p v-else-if="!info.description && info.isOwner && !editing" class="mb-0 text-body-secondary small">
+          还没有应用集说明，点击下方「编辑」介绍一下这个应用集吧。
+        </p>
+      </div>
+
+      <!-- 作者管理条：编辑（名称 + 说明）/ 删除 -->
+      <div v-if="info.isOwner" class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <template v-if="!editing">
           <button
             type="button"
             class="btn btn-sm btn-link text-decoration-none"
-            @click="renaming = true; renameValue = info.name"
+            @click="editing = true; editName = info.name; editDescription = info.description || ''"
           >
-            <i class="bi bi-pencil me-1" aria-hidden="true"></i>重命名
+            <i class="bi bi-pencil me-1" aria-hidden="true"></i>编辑
           </button>
         </template>
         <template v-else>
           <input
-            v-model="renameValue"
+            v-model="editName"
             type="text"
-            class="form-control form-control-sm rename-input"
+            class="form-control form-control-sm edit-name-input"
             maxlength="60"
-            @keydown.enter="onRename"
+            aria-label="应用集名称"
+            placeholder="应用集名称"
           />
-          <button type="button" class="btn btn-sm btn-primary" @click="onRename">保存</button>
-          <button type="button" class="btn btn-sm btn-outline-secondary" @click="renaming = false">取消</button>
+          <button type="button" class="btn btn-sm btn-primary" :disabled="editBusy" @click="onSaveEdit">保存</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="editBusy" @click="editing = false">取消</button>
+          <textarea
+            v-model="editDescription"
+            class="form-control form-control-sm edit-desc-input"
+            maxlength="500"
+            rows="3"
+            aria-label="应用集说明"
+            placeholder="介绍一下这个应用集（最多 500 字，可选）"
+          ></textarea>
         </template>
-        <button type="button" class="btn btn-sm btn-outline-danger" @click="onDelete">
+        <button type="button" class="btn btn-sm btn-outline-danger ms-sm-auto" @click="onDelete">
           <i class="bi bi-trash me-1" aria-hidden="true"></i>删除应用集
         </button>
       </div>
@@ -238,6 +309,33 @@ function onLogin() {
       <section class="collection-comments">
         <Comments target-type="collection" :target-key="info.id" />
       </section>
+
+      <!-- 分享对话框：链接复制 + 二维码 -->
+      <AppModal v-model="shareOpen" headline="分享应用集" icon="bi-share" size="modal-sm">
+        <div class="text-center">
+          <div class="d-flex align-items-stretch gap-2 mb-3">
+            <input
+              :value="shareUrl"
+              type="text"
+              class="form-control form-control-sm"
+              readonly
+              aria-label="应用集链接"
+              @focus="$event.target.select()"
+            />
+            <button type="button" class="btn btn-sm btn-primary text-nowrap flex-shrink-0" @click="copyShareUrl">
+              <i class="bi bi-clipboard me-1" aria-hidden="true"></i>复制
+            </button>
+          </div>
+          <div class="share-qr mx-auto">
+            <div v-if="qrLoading" class="share-qr__tip">
+              <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            </div>
+            <img v-else-if="qrDataUrl" :src="qrDataUrl" alt="应用集链接二维码" class="share-qr__img" />
+            <div v-else class="share-qr__tip text-body-secondary small">二维码生成失败</div>
+          </div>
+          <p class="small text-body-secondary mb-0">扫码在手机上打开此应用集</p>
+        </div>
+      </AppModal>
     </template>
   </div>
 </template>
@@ -275,6 +373,52 @@ function onLogin() {
   padding: 0.5rem 0.75rem;
   background: var(--bs-tertiary-bg);
   border-radius: var(--app-radius);
+}
+
+/* 应用集说明卡片：与 AppCard 同款质感 */
+.description-card {
+  padding: 0.75rem 1rem;
+  background: var(--bs-body-bg);
+  border-radius: var(--app-radius);
+  box-shadow: var(--app-shadow);
+}
+
+.description-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.6;
+  font-size: 0.9375rem;
+}
+
+/* 编辑条：名称一行、说明多行占满整行 */
+.edit-name-input {
+  width: 14rem;
+}
+
+.edit-desc-input {
+  flex: 1 1 100%;
+}
+
+/* 分享二维码 */
+.share-qr {
+  width: 200px;
+  height: 200px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bs-secondary-bg);
+  border-radius: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.share-qr__img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.share-qr__tip {
+  color: var(--bs-secondary-color);
 }
 
 .rename-input {
