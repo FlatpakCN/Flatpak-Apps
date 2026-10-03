@@ -10,9 +10,9 @@ import { ref, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppCard from './AppCard.vue';
 import AppSetIcon from './AppSetIcon.vue';
+import AppModal from './AppModal.vue';
 import { authState, signIn, signOut, updateAccountProfile, uploadAvatarData } from '../services/logto.js';
 import { snackbar } from '../services/toast.js';
-import { alert as alertDialog } from '../services/dialog.js';
 import {
   fetchUserFavorites,
   removeUserFavorite,
@@ -123,16 +123,23 @@ watch(tab, (value) => {
   if (value === 'collections') loadCollections();
 }, { immediate: true });
 
+// 创建应用集走模态框
+const createOpen = ref(false);
+
+function openCreate() {
+  newName.value = '';
+  newDescription.value = '';
+  createOpen.value = true;
+}
+
 async function onCreate() {
   const name = newName.value.trim();
-  if (!name) {
-    alertDialog({ headline: '提示', description: '请先输入应用集名称' });
-    return;
-  }
+  if (!name || creating.value) return;
   creating.value = true;
   try {
     const created = await createUserCollection(name, newDescription.value.trim());
     collections.value.unshift(created);
+    createOpen.value = false;
     newName.value = '';
     newDescription.value = '';
     snackbar({ message: `已创建应用集「${created.name}」，点击卡片添加应用`, placement: 'bottom' });
@@ -470,31 +477,11 @@ function goCollection(id) {
       </div>
 
       <template v-else>
-        <!-- 新建应用集 -->
-        <div class="collection-create card">
-          <div class="card-body">
-            <div class="d-flex flex-column flex-sm-row gap-2">
-              <input
-                v-model="newName"
-                type="text"
-                class="form-control form-control-sm"
-                placeholder="输入新应用集的名称（最多 60 字，名称可以重复）"
-                maxlength="60"
-                @keydown.enter="onCreate"
-              />
-              <button type="button" class="btn btn-primary btn-sm text-nowrap flex-shrink-0" :disabled="creating" @click="onCreate">
-                <span v-if="creating" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-                <i v-else class="bi bi-plus-lg me-1" aria-hidden="true"></i>创建应用集
-              </button>
-            </div>
-            <textarea
-              v-model="newDescription"
-              class="form-control form-control-sm mt-2"
-              rows="2"
-              maxlength="500"
-              placeholder="应用集说明（可选，最多 500 字，会展示在应用集页面）"
-            ></textarea>
-          </div>
+        <!-- 新建应用集：入口按钮，表单在模态框中 -->
+        <div class="d-flex justify-content-end mb-3">
+          <button type="button" class="btn btn-primary btn-sm" @click="openCreate">
+            <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>创建应用集
+          </button>
         </div>
 
         <div v-if="collectionsError" class="empty-state text-center py-4">
@@ -511,6 +498,9 @@ function goCollection(id) {
           <i class="bi bi-collection empty-icon d-block mb-2" aria-hidden="true"></i>
           <p class="mb-0">还没有应用集，创建一个吧</p>
           <p class="small text-body-secondary mb-0">创建后可分享链接，其他用户可以收藏你的应用集</p>
+          <button type="button" class="btn btn-outline-primary btn-sm mt-3" @click="openCreate">
+            <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>创建应用集
+          </button>
         </div>
 
         <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
@@ -531,6 +521,38 @@ function goCollection(id) {
         </div>
       </template>
     </template>
+
+    <!-- 创建应用集对话框：名称 + 说明 -->
+    <AppModal v-model="createOpen" headline="创建应用集" icon="bi-plus-circle">
+      <label class="form-label small fw-medium mb-1" for="coll-create-name">名称</label>
+      <input
+        id="coll-create-name"
+        v-model="newName"
+        type="text"
+        class="form-control form-control-sm"
+        maxlength="60"
+        placeholder="应用集名称（最多 60 字，名称可以重复）"
+        @keydown.enter="onCreate"
+      />
+      <label class="form-label small fw-medium mb-1 mt-3" for="coll-create-desc">说明</label>
+      <textarea
+        id="coll-create-desc"
+        v-model="newDescription"
+        class="form-control form-control-sm"
+        rows="4"
+        maxlength="500"
+        placeholder="介绍一下这个应用集（可选，会展示在应用集页面）"
+      ></textarea>
+      <div class="text-body-secondary small text-end mt-1">{{ newDescription.length }} / 500</div>
+
+      <template #footer>
+        <button type="button" class="btn btn-outline-secondary" :disabled="creating" @click="createOpen = false">取消</button>
+        <button type="button" class="btn btn-primary" :disabled="creating || !newName.trim()" @click="onCreate">
+          <span v-if="creating" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+          创建
+        </button>
+      </template>
+    </AppModal>
   </div>
 </template>
 
@@ -642,13 +664,6 @@ function goCollection(id) {
 .empty-icon {
   font-size: 2.5rem;
   opacity: 0.4;
-}
-
-/* 创建应用集表单卡片：与全站卡片同质感 */
-.collection-create {
-  border: 0;
-  border-radius: var(--app-radius);
-  box-shadow: var(--app-shadow);
 }
 
 /* 应用集卡片：与 AppCard 同款质感 */

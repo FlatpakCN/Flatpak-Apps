@@ -67,11 +67,17 @@ async function onToggleFavorite() {
   if (result !== null) isFav.value = result;
 }
 
-// ===== 作者管理（重命名 / 说明编辑 / 删除）=====
-const editing = ref(false); // 编辑条整体展开（名称 + 说明）
+// ===== 作者管理（编辑名称/说明、删除；编辑走模态框）=====
+const editOpen = ref(false);
 const editName = ref('');
 const editDescription = ref('');
 const editBusy = ref(false);
+
+function openEdit() {
+  editName.value = info.value?.name || '';
+  editDescription.value = info.value?.description || '';
+  editOpen.value = true;
+}
 
 async function onSaveEdit() {
   if (!info.value || editBusy.value) return;
@@ -86,7 +92,7 @@ async function onSaveEdit() {
     const updated = await updateUserCollection(info.value.id, { name, description });
     info.value.name = updated.name;
     info.value.description = updated.description || '';
-    editing.value = false;
+    editOpen.value = false;
     document.title = `${updated.name} - 应用集 - Flatpak Apps - Linux应用商店`;
     snackbar({ message: '已保存', placement: 'bottom' });
   } catch (e) {
@@ -220,47 +226,19 @@ function onLogin() {
         <span class="text-body-secondary small">任何人可以通过链接查看并收藏此应用集</span>
       </div>
 
-      <!-- 应用集说明（作者未填写时对非作者隐藏；作者可见编辑引导） -->
+      <!-- 应用集说明（作者未填写时对非作者隐藏；作者可见填写引导） -->
       <div v-if="info.description || info.isOwner" class="description-card">
-        <template v-if="info.description && !editing">
-          <p class="mb-0 description-text">{{ info.description }}</p>
-        </template>
-        <p v-else-if="!info.description && info.isOwner && !editing" class="mb-0 text-body-secondary small">
+        <p v-if="info.description" class="mb-0 description-text">{{ info.description }}</p>
+        <p v-else class="mb-0 text-body-secondary small">
           还没有应用集说明，点击下方「编辑」介绍一下这个应用集吧。
         </p>
       </div>
 
-      <!-- 作者管理条：编辑（名称 + 说明）/ 删除 -->
+      <!-- 作者管理条：编辑（模态框）/ 删除 -->
       <div v-if="info.isOwner" class="d-flex flex-wrap align-items-center gap-2 mb-3">
-        <template v-if="!editing">
-          <button
-            type="button"
-            class="btn btn-sm btn-link text-decoration-none"
-            @click="editing = true; editName = info.name; editDescription = info.description || ''"
-          >
-            <i class="bi bi-pencil me-1" aria-hidden="true"></i>编辑
-          </button>
-        </template>
-        <template v-else>
-          <input
-            v-model="editName"
-            type="text"
-            class="form-control form-control-sm edit-name-input"
-            maxlength="60"
-            aria-label="应用集名称"
-            placeholder="应用集名称"
-          />
-          <button type="button" class="btn btn-sm btn-primary" :disabled="editBusy" @click="onSaveEdit">保存</button>
-          <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="editBusy" @click="editing = false">取消</button>
-          <textarea
-            v-model="editDescription"
-            class="form-control form-control-sm edit-desc-input"
-            maxlength="500"
-            rows="3"
-            aria-label="应用集说明"
-            placeholder="介绍一下这个应用集（最多 500 字，可选）"
-          ></textarea>
-        </template>
+        <button type="button" class="btn btn-sm btn-link text-decoration-none" @click="openEdit">
+          <i class="bi bi-pencil me-1" aria-hidden="true"></i>编辑
+        </button>
         <button type="button" class="btn btn-sm btn-outline-danger ms-sm-auto" @click="onDelete">
           <i class="bi bi-trash me-1" aria-hidden="true"></i>删除应用集
         </button>
@@ -336,6 +314,38 @@ function onLogin() {
           <p class="small text-body-secondary mb-0">扫码在手机上打开此应用集</p>
         </div>
       </AppModal>
+
+      <!-- 编辑应用集对话框：名称 + 说明 -->
+      <AppModal v-model="editOpen" headline="编辑应用集" icon="bi-pencil-square">
+        <label class="form-label small fw-medium mb-1" for="coll-edit-name">名称</label>
+        <input
+          id="coll-edit-name"
+          v-model="editName"
+          type="text"
+          class="form-control form-control-sm"
+          maxlength="60"
+          placeholder="应用集名称（最多 60 字，名称可以重复）"
+          @keydown.enter="onSaveEdit"
+        />
+        <label class="form-label small fw-medium mb-1 mt-3" for="coll-edit-desc">说明</label>
+        <textarea
+          id="coll-edit-desc"
+          v-model="editDescription"
+          class="form-control form-control-sm"
+          rows="4"
+          maxlength="500"
+          placeholder="介绍一下这个应用集（可选，会展示在应用集页面）"
+        ></textarea>
+        <div class="text-body-secondary small text-end mt-1">{{ editDescription.length }} / 500</div>
+
+        <template #footer>
+          <button type="button" class="btn btn-outline-secondary" :disabled="editBusy" @click="editOpen = false">取消</button>
+          <button type="button" class="btn btn-primary" :disabled="editBusy || !editName.trim()" @click="onSaveEdit">
+            <span v-if="editBusy" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+            保存
+          </button>
+        </template>
+      </AppModal>
     </template>
   </div>
 </template>
@@ -369,10 +379,13 @@ function onLogin() {
   object-fit: cover;
 }
 
-.owner-bar {
-  padding: 0.5rem 0.75rem;
-  background: var(--bs-tertiary-bg);
-  border-radius: var(--app-radius);
+/* 编辑条：名称一行、说明多行占满整行 */
+.edit-name-input {
+  width: 14rem;
+}
+
+.edit-desc-input {
+  flex: 1 1 100%;
 }
 
 /* 应用集说明卡片：与 AppCard 同款质感 */
@@ -388,15 +401,6 @@ function onLogin() {
   word-break: break-word;
   line-height: 1.6;
   font-size: 0.9375rem;
-}
-
-/* 编辑条：名称一行、说明多行占满整行 */
-.edit-name-input {
-  width: 14rem;
-}
-
-.edit-desc-input {
-  flex: 1 1 100%;
 }
 
 /* 分享二维码 */
