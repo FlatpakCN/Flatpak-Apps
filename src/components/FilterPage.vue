@@ -245,8 +245,8 @@ function onClearHistory() {
   clearSearchHistory();
   refreshHistory();
 }
-/** 分类 / 全部应用每页条数（与首页一致） */
-const BROWSE_PAGE_SIZE = 9;
+/** 分类 / 全部应用每页条数（24 = 3 列 × 8 行） */
+const BROWSE_PAGE_SIZE = 24;
 
 /** 搜索每页条数（与卡片网格一致：xl/xxl 均 3 列，3 行 = 9） */
 const SEARCH_PAGE_SIZE = 9;

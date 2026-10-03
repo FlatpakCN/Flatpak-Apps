@@ -40,7 +40,7 @@ const TABS = [
   { value: 'domestic', label: '国产应用', icon: 'bi-flag' },
 ];
 
-const PAGE_SIZE = 9;
+const PAGE_SIZE = 12; // 3 列 × 4 行
 
 const activeTab = ref('hot');
 const apps = ref([]);
