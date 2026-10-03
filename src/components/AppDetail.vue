@@ -1762,14 +1762,21 @@ async function onRunClick() {
 .app-top-actions .app-action-icon {
   width: 2.25rem;
   height: 2.25rem;
+  padding: 0;
   border: 0;
+  border-radius: 50%;
   background: transparent;
   color: var(--bs-secondary-color);
   transition: background-color 0.15s ease-in-out, color 0.15s ease-in-out;
 }
 
 .app-top-actions .app-action-icon:hover {
-  background: var(--bs-tertiary-bg);
+  background: var(--bs-secondary-bg);
+  color: var(--bs-body-color);
+}
+
+.app-top-actions .app-action-icon:active {
+  background: var(--bs-border-color);
   color: var(--bs-body-color);
 }
 

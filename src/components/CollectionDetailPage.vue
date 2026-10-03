@@ -197,25 +197,25 @@ function onLogin() {
         </button>
         <h1 class="h5 mb-0 text-truncate">{{ info.name }}</h1>
         <span class="text-body-secondary small">{{ apps.length }} 个应用</span>
-        <div class="d-flex align-items-center gap-2 ms-auto">
+        <div class="d-flex align-items-center gap-1 ms-auto">
           <button
             type="button"
-            class="btn btn-sm btn-outline-secondary d-flex align-items-center gap-2"
+            class="btn icon-btn"
+            :class="{ 'is-fav': isFav }"
+            :title="isFav ? '取消收藏该应用集' : '收藏该应用集'"
+            :aria-label="isFav ? `取消收藏应用集 ${info.name}` : `收藏应用集 ${info.name}`"
+            @click="onToggleFavorite"
+          >
+            <i class="bi" :class="isFav ? 'bi-heart-fill' : 'bi-heart'" aria-hidden="true"></i>
+          </button>
+          <button
+            type="button"
+            class="btn icon-btn"
             title="分享应用集"
             aria-label="分享应用集"
             @click="openShare"
           >
-            <i class="bi bi-share" aria-hidden="true"></i>分享
-          </button>
-          <button
-            type="button"
-            class="btn btn-sm d-flex align-items-center gap-2"
-            :class="isFav ? 'btn-danger' : 'btn-outline-danger'"
-            :title="isFav ? '取消收藏该应用集' : '收藏该应用集'"
-            @click="onToggleFavorite"
-          >
-            <i class="bi" :class="isFav ? 'bi-heart-fill' : 'bi-heart'" aria-hidden="true"></i>
-            {{ isFav ? '已收藏' : '收藏' }}
+            <i class="bi bi-share" aria-hidden="true"></i>
           </button>
         </div>
       </div>
@@ -373,6 +373,41 @@ function onLogin() {
 .collection-skel-desc {
   height: 4.5rem;
   border-radius: var(--app-radius);
+}
+
+/* 右上角圆形图标按钮（收藏 / 分享）：与 back-btn 同款交互 */
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--bs-secondary-color);
+  background-color: transparent;
+  font-size: 1.05rem;
+  transition: background-color 0.15s ease-in-out, color 0.15s ease-in-out;
+}
+
+.icon-btn:hover {
+  background-color: var(--bs-secondary-bg);
+  color: var(--bs-body-color);
+}
+
+.icon-btn:active {
+  background-color: var(--bs-border-color);
+  color: var(--bs-body-color);
+}
+
+.icon-btn.is-fav {
+  color: #e6397e;
+}
+
+.icon-btn.is-fav:hover {
+  color: #e6397e;
+  background: rgba(230, 57, 126, 0.08);
 }
 
 /* 返回按钮：与应用详情页同款（圆形、无边框，悬浮/按下用背景色体现） */
