@@ -7,7 +7,7 @@
  */
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
-import { fetchSearch } from '../services/api.js';
+import { fetchSearch, fetchAppCollections } from '../services/api.js';
 import { fetchInstalledList, runApp } from '../services/runtimeApi.js';
 import { useRuntimeStatus } from '../services/runtimeStatus.js';
 import { resolveUrl } from '../services/config.js';
@@ -21,6 +21,7 @@ const query = ref('');
 const inputRef = ref(null);
 const listRef = ref(null);
 const results = ref([]);
+const collectionResults = ref([]);
 const searching = ref(false);
 const installedApps = ref([]);
 const highlightIndex = ref(0);
@@ -36,7 +37,7 @@ const QUICK_LINKS = [
   { label: '管理应用', icon: 'bi-gear', to: '/manage/apps' },
 ];
 
-/** 扁平行模型：快捷入口 / 搜索结果 / 已装应用 / 完整搜索动作，供 ↑↓ 统一导航 */
+/** 扁平行模型：快捷入口 / 应用结果 / 应用集结果 / 已装应用 / 完整搜索动作，供 ↑↓ 统一导航 */
 const rows = computed(() => {
   const kw = query.value.trim();
   const out = [];
@@ -54,7 +55,14 @@ const rows = computed(() => {
   }
 
   results.value.forEach((app, i) => {
-    out.push({ type: 'app', app, header: i === 0 ? '搜索结果' : '' });
+    out.push({ type: 'app', app, header: i === 0 ? '应用' : '' });
+  });
+  collectionResults.value.forEach((collection, i) => {
+    out.push({
+      type: 'collection',
+      collection,
+      header: i === 0 ? '应用集' : '',
+    });
   });
   if (runtimeStatus.value.ok) {
     const kwLower = kw.toLowerCase();
@@ -73,28 +81,32 @@ const rows = computed(() => {
   return out;
 });
 
-// 输入防抖请求搜索接口
+// 输入防抖请求搜索接口（应用 + 应用集并行）
 watch(query, (val) => {
   highlightIndex.value = 0;
   clearTimeout(searchTimer);
   const kw = val.trim();
   if (!kw) {
     results.value = [];
+    collectionResults.value = [];
     searching.value = false;
     return;
   }
   searching.value = true;
   const seq = ++searchSeq;
   searchTimer = setTimeout(async () => {
-    try {
-      const data = await fetchSearch({ keyword: kw, page: 1, pageSize: 8 });
-      if (seq !== searchSeq) return;
-      results.value = (data.list || []).filter((app) => app.app_id || app.id);
-    } catch {
-      if (seq === searchSeq) results.value = [];
-    } finally {
-      if (seq === searchSeq) searching.value = false;
-    }
+    const [appsRes, collectionsRes] = await Promise.allSettled([
+      fetchSearch({ keyword: kw, page: 1, pageSize: 8 }),
+      fetchAppCollections(6, kw),
+    ]);
+    if (seq !== searchSeq) return;
+    results.value = appsRes.status === 'fulfilled'
+      ? (appsRes.value.list || []).filter((app) => app.app_id || app.id)
+      : [];
+    collectionResults.value = collectionsRes.status === 'fulfilled'
+      ? (collectionsRes.value.list || []).slice(0, 4)
+      : [];
+    searching.value = false;
   }, 200);
 });
 
@@ -108,6 +120,7 @@ async function show() {
   open.value = true;
   query.value = '';
   results.value = [];
+  collectionResults.value = [];
   highlightIndex.value = 0;
   refreshInstalled();
   await nextTick();
@@ -146,6 +159,8 @@ function executeRow(row) {
     router.push(row.to);
   } else if (row.type === 'search') {
     router.push({ path: '/search', query: { keyword: row.kw, page: 1 } });
+  } else if (row.type === 'collection') {
+    router.push({ name: 'user-collection', params: { id: row.collection.id } });
   } else {
     router.push({ name: 'app-detail', params: { appId: row.app.app_id || row.app.id } });
   }
@@ -202,18 +217,26 @@ function rowIconUrl(row) {
 }
 
 function rowIcon(row) {
-  return row.type === 'link' ? row.icon : row.type === 'search' ? 'bi-search' : 'bi-box-seam';
+  if (row.type === 'link') return row.icon;
+  if (row.type === 'search') return 'bi-search';
+  if (row.type === 'collection') return 'bi-collection';
+  return 'bi-box-seam';
 }
 
 function rowLabel(row) {
   if (row.type === 'link') return row.label;
   if (row.type === 'search') return `搜索“${row.kw}”`;
+  if (row.type === 'collection') return row.collection.name;
   return row.app.name || row.app.app_id || row.app.id;
 }
 
 function rowSub(row) {
   if (row.type === 'app' || row.type === 'installed') {
     return row.app.summary || row.app.app_id || '';
+  }
+  if (row.type === 'collection') {
+    const by = row.collection.owner?.displayName || '';
+    return `${row.collection.appCount} 个应用 · by ${by}`;
   }
   return '';
 }

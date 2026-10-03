@@ -279,7 +279,7 @@ function onLogin() {
         <p class="mb-0">应用集还是空的</p>
         <p v-if="info.isOwner" class="small text-body-secondary mb-0">在应用详情页点击「应用集」即可把应用加进来</p>
       </div>
-      <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-4 g-3">
+      <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-3 g-3">
         <div v-for="app in apps" :key="app.app_id" class="col">
           <AppCard
             :icon="app.icon || ''"

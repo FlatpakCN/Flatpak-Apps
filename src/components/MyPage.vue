@@ -394,7 +394,7 @@ function goCollection(id) {
               <i class="bi bi-search me-1" aria-hidden="true"></i>去发现应用
             </router-link>
           </div>
-          <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-4 g-3">
+          <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-3 g-3">
             <div v-for="app in favApps" :key="app.app_id" class="col">
               <AppCard
                 :icon="app.icon || ''"

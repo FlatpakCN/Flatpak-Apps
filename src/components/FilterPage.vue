@@ -246,10 +246,10 @@ function onClearHistory() {
   refreshHistory();
 }
 /** 分类 / 全部应用每页条数（与首页一致） */
-const BROWSE_PAGE_SIZE = 24;
+const BROWSE_PAGE_SIZE = 9;
 
-/** 搜索每页条数（首页 / 筛选为 24，搜索少一些：xl 3 列 4 行、xxl 4 列 3 行） */
-const SEARCH_PAGE_SIZE = 12;
+/** 搜索每页条数（与卡片网格一致：xl/xxl 均 3 列，3 行 = 9） */
+const SEARCH_PAGE_SIZE = 9;
 
 const searchInputRef = ref(null);
 const searchResults = ref([]);
@@ -466,7 +466,7 @@ function pageTo(p) {
           <!-- 结果 -->
           <div
             v-else-if="catResults.length > 0"
-            class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-4 g-3"
+            class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-3 g-3"
           >
             <div v-for="app in catResults" :key="app.app_id || app.id" class="col">
               <AppCard
@@ -629,7 +629,7 @@ function pageTo(p) {
       </div>
 
       <!-- 结果 -->
-      <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-4 g-3">
+      <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-3 g-3">
         <div v-for="app in searchResults" :key="app.app_id || app.id" class="col">
           <AppCard
             :icon="app.icon || ''"
