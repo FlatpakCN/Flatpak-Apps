@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch } from 'vue';
+import { ref, watch, onMounted } from 'vue';
 import config, {
   DEFAULT_RUNTIME_API_BASE,
   setTheme,
@@ -11,106 +11,9 @@ import {
   MIN_RUNTIME_VERSION,
 } from '../services/runtimeVersion.js';
 
-import { onMounted } from 'vue';
 import AppModal from './AppModal.vue';
 import { fetchPlatform, submitFlatpakPlatformTask, fetchTaskDetail } from '../services/runtimeApi.js';
-import { friendlyErrorMessage } from '../services/errorText.js';
 import { snackbar } from '../services/toast.js';
-import { authState, signIn, signOut, updateAccountProfile, uploadAvatarData } from '../services/logto.js';
-
-// ===== Jumbotron 账号（Logto OIDC） =====
-function onSignIn() {
-  // 跳转 Logto 托管登录页，完成后自动回到当前页
-  signIn().catch((e) => snackbar({ message: e?.message || '登录暂不可用', placement: 'bottom' }));
-}
-
-function onSignOut() {
-  // 结束 Logto 会话并回跳站点首页
-  signOut().catch((e) => snackbar({ message: e?.message || '退出失败', placement: 'bottom' }));
-}
-
-// ===== 账号资料（昵称/头像站内编辑，经后端写回 Jumbotron 账号） =====
-const nameInput = ref('');
-const nameBusy = ref(false);
-const avatarBusy = ref(false);
-const avatarInput = ref(null);
-
-// 与 Jumbotron 账号资料对比，未改动时禁用保存按钮
-const nameDirty = computed(
-  () => (nameInput.value || '').trim() !== (authState.value.user?.name || '')
-);
-
-// 用户资料变化（含重新登录）时同步输入框
-watch(() => authState.value.user?.name, (val) => { nameInput.value = val || ''; }, { immediate: true });
-
-// 把接口返回的资料写回全局登录态（账号卡/评论区立即生效）
-function applyProfile(profile) {
-  if (!profile) return;
-  const user = authState.value.user;
-  if (!user) return;
-  if (profile.displayName != null) user.name = profile.displayName;
-  if (profile.avatar != null) {
-    user.avatar = profile.avatar;
-    user.picture = profile.avatar;
-  }
-}
-
-function pickAvatar() {
-  avatarInput.value?.click();
-}
-
-function onAvatarChange(e) {
-  const file = e.target.files?.[0];
-  e.target.value = '';
-  if (!file) return;
-  if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
-    snackbar({ message: '仅支持 PNG / JPG / WebP / GIF 图片', placement: 'bottom' });
-    return;
-  }
-  if (file.size > 2 * 1024 * 1024) {
-    snackbar({ message: '图片不能超过 2MB', placement: 'bottom' });
-    return;
-  }
-  const reader = new FileReader();
-  reader.onload = async () => {
-    avatarBusy.value = true;
-    try {
-      // 先把图片转存到 COS，再写入 Jumbotron 账号资料
-      const url = await uploadAvatarData(String(reader.result));
-      applyProfile(await updateAccountProfile({ avatar: url }));
-      snackbar({ message: '头像已更新', placement: 'bottom' });
-    } catch (err) {
-      snackbar({ message: err?.message || '头像上传失败', placement: 'bottom' });
-    } finally {
-      avatarBusy.value = false;
-    }
-  };
-  reader.onerror = () => snackbar({ message: '读取图片失败', placement: 'bottom' });
-  reader.readAsDataURL(file);
-}
-
-async function saveNickname() {
-  const displayName = nameInput.value.trim();
-  if (nameBusy.value || displayName === (authState.value.user?.name || '')) return;
-  nameBusy.value = true;
-  try {
-    applyProfile(await updateAccountProfile({ displayName }));
-    snackbar({ message: '昵称已保存', placement: 'bottom' });
-  } catch (err) {
-    snackbar({ message: err?.message || '保存失败', placement: 'bottom' });
-  } finally {
-    nameBusy.value = false;
-  }
-}
-
-/**
- * 前往 Jumbotron 账户中心的特定流程页
- * 携带 redirect 参数：操作成功后自动返回本页（整页加载会重新拉取登录态）
- */
-function openAccountCenter(path) {
-  const back = window.location.origin + window.location.pathname;
-  window.open(`https://auth.jumbotron.cn${path}?redirect=${encodeURIComponent(back)}`, '_blank', 'noopener');
-}
 
 // ===== Flatpak 平台（系统 flatpak 本体）=====
 const platform = ref(null); // { installed, flatpak_version, package_manager }
@@ -216,97 +119,6 @@ function resetAll() {
 
 <template>
   <div class="manage-settings app-page settings-wrap">
-    <!-- 账号（Jumbotron 账号登录） -->
-    <div class="card">
-      <div class="card-body">
-        <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
-          <i class="bi bi-person-badge" aria-hidden="true"></i>账号
-        </h2>
-        <p class="text-body-secondary small mb-3">通过 Jumbotron 账号登录 FlatpakCN，同步你的身份与权限。</p>
-
-        <template v-if="authState.authenticated && authState.user">
-          <div class="d-flex align-items-center gap-3">
-            <button
-              type="button"
-              class="avatar-edit-btn position-relative"
-              :disabled="avatarBusy"
-              aria-label="更换头像"
-              title="更换头像"
-              @click="pickAvatar"
-            >
-              <img v-if="authState.user.avatar" :src="authState.user.avatar" alt="" class="account-avatar">
-              <i v-else class="bi bi-person-circle fs-3 text-primary" aria-hidden="true"></i>
-              <span class="avatar-cam" aria-hidden="true">
-                <span v-if="avatarBusy" class="spinner-border spinner-border-sm"></span>
-                <i v-else class="bi bi-camera-fill"></i>
-              </span>
-            </button>
-            <input
-              ref="avatarInput"
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
-              class="d-none"
-              @change="onAvatarChange"
-            >
-            <div class="min-w-0 flex-grow-1">
-              <div class="fw-medium text-truncate">{{ authState.user.name || authState.user.username }}</div>
-              <div v-if="authState.user.email" class="small text-body-secondary text-truncate">
-                {{ authState.user.email }}
-              </div>
-            </div>
-            <button
-              type="button"
-              class="btn btn-sm btn-outline-danger flex-shrink-0"
-              @click="onSignOut"
-            >
-              <i class="bi bi-box-arrow-right me-1" aria-hidden="true"></i>退出登录
-            </button>
-          </div>
-          <!-- 个人资料：昵称/头像站内编辑，经后端写回 Jumbotron 账号 -->
-          <div class="mt-3">
-            <div class="small fw-medium mb-1">个人资料</div>
-            <p class="text-body-secondary small mb-2">昵称与头像保存到 Jumbotron 账号，其他站点会自动同步。</p>
-            <div class="d-flex gap-2">
-              <input
-                v-model="nameInput"
-                type="text"
-                class="form-control"
-                maxlength="40"
-                placeholder="输入昵称"
-                aria-label="昵称"
-                @keyup.enter="saveNickname"
-              >
-              <button
-                type="button"
-                class="btn btn-sm btn-outline-primary flex-shrink-0"
-                :disabled="nameBusy || !nameDirty"
-                @click="saveNickname"
-              >
-                <span v-if="nameBusy" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-                保存
-              </button>
-            </div>
-          </div>
-          <!-- 账号安全 -->
-          <div class="mt-3 pt-3 border-top">
-            <div class="small fw-medium mb-1">账号安全</div>
-            <p class="text-body-secondary small mb-2">密码等安全设置由 Jumbotron 账号统一托管，前往账户中心修改。</p>
-            <button type="button" class="btn btn-sm btn-outline-secondary" @click="openAccountCenter('/account/password')">
-              <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>修改密码
-            </button>
-          </div>
-        </template>
-        <button
-          v-else
-          type="button"
-          class="btn btn-primary"
-          @click="onSignIn"
-        >
-          <i class="bi bi-box-arrow-in-right me-1" aria-hidden="true"></i>使用 Jumbotron 账号登录 / 注册
-        </button>
-      </div>
-    </div>
-
     <!-- 服务连接状态：以下两个区块依赖本地服务，未连接时隐藏并显示提示 -->
     <template v-if="runtimeVersionState.status !== 'unknown'">
       <!-- Flatpak 平台 -->
@@ -541,41 +353,5 @@ function resetAll() {
 
 .min-w-0 {
   min-width: 0;
-}
-
-/* 账号头像（跟随 Jumbotron 账号资料） */
-.account-avatar {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  object-fit: cover;
-  flex-shrink: 0;
-}
-
-/* 头像编辑按钮（相机角标提示可更换） */
-.avatar-edit-btn {
-  padding: 0;
-  border: 0;
-  background: none;
-  line-height: 0;
-  border-radius: 50%;
-}
-.avatar-edit-btn:disabled {
-  cursor: default;
-}
-.avatar-cam {
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--bs-primary);
-  color: #fff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 10px;
-  box-shadow: 0 0 0 2px var(--bs-body-bg);
 }
 </style>

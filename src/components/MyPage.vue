@@ -1,0 +1,683 @@
+<script setup>
+/**
+ * 我的页面：用户信息 + Tabs（收藏 / 应用集）
+ *
+ * - 收藏（账户级，需登录）：细分「应用」与「应用集（收藏别人的应用集）」两个子页签；
+ * - 应用集：我创建的应用合集，点击进入独立页 /collections/:id（可分享、可被他人收藏）。
+ * 状态同步到 URL（?tab= / ?type=），刷新与前进后退可用。
+ */
+import { ref, computed, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import AppCard from './AppCard.vue';
+import AppSetIcon from './AppSetIcon.vue';
+import { authState, signIn, signOut, updateAccountProfile, uploadAvatarData } from '../services/logto.js';
+import { snackbar } from '../services/toast.js';
+import { alert as alertDialog } from '../services/dialog.js';
+import {
+  fetchUserFavorites,
+  removeUserFavorite,
+  fetchUserCollections,
+  createUserCollection,
+} from '../services/api.js';
+
+const route = useRoute();
+const router = useRouter();
+
+// ===== 用户信息 =====
+const user = computed(() => authState.value.user);
+const displayName = computed(() => user.value?.name || user.value?.username || '用户');
+const isLoggedIn = computed(() => authState.value.ready && authState.value.authenticated);
+
+// ===== Tabs（同步到 URL）=====
+const tab = ref(route.query.tab === 'collections' ? 'collections' : 'favorites');
+const favType = ref(route.query.type === 'collection' ? 'collection' : 'app');
+
+function switchTab(value) {
+  tab.value = value;
+  router.replace({ query: { ...route.query, tab: value === 'collections' ? value : undefined } });
+}
+
+function switchFavType(value) {
+  favType.value = value;
+  router.replace({ query: { ...route.query, type: value === 'collection' ? value : undefined } });
+}
+
+// ===== 收藏列表（账户级）=====
+const favApps = ref([]);
+const favCollections = ref([]);
+const favLoading = ref(false);
+const favError = ref('');
+
+async function loadFavorites() {
+  if (!isLoggedIn.value) return;
+  favLoading.value = true;
+  favError.value = '';
+  try {
+    const [apps, collections] = await Promise.all([
+      fetchUserFavorites('app'),
+      fetchUserFavorites('collection'),
+    ]);
+    favApps.value = apps.list || [];
+    favCollections.value = collections.list || [];
+  } catch (e) {
+    favError.value = e.message || '加载收藏失败';
+  } finally {
+    favLoading.value = false;
+  }
+}
+
+watch(
+  () => [authState.value.ready, authState.value.authenticated],
+  ([ready, authenticated]) => {
+    if (ready && authenticated) loadFavorites();
+  },
+  { immediate: true },
+);
+
+/** 取消收藏应用（从列表移除） */
+async function onUnfavApp(app) {
+  try {
+    await removeUserFavorite('app', app.app_id);
+    favApps.value = favApps.value.filter((item) => item.app_id !== app.app_id);
+    snackbar({ message: '已取消收藏', placement: 'bottom' });
+  } catch (e) {
+    snackbar({ message: e.message || '操作失败', placement: 'bottom' });
+  }
+}
+
+/** 取消收藏应用集（从列表移除） */
+async function onUnfavCollection(collection) {
+  try {
+    await removeUserFavorite('collection', collection.id);
+    favCollections.value = favCollections.value.filter((item) => item.id !== collection.id);
+    snackbar({ message: '已取消收藏', placement: 'bottom' });
+  } catch (e) {
+    snackbar({ message: e.message || '操作失败', placement: 'bottom' });
+  }
+}
+
+// ===== 我的应用集 =====
+const collections = ref([]);
+const collectionsLoading = ref(false);
+const collectionsError = ref('');
+const newName = ref('');
+const creating = ref(false);
+
+async function loadCollections() {
+  if (!isLoggedIn.value) return;
+  collectionsLoading.value = true;
+  collectionsError.value = '';
+  try {
+    const data = await fetchUserCollections();
+    collections.value = data.list || [];
+  } catch (e) {
+    collectionsError.value = e.message || '加载失败';
+  } finally {
+    collectionsLoading.value = false;
+  }
+}
+
+// 进入页面时 tab 已经是 collections 也要加载（URL 直达场景）
+watch(tab, (value) => {
+  if (value === 'collections') loadCollections();
+}, { immediate: true });
+
+async function onCreate() {
+  const name = newName.value.trim();
+  if (!name) {
+    alertDialog({ headline: '提示', description: '请先输入应用集名称' });
+    return;
+  }
+  creating.value = true;
+  try {
+    const created = await createUserCollection(name);
+    collections.value.unshift(created);
+    newName.value = '';
+    snackbar({ message: `已创建应用集「${created.name}」，点击卡片添加应用`, placement: 'bottom' });
+  } catch (e) {
+    snackbar({ message: e.message || '创建失败', placement: 'bottom' });
+  } finally {
+    creating.value = false;
+  }
+}
+
+function onLogin() {
+  signIn();
+}
+
+// ===== 账号管理（自设置页迁入：退出 / 头像 / 昵称 / 账号安全）=====
+function onSignOut() {
+  // 结束 Logto 会话并回跳站点首页
+  signOut().catch((e) => snackbar({ message: e?.message || '退出失败', placement: 'bottom' }));
+}
+
+const nameInput = ref('');
+const nameBusy = ref(false);
+const avatarBusy = ref(false);
+const avatarInput = ref(null);
+
+// 与 Jumbotron 账号资料对比，未改动时禁用保存按钮
+const nameDirty = computed(
+  () => (nameInput.value || '').trim() !== (authState.value.user?.name || '')
+);
+
+// 用户资料变化（含重新登录）时同步输入框
+watch(() => authState.value.user?.name, (val) => { nameInput.value = val || ''; }, { immediate: true });
+
+// 把接口返回的资料写回全局登录态（用户卡/评论区立即生效）
+function applyProfile(profile) {
+  if (!profile) return;
+  const user = authState.value.user;
+  if (!user) return;
+  if (profile.displayName != null) user.name = profile.displayName;
+  if (profile.avatar != null) {
+    user.avatar = profile.avatar;
+    user.picture = profile.avatar;
+  }
+}
+
+function pickAvatar() {
+  avatarInput.value?.click();
+}
+
+function onAvatarChange(e) {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file) return;
+  if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
+    snackbar({ message: '仅支持 PNG / JPG / WebP / GIF 图片', placement: 'bottom' });
+    return;
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    snackbar({ message: '图片不能超过 2MB', placement: 'bottom' });
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = async () => {
+    avatarBusy.value = true;
+    try {
+      // 先把图片转存到 COS，再写入 Jumbotron 账号资料
+      const url = await uploadAvatarData(String(reader.result));
+      applyProfile(await updateAccountProfile({ avatar: url }));
+      snackbar({ message: '头像已更新', placement: 'bottom' });
+    } catch (err) {
+      snackbar({ message: err?.message || '头像上传失败', placement: 'bottom' });
+    } finally {
+      avatarBusy.value = false;
+    }
+  };
+  reader.onerror = () => snackbar({ message: '读取图片失败', placement: 'bottom' });
+  reader.readAsDataURL(file);
+}
+
+async function saveNickname() {
+  const name = nameInput.value.trim();
+  if (nameBusy.value || name === (authState.value.user?.name || '')) return;
+  nameBusy.value = true;
+  try {
+    applyProfile(await updateAccountProfile({ displayName: name }));
+    snackbar({ message: '昵称已保存', placement: 'bottom' });
+  } catch (err) {
+    snackbar({ message: err?.message || '保存失败', placement: 'bottom' });
+  } finally {
+    nameBusy.value = false;
+  }
+}
+
+/**
+ * 前往 Jumbotron 账户中心的特定流程页
+ * 携带 redirect 参数：操作成功后自动返回本页（整页加载会重新拉取登录态）
+ */
+function openAccountCenter(path) {
+  const back = window.location.origin + window.location.pathname;
+  window.open(`https://auth.jumbotron.cn${path}?redirect=${encodeURIComponent(back)}`, '_blank', 'noopener');
+}
+
+function goCollection(id) {
+  router.push({ name: 'user-collection', params: { id } });
+}
+</script>
+
+<template>
+  <div class="my-page app-page">
+    <!-- ===== 用户信息卡（账号中心） ===== -->
+    <div class="card my-user-card mb-3">
+      <div class="card-body">
+        <div class="d-flex align-items-center gap-3">
+          <!-- 已登录：头像（点击更换） + 资料 + 退出登录 -->
+          <template v-if="authState.ready && authState.authenticated">
+            <button
+              type="button"
+              class="avatar-edit-btn flex-shrink-0"
+              :disabled="avatarBusy"
+              aria-label="更换头像"
+              title="更换头像"
+              @click="pickAvatar"
+            >
+              <img v-if="user?.avatar" :src="user.avatar" alt="" class="account-avatar" />
+              <i v-else class="bi bi-person-circle account-avatar-placeholder" aria-hidden="true"></i>
+              <span class="avatar-cam" aria-hidden="true">
+                <span v-if="avatarBusy" class="spinner-border spinner-border-sm"></span>
+                <i v-else class="bi bi-camera-fill"></i>
+              </span>
+            </button>
+            <input
+              ref="avatarInput"
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              class="d-none"
+              @change="onAvatarChange"
+            />
+            <div class="flex-grow-1 min-w-0">
+              <h1 class="h5 mb-1 text-truncate">{{ displayName }}</h1>
+              <p class="text-body-secondary small mb-0 text-truncate">
+                {{ user?.email || `登录账号：${user?.username || user?.sub || '—'}` }}
+              </p>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-danger flex-shrink-0" @click="onSignOut">
+              <i class="bi bi-box-arrow-right me-1" aria-hidden="true"></i>退出登录
+            </button>
+          </template>
+
+          <!-- 未登录：登录引导 -->
+          <template v-else-if="authState.ready">
+            <span class="my-avatar flex-shrink-0">
+              <i class="bi bi-person-circle" aria-hidden="true"></i>
+            </span>
+            <div class="flex-grow-1 min-w-0">
+              <h1 class="h5 mb-1">未登录</h1>
+              <p class="text-body-secondary small mb-2">登录后可以收藏应用与应用集，云端同步到账户</p>
+              <button type="button" class="btn btn-primary btn-sm" @click="onLogin">
+                <i class="bi bi-box-arrow-in-right me-1" aria-hidden="true"></i>使用 Jumbotron 账号登录 / 注册
+              </button>
+            </div>
+          </template>
+
+          <div class="flex-grow-1" v-else>
+            <p class="text-body-secondary small mb-0">检测登录中...</p>
+          </div>
+        </div>
+
+        <!-- 个人资料 + 账号安全（登录后显示） -->
+        <div v-if="authState.ready && authState.authenticated" class="mt-3 pt-3 border-top">
+          <div class="small fw-medium mb-1">个人资料</div>
+          <p class="text-body-secondary small mb-2">昵称与头像保存到 Jumbotron 账号，其他站点会自动同步；密码等安全设置前往账户中心修改。</p>
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <input
+              v-model="nameInput"
+              type="text"
+              class="form-control form-control-sm profile-input"
+              maxlength="40"
+              placeholder="输入昵称"
+              aria-label="昵称"
+              @keyup.enter="saveNickname"
+            />
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-primary flex-shrink-0"
+              :disabled="nameBusy || !nameDirty"
+              @click="saveNickname"
+            >
+              <span v-if="nameBusy" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+              保存昵称
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-secondary flex-shrink-0 ms-sm-auto"
+              @click="openAccountCenter('/account/password')"
+            >
+              <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>修改密码
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== 主 Tabs：收藏 / 应用集 ===== -->
+    <ul class="nav nav-pills my-tabs mb-3">
+      <li class="nav-item">
+        <button type="button" class="nav-link d-flex align-items-center gap-2" :class="{ active: tab === 'favorites' }" @click="switchTab('favorites')">
+          <i class="bi bi-heart" aria-hidden="true"></i>收藏
+        </button>
+      </li>
+      <li class="nav-item">
+        <button type="button" class="nav-link d-flex align-items-center gap-2" :class="{ active: tab === 'collections' }" @click="switchTab('collections')">
+          <i class="bi bi-collection" aria-hidden="true"></i>我的应用集
+        </button>
+      </li>
+    </ul>
+
+    <!-- ===== 收藏：应用 / 应用集 ===== -->
+    <template v-if="tab === 'favorites'">
+      <div v-if="authState.ready && !authState.authenticated" class="empty-state text-center py-5">
+        <i class="bi bi-heart empty-icon d-block mb-2" aria-hidden="true"></i>
+        <p class="mb-2">收藏功能需要登录后使用，收藏内容云端保存到账户</p>
+        <button type="button" class="btn btn-outline-primary btn-sm" @click="onLogin">
+          <i class="bi bi-box-arrow-in-right me-1" aria-hidden="true"></i>去登录
+        </button>
+      </div>
+
+      <template v-else>
+        <!-- 子页签：应用 / 应用集 -->
+        <ul class="nav nav-pills my-tabs my-tabs--sub mb-3">
+          <li class="nav-item">
+            <button type="button" class="nav-link" :class="{ active: favType === 'app' }" @click="switchFavType('app')">
+              应用<span class="ms-1">{{ favApps.length }}</span>
+            </button>
+          </li>
+          <li class="nav-item">
+            <button type="button" class="nav-link" :class="{ active: favType === 'collection' }" @click="switchFavType('collection')">
+              应用集<span class="ms-1">{{ favCollections.length }}</span>
+            </button>
+          </li>
+        </ul>
+
+        <div v-if="favLoading" class="text-body-secondary small py-3">
+          <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>加载中...
+        </div>
+
+        <div v-else-if="favError" class="empty-state text-center py-4">
+          <i class="bi bi-exclamation-triangle empty-icon d-block mb-2" aria-hidden="true"></i>
+          <p class="small mb-2">{{ favError }}</p>
+          <button type="button" class="btn btn-outline-primary btn-sm" @click="loadFavorites">重试</button>
+        </div>
+
+        <!-- 收藏的应用 -->
+        <template v-else-if="favType === 'app'">
+          <div v-if="favApps.length === 0" class="empty-state text-center py-5">
+            <i class="bi bi-heart empty-icon d-block mb-2" aria-hidden="true"></i>
+            <p class="mb-0">还没有收藏的应用</p>
+            <p class="small text-body-secondary mb-0">点击应用卡片或详情页的 ♡ 即可收藏</p>
+            <router-link to="/search" class="btn btn-outline-primary btn-sm mt-3">
+              <i class="bi bi-search me-1" aria-hidden="true"></i>去发现应用
+            </router-link>
+          </div>
+          <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-4 g-3">
+            <div v-for="app in favApps" :key="app.app_id" class="col">
+              <AppCard
+                :icon="app.icon || ''"
+                :title="app.name"
+                :desc="app.summary"
+                :app-id="app.app_id"
+                :recommended="!!app.is_recommended"
+                :developer="app.developer_name || ''"
+                :show-favorite="false"
+              >
+                <template #action>
+                  <button
+                    type="button"
+                    class="btn my-unfav"
+                    title="取消收藏"
+                    :aria-label="`取消收藏 ${app.name}`"
+                    @click.prevent.stop="onUnfavApp(app)"
+                  >
+                    <i class="bi bi-heart-fill" aria-hidden="true"></i>
+                  </button>
+                </template>
+              </AppCard>
+            </div>
+          </div>
+        </template>
+
+        <!-- 收藏的应用集（别人的应用集） -->
+        <template v-else>
+          <div v-if="favCollections.length === 0" class="empty-state text-center py-5">
+            <i class="bi bi-collection empty-icon d-block mb-2" aria-hidden="true"></i>
+            <p class="mb-0">还没有收藏的应用集</p>
+            <p class="small text-body-secondary mb-0">打开别人的应用集页面，点击 ♡ 即可收藏到账户</p>
+          </div>
+          <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
+            <div v-for="collection in favCollections" :key="collection.id" class="col">
+              <div class="card collection-card h-100" role="button" tabindex="0" @click="goCollection(collection.id)" @keydown.enter="goCollection(collection.id)">
+                <div class="card-body d-flex align-items-center gap-3">
+                  <span class="collection-card__icon flex-shrink-0">
+                    <AppSetIcon :icons="collection.icons || []" />
+                  </span>
+                  <div class="flex-grow-1 min-w-0">
+                    <div class="fw-medium text-truncate">{{ collection.name }}</div>
+                    <div class="text-body-secondary small text-truncate">
+                      {{ collection.appCount }} 个应用 · by {{ collection.owner.displayName }}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn my-unfav"
+                    title="取消收藏"
+                    :aria-label="`取消收藏 ${collection.name}`"
+                    @click.prevent.stop="onUnfavCollection(collection)"
+                  >
+                    <i class="bi bi-heart-fill" aria-hidden="true"></i>
+                  </button>
+                  <i class="bi bi-chevron-right text-body-secondary" aria-hidden="true"></i>
+                </div>
+              </div>
+            </div>
+          </div>
+        </template>
+      </template>
+    </template>
+
+    <!-- ===== 我的应用集 ===== -->
+    <template v-else>
+      <div v-if="authState.ready && !authState.authenticated" class="empty-state text-center py-5">
+        <i class="bi bi-collection empty-icon d-block mb-2" aria-hidden="true"></i>
+        <p class="mb-2">登录后即可创建和管理应用集</p>
+        <button type="button" class="btn btn-outline-primary btn-sm" @click="onLogin">
+          <i class="bi bi-box-arrow-in-right me-1" aria-hidden="true"></i>去登录
+        </button>
+      </div>
+
+      <template v-else>
+        <!-- 新建应用集 -->
+        <div class="d-flex flex-column flex-sm-row gap-2 mb-3 collection-create">
+          <input
+            v-model="newName"
+            type="text"
+            class="form-control form-control-sm"
+            placeholder="输入新应用集的名称（最多 60 字，名称可以重复）"
+            maxlength="60"
+            @keydown.enter="onCreate"
+          />
+          <button type="button" class="btn btn-primary btn-sm text-nowrap flex-shrink-0" :disabled="creating" @click="onCreate">
+            <span v-if="creating" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+            <i v-else class="bi bi-plus-lg me-1" aria-hidden="true"></i>创建应用集
+          </button>
+        </div>
+
+        <div v-if="collectionsError" class="empty-state text-center py-4">
+          <i class="bi bi-exclamation-triangle empty-icon d-block mb-2" aria-hidden="true"></i>
+          <p class="small mb-2">{{ collectionsError }}</p>
+          <button type="button" class="btn btn-outline-primary btn-sm" @click="loadCollections">重试</button>
+        </div>
+
+        <div v-else-if="collectionsLoading" class="text-body-secondary small py-3">
+          <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>加载中...
+        </div>
+
+        <div v-else-if="collections.length === 0" class="empty-state text-center py-4">
+          <i class="bi bi-collection empty-icon d-block mb-2" aria-hidden="true"></i>
+          <p class="mb-0">还没有应用集，创建一个吧</p>
+          <p class="small text-body-secondary mb-0">创建后可分享链接，其他用户可以收藏你的应用集</p>
+        </div>
+
+        <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
+          <div v-for="collection in collections" :key="collection.id" class="col">
+            <div class="card collection-card h-100" role="button" tabindex="0" @click="goCollection(collection.id)" @keydown.enter="goCollection(collection.id)">
+              <div class="card-body d-flex align-items-center gap-3">
+                <span class="collection-card__icon flex-shrink-0">
+                  <AppSetIcon :icons="collection.icons || []" />
+                </span>
+                <div class="flex-grow-1 min-w-0">
+                  <div class="fw-medium text-truncate">{{ collection.name }}</div>
+                  <div class="text-body-secondary small">{{ collection.appCount }} 个应用</div>
+                </div>
+                <i class="bi bi-chevron-right text-body-secondary" aria-hidden="true"></i>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.my-title-icon {
+  color: var(--app-primary);
+  font-size: 1rem;
+}
+
+.my-user-card {
+  border: 0;
+  border-radius: var(--app-radius);
+  box-shadow: var(--app-shadow);
+}
+
+.my-avatar {
+  width: 3.25rem;
+  height: 3.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bs-secondary-bg);
+  border-radius: 50%;
+  overflow: hidden;
+  font-size: 2rem;
+  color: var(--bs-secondary-color);
+}
+
+.my-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 账号头像（跟随 Jumbotron 账号资料；点击更换） */
+.account-avatar {
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.account-avatar-placeholder {
+  font-size: 3.25rem;
+  line-height: 1;
+  color: var(--bs-secondary-color);
+}
+
+/* 头像编辑按钮（相机角标提示可更换） */
+.avatar-edit-btn {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.avatar-edit-btn:disabled {
+  cursor: default;
+}
+.avatar-cam {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--bs-primary);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  box-shadow: 0 0 0 2px var(--bs-body-bg);
+}
+
+.profile-input {
+  max-width: 14rem;
+}
+
+.min-w-0 {
+  min-width: 0;
+}
+
+/* 主 / 子页签：与分类侧栏同一套 nav-pills 观感 */
+.my-tabs {
+  gap: 0.5rem;
+}
+
+.my-tabs .nav-link {
+  display: inline-flex;
+  cursor: pointer;
+}
+
+.my-tabs--sub .nav-link {
+  padding: 0.25rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+.empty-state {
+  color: var(--bs-secondary-color);
+}
+
+.empty-icon {
+  font-size: 2.5rem;
+  opacity: 0.4;
+}
+
+/* 应用集卡片：与 AppCard 同款质感 */
+.collection-card {
+  border: 0;
+  border-radius: var(--app-radius);
+  box-shadow: var(--app-shadow);
+  cursor: pointer;
+  text-decoration: none;
+  color: inherit;
+  transition: background-color 0.15s ease-in-out;
+}
+
+.collection-card:hover {
+  background-color: var(--bs-tertiary-bg);
+}
+
+.collection-card__icon {
+  width: 2.75rem;
+  height: 2.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bs-secondary-bg);
+  border-radius: 0.75rem;
+  color: var(--app-primary);
+  font-size: 1.25rem;
+}
+
+/* 收藏列表上的取消收藏按钮（AppCard 备用操作位 / 应用集卡片内） */
+.my-unfav {
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #e6397e;
+  font-size: 0.9375rem;
+  line-height: 1;
+  opacity: 0.75;
+  flex-shrink: 0;
+}
+
+.my-unfav:hover {
+  opacity: 1;
+  background: var(--bs-tertiary-bg);
+}
+</style>

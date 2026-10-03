@@ -5,6 +5,7 @@ const navLinks = [
   { label: '浏览应用', icon: 'bi-compass', to: '/' },
   { label: '分类筛选', icon: 'bi-funnel', to: '/filter/all' },
   { label: '搜索', icon: 'bi-search', to: '/search' },
+  { label: '我的', icon: 'bi-person', to: '/me' },
   { label: '应用管理', icon: 'bi-gear', to: '/manage/apps' },
   // 关于页已合并至主站，此处外链跳转
   { label: '关于本站', icon: 'bi-info-circle', href: 'https://flatpak.cn/about', external: true },

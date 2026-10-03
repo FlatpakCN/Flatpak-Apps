@@ -7,6 +7,15 @@ import { useAppstream } from '../composables/useApi.js';
 import { resolveUrl } from '../services/config.js';
 import { fetchHealth, fetchInstalledList, fetchRemotes, fetchVersion, runApp, verifyElevation, fetchRunningApps, killApp } from '../services/runtimeApi.js';
 import { fetchCollection, fetchSearch } from '../services/api.js';
+import { isAppFavorite, toggleAppFavorite } from '../services/userFavorites.js';
+import QRCode from 'qrcode';
+import { authState, signIn } from '../services/logto.js';
+import {
+  fetchUserCollections,
+  createUserCollection,
+  addAppToUserCollection,
+  removeAppFromUserCollection,
+} from '../services/api.js';
 import { useTaskMonitor } from '../composables/useTaskMonitor.js';
 import { RUNTIME_INSTALL_COMMAND, RUNTIME_REPO_URL } from '../services/runtimeStatus.js';
 import { isLocalNetworkBlocked } from '../services/errorText.js';
@@ -25,6 +34,113 @@ const {
 const commandDialogOpen = ref(false);
 
 const appId = computed(() => route.params.appId);
+
+// ===== 收藏 / 分享 =====
+const isFav = computed(() => !!appId.value && isAppFavorite(appId.value));
+
+function onToggleFavorite() {
+  toggleAppFavorite({
+    id: appId.value,
+    name: app.value?.name || '',
+    summary: app.value?.summary || '',
+    icon: app.value?.icon || '',
+  });
+}
+
+const shareOpen = ref(false);
+const shareUrl = ref('');
+const qrDataUrl = ref('');
+const qrLoading = ref(false);
+
+async function openShare() {
+  shareUrl.value = window.location.href;
+  shareOpen.value = true;
+  qrLoading.value = true;
+  try {
+    qrDataUrl.value = await QRCode.toDataURL(shareUrl.value, { margin: 1, width: 220 });
+  } catch {
+    qrDataUrl.value = '';
+  } finally {
+    qrLoading.value = false;
+  }
+}
+
+async function copyShareUrl() {
+  try {
+    await navigator.clipboard.writeText(shareUrl.value);
+    snackbar({ message: '链接已复制', placement: 'bottom' });
+  } catch {
+    snackbar({ message: '复制失败，请手动选择复制', placement: 'bottom' });
+  }
+}
+
+// ===== 应用集弹窗 =====
+const collectionDialogOpen = ref(false);
+const myCollections = ref([]);
+const collectionsLoading = ref(false);
+const collectionsError = ref('');
+const newCollectionName = ref('');
+const creatingCollection = ref(false);
+
+async function openCollectionDialog() {
+  collectionDialogOpen.value = true;
+  if (authState.value.ready && authState.value.authenticated) {
+    await loadMyCollections();
+  }
+}
+
+/** 拉取我的应用集，附带当前应用是否已在各应用集中 */
+async function loadMyCollections() {
+  collectionsLoading.value = true;
+  collectionsError.value = '';
+  try {
+    const data = await fetchUserCollections(appId.value);
+    myCollections.value = data.list || [];
+  } catch (e) {
+    collectionsError.value = e.message || '加载应用集失败';
+  } finally {
+    collectionsLoading.value = false;
+  }
+}
+
+/** 勾选 / 取消勾选某个应用集（加入或移除当前应用） */
+async function toggleCollectionApp(collection) {
+  try {
+    if (collection.containsApp) {
+      await removeAppFromUserCollection(collection.id, appId.value);
+      collection.containsApp = false;
+      collection.appCount = Math.max(0, (collection.appCount || 0) - 1);
+      snackbar({ message: `已从「${collection.name}」移除`, placement: 'bottom' });
+    } else {
+      await addAppToUserCollection(collection.id, appId.value);
+      collection.containsApp = true;
+      collection.appCount = (collection.appCount || 0) + 1;
+      snackbar({ message: `已加入「${collection.name}」`, placement: 'bottom' });
+    }
+  } catch (e) {
+    snackbar({ message: e.message || '操作失败', placement: 'bottom' });
+  }
+}
+
+async function onCreateCollection() {
+  const name = newCollectionName.value.trim();
+  if (!name) return;
+  creatingCollection.value = true;
+  try {
+    const created = await createUserCollection(name);
+    myCollections.value.unshift({ ...created, containsApp: false });
+    newCollectionName.value = '';
+    snackbar({ message: `已创建应用集「${created.name}」`, placement: 'bottom' });
+  } catch (e) {
+    snackbar({ message: e.message || '创建失败', placement: 'bottom' });
+  } finally {
+    creatingCollection.value = false;
+  }
+}
+
+function loginForCollections() {
+  signIn();
+}
 
 /** 是否为「应用不存在」的 404（区别于网络/服务器错误） */
 const isNotFound = computed(() => errorStatus.value === 404);
@@ -300,7 +416,7 @@ async function loadRecommendedApps() {
     const list = await fetchCollection('recommended', 1, SIDEBAR_APP_COUNT);
     recommendedApps.value = list.slice(0, SIDEBAR_APP_COUNT);
   } catch (e) {
-    // 后端尚未提供 recommended 收藏集时静默隐藏该块
+    // 后端尚未提供 recommended 应用集时静默隐藏该块
     console.warn('获取推荐应用失败', e);
     recommendedApps.value = [];
   } finally {
@@ -851,8 +967,124 @@ async function onRunClick() {
             <span v-if="taskState.loading" class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
             手动安装
           </button>
+
+          <!-- 收藏 / 应用集 / 分享：与安装动作并列，任何状态下都可用 -->
+          <div class="d-flex align-items-center gap-2 flex-shrink-0 align-self-md-center">
+            <button
+              type="button"
+              class="btn btn-outline-secondary app-action-icon"
+              :class="{ 'is-fav': isFav }"
+              :title="isFav ? '取消收藏' : '收藏'"
+              :aria-label="isFav ? `取消收藏 ${app.name}` : `收藏 ${app.name}`"
+              @click="onToggleFavorite"
+            >
+              <i class="bi" :class="isFav ? 'bi-heart-fill' : 'bi-heart'" aria-hidden="true"></i>
+            </button>
+            <button
+              type="button"
+              class="btn btn-outline-secondary app-action-icon"
+              title="添加到应用集"
+              aria-label="添加到应用集"
+              @click="openCollectionDialog"
+            >
+              <i class="bi bi-collection" aria-hidden="true"></i>
+            </button>
+            <button
+              type="button"
+              class="btn btn-outline-secondary app-action-icon"
+              title="分享"
+              :aria-label="`分享 ${app.name}`"
+              @click="openShare"
+            >
+              <i class="bi bi-share" aria-hidden="true"></i>
+            </button>
+          </div>
         </div>
       </div>
+
+      <!-- 添加到应用集对话框 -->
+      <AppModal v-model="collectionDialogOpen" headline="应用集" icon="bi-collection" size="modal-sm">
+        <template v-if="authState.ready && authState.authenticated">
+          <div class="d-flex gap-2 mb-3">
+            <input
+              v-model="newCollectionName"
+              type="text"
+              class="form-control form-control-sm"
+              placeholder="输入名称新建应用集"
+              maxlength="60"
+              @keydown.enter="onCreateCollection"
+            />
+            <button
+              type="button"
+              class="btn btn-sm btn-primary text-nowrap flex-shrink-0"
+              :disabled="creatingCollection"
+              @click="onCreateCollection"
+            >
+              <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>新建
+            </button>
+          </div>
+
+          <div v-if="collectionsLoading" class="text-body-secondary small py-3 text-center">
+            <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>加载中...
+          </div>
+          <div v-else-if="collectionsError" class="text-center py-3">
+            <p class="small text-body-secondary mb-2">{{ collectionsError }}</p>
+            <button type="button" class="btn btn-sm btn-outline-primary" @click="loadMyCollections">重试</button>
+          </div>
+          <div v-else-if="myCollections.length === 0" class="text-center text-body-secondary small py-3">
+            还没有应用集，输入名称即可新建
+          </div>
+          <div v-else class="collection-picker">
+            <button
+              v-for="collection in myCollections"
+              :key="collection.id"
+              type="button"
+              class="collection-picker__row"
+              @click="toggleCollectionApp(collection)"
+            >
+              <i class="bi me-2" :class="collection.containsApp ? 'bi-check-circle-fill text-success' : 'bi-circle'" aria-hidden="true"></i>
+              <span class="flex-grow-1 text-truncate text-start">{{ collection.name }}</span>
+              <span class="text-body-secondary small ms-2 flex-shrink-0">{{ collection.appCount }} 个应用</span>
+            </button>
+          </div>
+        </template>
+        <template v-else-if="authState.ready">
+          <div class="text-center py-3">
+            <p class="text-body-secondary small mb-3">登录后即可创建应用集并把应用加入应用集</p>
+            <button type="button" class="btn btn-primary btn-sm" @click="loginForCollections">
+              <i class="bi bi-box-arrow-in-right me-1" aria-hidden="true"></i>立即登录
+            </button>
+          </div>
+        </template>
+        <div v-else class="text-center py-3 text-body-secondary small">检测登录中...</div>
+      </AppModal>
+
+      <!-- 分享对话框：链接复制 + 二维码 -->
+      <AppModal v-model="shareOpen" headline="分享应用" icon="bi-share" size="modal-sm">
+        <div class="text-center">
+          <div class="d-flex align-items-stretch gap-2 mb-3">
+            <input
+              :value="shareUrl"
+              type="text"
+              class="form-control form-control-sm"
+              readonly
+              aria-label="应用链接"
+              @focus="$event.target.select()"
+            />
+            <button type="button" class="btn btn-sm btn-primary text-nowrap flex-shrink-0" @click="copyShareUrl">
+              <i class="bi bi-clipboard me-1" aria-hidden="true"></i>复制
+            </button>
+          </div>
+          <div class="share-qr mx-auto">
+            <div v-if="qrLoading" class="share-qr__tip">
+              <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            </div>
+            <img v-else-if="qrDataUrl" :src="qrDataUrl" alt="应用链接二维码" class="share-qr__img" />
+            <div v-else class="share-qr__tip text-body-secondary small">二维码生成失败</div>
+          </div>
+          <p class="small text-body-secondary mb-0">扫码在手机上打开此应用</p>
+        </div>
+      </AppModal>
 
       <!-- 复制命令对话框 -->
       <AppModal
@@ -1140,7 +1372,7 @@ async function onRunClick() {
 
     <!-- 右侧应用侧栏（宽屏并排单列，窄屏排到内容下方后自动分成多列） -->
     <aside class="detail-sidebar">
-      <!-- 推荐应用：后台「收藏集 App 列表管理 → 推荐应用」维护的列表 -->
+      <!-- 推荐应用：后台「应用集 App 列表管理 → 推荐应用」维护的列表 -->
       <template v-if="recommendedLoading || recommendedApps.length">
         <h2 class="h6 fw-semibold detail-sidebar__title">推荐应用</h2>
         <div class="detail-sidebar__list">
@@ -1436,6 +1668,71 @@ async function onRunClick() {
   border: 0;
   border-radius: var(--app-radius);
   box-shadow: var(--app-shadow);
+}
+
+/* 收藏 / 分享图标按钮 */
+.app-action-icon {
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.05rem;
+}
+
+.app-action-icon.is-fav {
+  color: #e6397e;
+  border-color: rgba(230, 57, 126, 0.45);
+}
+
+.app-action-icon.is-fav:hover {
+  color: #e6397e;
+}
+
+/* 应用集选择列表 */
+.collection-picker {
+  max-height: 16rem;
+  overflow-y: auto;
+  margin: 0 -0.5rem;
+}
+
+.collection-picker__row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0.5rem 0.625rem;
+  background: transparent;
+  border: 0;
+  border-radius: 0.5rem;
+  color: inherit;
+  text-align: left;
+}
+
+.collection-picker__row:hover {
+  background: var(--bs-tertiary-bg);
+}
+
+/* 分享二维码 */
+.share-qr {
+  width: 200px;
+  height: 200px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bs-secondary-bg);
+  border-radius: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.share-qr__img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.share-qr__tip {
+  color: var(--bs-secondary-color);
 }
 
 .info-icon {

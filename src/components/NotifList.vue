@@ -38,15 +38,16 @@ const emit = defineEmits(['navigate']);
 
 const router = useRouter();
 
-const NOTIF_TARGET_LABELS = { distro: '发行版配置', docs: '文档', app: '应用' };
+const NOTIF_TARGET_LABELS = { distro: '发行版配置', docs: '文档', app: '应用', collection: '应用集' };
 function targetLabel(type) {
   return NOTIF_TARGET_LABELS[type] || '评论';
 }
 
-/** 通知跳转地址：app 站内路由；distro/docs 跳主站 */
+/** 通知跳转地址：app / 应用集为站内路由；distro/docs 跳主站 */
 function notificationLink(n) {
   if (!n.targetType || !n.targetKey) return null;
   if (n.targetType === 'app') return `/app/${encodeURIComponent(n.targetKey)}`;
+  if (n.targetType === 'collection') return `/collections/${encodeURIComponent(n.targetKey)}`;
   if (n.targetType === 'distro') return `https://flatpak.cn/distro/${encodeURIComponent(n.targetKey)}`;
   if (n.targetType === 'docs') return `https://flatpak.cn/docs/${encodeURIComponent(n.targetKey)}`;
   return null;

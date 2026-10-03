@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue';
 import { resolveUrl } from '../services/config.js';
+import { isAppFavorite, toggleAppFavorite } from '../services/userFavorites.js';
 
 const props = defineProps({
   icon: { type: String, default: '' },
@@ -12,6 +13,12 @@ const props = defineProps({
   compact: { type: Boolean, default: false },
   /** 管理员推荐的 AppStream 元数据标记（is_recommended） */
   recommended: { type: Boolean, default: false },
+  /** 开发者名称（列表接口字段 developer_name，可空） */
+  developer: { type: String, default: '' },
+  /** 分类展示文案（已由调用方解析成中文，可空） */
+  category: { type: String, default: '' },
+  /** 是否显示收藏角标（无 app-id 时始终隐藏） */
+  showFavorite: { type: Boolean, default: true },
 });
 
 // 解析图标：优先用传入的 icon
@@ -24,6 +31,24 @@ const isImageUrl = computed(() => {
   const url = resolvedIcon.value;
   return url && (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:') || url.startsWith('/'));
 });
+
+/** 信息行：开发者 · 分类，两者都有才显示分隔点 */
+const metaText = computed(() => {
+  const parts = [props.developer, props.category].filter((item) => item && item.trim());
+  return parts.join(' · ');
+});
+
+/** 收藏状态读账户收藏服务（线上保存，登录后自动同步） */
+const isFav = computed(() => props.appId && isAppFavorite(props.appId));
+
+function onToggleFavorite() {
+  toggleAppFavorite({
+    id: props.appId,
+    name: props.title,
+    summary: props.desc,
+    icon: props.icon,
+  });
+}
 </script>
 
 <template>
@@ -35,6 +60,24 @@ const isImageUrl = computed(() => {
     :class="{ 'app-card--clickable': appId, 'app-card--compact': compact }"
     :title="title"
   >
+    <!-- 收藏角标：阻断卡片链接的跳转 -->
+    <button
+      v-if="appId && showFavorite"
+      type="button"
+      class="app-card__fav btn"
+      :class="{ 'is-active': isFav }"
+      :title="isFav ? '取消收藏' : '收藏'"
+      :aria-label="isFav ? `取消收藏 ${title}` : `收藏 ${title}`"
+      @click.prevent.stop="onToggleFavorite"
+    >
+      <i class="bi" :class="isFav ? 'bi-heart-fill' : 'bi-heart'" aria-hidden="true"></i>
+    </button>
+
+    <!-- 备用操作位：与收藏角标同排（父组件决定内容，同样阻断链接跳转） -->
+    <span v-if="$slots.action" class="app-card__slot" :class="{ 'app-card__slot--offset': appId && showFavorite }">
+      <slot name="action" />
+    </span>
+
     <div class="card-body d-flex align-items-center gap-3">
       <div class="app-card__icon flex-shrink-0">
         <img v-if="resolvedIcon && isImageUrl" :src="resolvedIcon" alt="" class="app-card__img" />
@@ -54,6 +97,9 @@ const isImageUrl = computed(() => {
           :title="desc"
         >
           {{ desc }}
+        </div>
+        <div v-if="metaText" class="app-card__meta text-body-secondary line-clamp-1" :title="metaText">
+          <i class="bi bi-person me-1" aria-hidden="true"></i>{{ metaText }}
         </div>
       </div>
     </div>
@@ -92,6 +138,8 @@ const isImageUrl = computed(() => {
   border-radius: var(--app-radius);
   /* 常驻阴影，与首页轮播统一（--app-shadow），卡片不靠 hover 位移体现层次 */
   box-shadow: var(--app-shadow);
+  /* 收藏角标的定位基准 */
+  position: relative;
   /* 悬浮/按下的底色变化带过渡（与 Bootstrap 的 .list-group-item-action 一致） */
   transition: background-color 0.15s ease-in-out, border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
 }
@@ -115,6 +163,62 @@ const isImageUrl = computed(() => {
   outline: none;
   border-color: var(--app-primary);
   box-shadow: 0 0 0 0.25rem rgba(var(--app-primary-rgb), 0.25);
+}
+
+/* 收藏角标：卡片右上角，默认半透明，悬浮卡片或已收藏时完全显形 */
+.app-card__fav {
+  position: absolute;
+  top: 0.375rem;
+  right: 0.375rem;
+  z-index: 2;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--bs-secondary-color);
+  font-size: 0.9375rem;
+  line-height: 1;
+  opacity: 0.55;
+  transition: opacity 0.15s ease-in-out, color 0.15s ease-in-out, background-color 0.15s ease-in-out;
+}
+
+/* 触屏设备没有 hover，角标常驻显示 */
+@media (hover: none) {
+  .app-card__fav {
+    opacity: 0.75;
+  }
+}
+
+.app-card:hover .app-card__fav,
+.app-card__fav:focus-visible,
+.app-card__fav.is-active {
+  opacity: 1;
+}
+
+.app-card__fav.is-active {
+  color: #e6397e;
+}
+
+.app-card__fav:hover {
+  background: var(--bs-tertiary-bg);
+}
+
+/* 备用操作位：收藏角标左侧（无收藏角标时贴右上角） */
+.app-card__slot {
+  position: absolute;
+  top: 0.375rem;
+  right: 0.375rem;
+  z-index: 2;
+  display: inline-flex;
+}
+
+.app-card__slot--offset {
+  right: 2.375rem;
 }
 
 /* 紧凑版：详情页侧栏用，整体小一号 */
@@ -180,5 +284,16 @@ const isImageUrl = computed(() => {
   font-size: 0.875rem;
   line-height: 1.4;
   min-height: calc(1.4 * 0.875rem * 2);
+}
+
+/* 信息行（开发者 · 分类）：紧凑版隐藏，避免侧栏卡片过高 */
+.app-card__meta {
+  margin-top: 0.125rem;
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.app-card--compact .app-card__meta {
+  display: none;
 }
 </style>

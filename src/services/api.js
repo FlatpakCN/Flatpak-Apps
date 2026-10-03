@@ -182,11 +182,11 @@ export async function fetchCategoryApps(category, page = 1, hitsPerPage = 24) {
 }
 
 // ---------------------------------------------------------------------------
-// 6. 收藏集  -  GET /api/v2/collection/:type
+// 6. 应用集  -  GET /api/v2/collection/:type
 // ---------------------------------------------------------------------------
 
 /**
- * 获取缓存的 Flathub 收藏集数据（自动注入本地化信息）
+ * 获取缓存的 Flathub 应用集数据（自动注入本地化信息）
  *
  * 支持的 type：
  *   popular / trending / recently-added / recently-updated / mobile
@@ -194,7 +194,7 @@ export async function fetchCategoryApps(category, page = 1, hitsPerPage = 24) {
  * 响应格式不固定，可能为数组或 { hits: [...] } 或 { apps: [...] }
  * 根据文档，此函数统一返回数组
  *
- * @param {string} type      - 收藏集类型
+ * @param {string} type      - 应用集类型
  * @param {number} [page=1]
  * @param {number} [pageSize=24]  - 上限 500
  * @returns {Promise<object[]>}
@@ -256,6 +256,125 @@ export async function fetchAppsOfTheWeek(date) {
   const now = date || _thisMondayStr();
   const data = await apiFetch(`/app-picks/apps-of-the-week/${encodeURIComponent(now)}`);
   return unwrap(data, null, { apps: [] });
+}
+
+// ---------------------------------------------------------------------------
+// 9. 用户应用集（"我的"页面）  -  /api/v2/user/collections
+// ---------------------------------------------------------------------------
+
+/**
+ * 应用集接口专用 fetch：与 apiFetch 相同的鉴权逻辑，但错误时保留后端
+ * 返回的 message（如"请先登录""应用集名称需为 1-60 个字符"），并校验业务码
+ */
+async function userCollectionFetch(path, options = {}) {
+  const base = config.apiBase.replace(/\/+$/, '');
+  const prefix = base.endsWith('/api/v2') ? '' : '/api/v2';
+  const headers = { 'Content-Type': 'application/json', ...options.headers };
+  const token = await getAccessToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${base}${prefix}${path}`, { ...options, headers });
+  let body = null;
+  try {
+    body = await res.json();
+  } catch {
+    // 非 JSON 响应（网关错误页等）
+  }
+  if (!res.ok || !body || body.code !== 0) {
+    const err = new Error(body?.message || `API ${res.status}: ${res.statusText}`);
+    err.status = res.status;
+    throw err;
+  }
+  return body.data ?? body;
+}
+
+/**
+ * 应用集专区（首页右侧栏；公开接口，仅收录非空应用集）
+ * @param {number} [limit=10] - 数量上限（后端最大 20）
+ * @returns {Promise<{ list: Array<{id, name, appCount, icon?, owner, updatedAt}>, total: number }>}
+ */
+export async function fetchAppCollections(limit = 10) {
+  return userCollectionFetch(`/app-collections?limit=${encodeURIComponent(limit)}`);
+}
+
+/**
+ * 我的应用集列表
+ * @param {string} [containsAppId] - 传入应用 ID 时，每个应用集附带 containsApp 标记
+ * @returns {Promise<{ list: Array<{id, name, appCount, containsApp?: boolean}> }>}
+ */
+export async function fetchUserCollections(containsAppId) {
+  const query = containsAppId ? `?contains=${encodeURIComponent(containsAppId)}` : '';
+  return userCollectionFetch(`/user/collections${query}`);
+}
+
+/** 创建应用集（名称可重复，id 由服务端生成） */
+export async function createUserCollection(name) {
+  return userCollectionFetch('/user/collections', {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  });
+}
+
+/** 重命名应用集 */
+export async function renameUserCollection(id, name) {
+  return userCollectionFetch(`/user/collections/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ name }),
+  });
+}
+
+/** 删除应用集（成员级联清理） */
+export async function deleteUserCollection(id) {
+  return userCollectionFetch(`/user/collections/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+/** 应用集内应用列表（本地化信息 + 图标，已隐藏应用被后端跳过） */
+export async function fetchUserCollectionApps(id) {
+  return userCollectionFetch(`/user/collections/${encodeURIComponent(id)}/apps`);
+}
+
+/** 添加应用到应用集；重复添加幂等（added=false） */
+export async function addAppToUserCollection(id, appId) {
+  return userCollectionFetch(`/user/collections/${encodeURIComponent(id)}/apps`, {
+    method: 'POST',
+    body: JSON.stringify({ appId }),
+  });
+}
+
+/** 从应用集移除应用 */
+export async function removeAppFromUserCollection(id, appId) {
+  return userCollectionFetch(`/user/collections/${encodeURIComponent(id)}/apps/${encodeURIComponent(appId)}`, {
+    method: 'DELETE',
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 10. 账户收藏（收藏应用 / 收藏别人的应用集）  -  /api/v2/user/favorites
+// ---------------------------------------------------------------------------
+
+/**
+ * 我的收藏列表
+ * @param {'app'|'collection'} type - app 返回应用展示信息；collection 返回应用集与作者信息
+ * @returns {Promise<{ list: object[], total: number }>}
+ */
+export async function fetchUserFavorites(type) {
+  return userCollectionFetch(`/user/favorites?type=${encodeURIComponent(type)}`);
+}
+
+/** 收藏应用 / 应用集（重复收藏幂等） */
+export async function addUserFavorite(type, id) {
+  return userCollectionFetch('/user/favorites', {
+    method: 'POST',
+    body: JSON.stringify({ type, id }),
+  });
+}
+
+/** 取消收藏 */
+export async function removeUserFavorite(type, id) {
+  return userCollectionFetch(`/user/favorites/${encodeURIComponent(type)}/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
 }
 
 // ---------------------------------------------------------------------------

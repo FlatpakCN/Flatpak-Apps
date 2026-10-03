@@ -19,7 +19,8 @@ export const DEFAULT_API_BASE = 'https://api.flatpak.cn';
 export const DEFAULT_RUNTIME_API_BASE = 'http://127.0.0.1:52013';
 
 const config = reactive({
-  apiBase: localStorage.getItem('api_base') || DEFAULT_API_BASE,
+  // 用 ?? 而不是 ||：允许存入空字符串表示「同源 API」（配合 vite 代理本地联调）
+  apiBase: localStorage.getItem('api_base') ?? DEFAULT_API_BASE,
   theme: localStorage.getItem('theme') || THEME_AUTO,
   colorScheme: readColorScheme(),
 });

@@ -1,49 +1,28 @@
 <script setup>
-import { ref, computed, watch, onMounted, nextTick } from 'vue';
+import { ref, computed, watch, onMounted, onActivated, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppCard from './AppCard.vue';
 import AppCardSkeleton from './AppCardSkeleton.vue';
 import Pagination from './Pagination.vue';
 import { useSearch, useCategories, useCategoryApps, useAppList } from '../composables/useApi.js';
 import * as api from '../services/api.js';
+import { resolveUrl } from '../services/config.js';
 import { alert } from '../services/dialog.js';
 import { matchSensitiveWord } from '../services/sensitiveWords.js';
+import { CATEGORY_NAMES, CATEGORY_ICONS, firstCategoryLabel } from '../services/categories.js';
+import {
+  getSearchHistory, addSearchHistory, removeSearchHistory, clearSearchHistory,
+} from '../services/searchHistory.js';
+import { getScrollPosition, getMainContentEl } from '../services/scrollMemory.js';
+
+// keep-alive 按组件名缓存（App.vue 的 router-view include），
+// 从详情页返回搜索结果 / 分类浏览时保留列表与滚动位置
+defineOptions({ name: 'FilterPage' });
 
 const router = useRouter();
 const route = useRoute();
 
-// 分类中文映射
-const CATEGORY_NAMES = {
-  all: '全部',
-  audiovideo: '影音',
-  development: '开发',
-  education: '教育',
-  game: '游戏',
-  graphics: '图形',
-  healthfitness: '健康',
-  network: '网络',
-  office: '办公',
-  science: '科学',
-  system: '系统',
-  utility: '工具',
-};
-
-/** 分类对应的图标（接口若返回未知分类则用兜底图标） */
-const CATEGORY_ICONS = {
-  all: 'bi-grid-3x3-gap',
-  audiovideo: 'bi-play-circle',
-  development: 'bi-code-slash',
-  education: 'bi-mortarboard',
-  game: 'bi-controller',
-  graphics: 'bi-palette',
-  healthfitness: 'bi-heart-pulse',
-  network: 'bi-globe2',
-  office: 'bi-briefcase',
-  science: 'bi-flask',
-  system: 'bi-cpu',
-  utility: 'bi-tools',
-};
-
+/** 分类侧栏图标（接口若返回未知分类则用兜底图标） */
 const DEFAULT_CATEGORY_ICON = 'bi-box-seam';
 
 function categoryIcon(cat) {
@@ -143,6 +122,129 @@ function maybeAlertCompliance(kw) {
     });
   }
 }
+
+// ===== 搜索联想 / 历史下拉 =====
+const suggestOpen = ref(false);
+const suggestItems = ref([]);
+const suggestLoading = ref(false);
+const highlightIndex = ref(-1);
+const searchBoxRef = ref(null);
+const historyItems = ref(getSearchHistory());
+let suggestTimer = null;
+let suggestSeq = 0;
+
+function refreshHistory() {
+  historyItems.value = getSearchHistory();
+}
+
+/** 下拉行合并视图：空输入显示历史，有输入显示联想结果 + 完整搜索动作行 */
+const suggestRows = computed(() => {
+  if (!suggestOpen.value) return [];
+  const kw = keyword.value.trim();
+  if (!kw) {
+    return historyItems.value.map((item) => ({ type: 'history', kw: item }));
+  }
+  return [
+    ...suggestItems.value.map((item) => ({ type: 'app', app: item })),
+    { type: 'search', kw },
+  ];
+});
+
+const showSuggestPanel = computed(() => {
+  if (!suggestOpen.value) return false;
+  if (!keyword.value.trim()) return historyItems.value.length > 0;
+  return true;
+});
+
+/** 输入防抖拉联想词（与 400ms 的路由防抖分开，联想响应更快） */
+watch(keyword, (val) => {
+  highlightIndex.value = -1;
+  clearTimeout(suggestTimer);
+  const kw = val.trim();
+  if (!suggestOpen.value || !kw) {
+    suggestItems.value = [];
+    suggestLoading.value = false;
+    return;
+  }
+  suggestLoading.value = true;
+  const seq = ++suggestSeq;
+  suggestTimer = setTimeout(async () => {
+    try {
+      const data = await api.fetchSearch({ keyword: kw, page: 1, pageSize: 6 });
+      if (seq !== suggestSeq) return; // 只采纳最后一次输入的响应
+      suggestItems.value = (data.list || []).filter((item) => item.app_id || item.id);
+    } catch {
+      if (seq === suggestSeq) suggestItems.value = [];
+    } finally {
+      if (seq === suggestSeq) suggestLoading.value = false;
+    }
+  }, 200);
+});
+
+function suggestIconUrl(icon) {
+  if (!icon) return '';
+  return resolveUrl(icon);
+}
+
+function onSearchFocus() {
+  suggestOpen.value = true;
+  refreshHistory();
+}
+
+function closeSuggest() {
+  suggestOpen.value = false;
+  suggestItems.value = [];
+  suggestLoading.value = false;
+  highlightIndex.value = -1;
+}
+
+function onDocClick(e) {
+  if (suggestOpen.value && searchBoxRef.value && !searchBoxRef.value.contains(e.target)) {
+    closeSuggest();
+  }
+}
+
+function onSearchKeydown(e) {
+  if (!showSuggestPanel.value) return;
+  const rows = suggestRows.value;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (rows.length === 0) return;
+    const delta = e.key === 'ArrowDown' ? 1 : -1;
+    highlightIndex.value = (highlightIndex.value + delta + rows.length) % rows.length;
+  } else if (e.key === 'Enter') {
+    if (highlightIndex.value >= 0 && rows[highlightIndex.value]) {
+      e.preventDefault();
+      activateSuggestRow(rows[highlightIndex.value]);
+    }
+  } else if (e.key === 'Escape') {
+    closeSuggest();
+  }
+}
+
+/** 激活下拉行：联想应用→进详情；历史 / 动作行→执行搜索 */
+function activateSuggestRow(row) {
+  closeSuggest();
+  if (row.type === 'app') {
+    router.push({ name: 'app-detail', params: { appId: row.app.app_id || row.app.id } });
+    return;
+  }
+  const kw = row.kw;
+  keyword.value = kw;
+  refreshHistory();
+  // keyword 与 kw 相同时 watch 不会触发，这里显式跳转兜底
+  router.push({ path: '/search', query: { keyword: kw, page: 1 } });
+}
+
+function onRemoveHistory(kw) {
+  removeSearchHistory(kw);
+  refreshHistory();
+}
+
+function onClearHistory() {
+  clearSearchHistory();
+  refreshHistory();
+}
 /** 分类 / 全部应用每页条数（与首页一致） */
 const BROWSE_PAGE_SIZE = 24;
 
@@ -162,9 +264,17 @@ const activeTab = computed(() => {
 });
 
 // 加载分类列表
-onMounted(async () => {
-  await loadCategories();
+onMounted(() => {
+  loadCategories();
   syncFromRoute();
+  // 点击搜索框以外区域时收起联想下拉
+  document.addEventListener('click', onDocClick);
+});
+
+// 返回本页时恢复离开前的滚动位置（保存由 router.afterEach 在重置前完成）
+onActivated(() => {
+  const el = getMainContentEl();
+  if (el) el.scrollTop = getScrollPosition(route.path);
 });
 
 // 路由变化时同步状态
@@ -247,6 +357,10 @@ async function doSearch(page = 1, q) {
     searchTotal.value = 0;
     return;
   }
+  // 记入搜索历史并收起联想下拉
+  addSearchHistory(kw);
+  refreshHistory();
+  closeSuggest();
   searchIconLoading.value = true;
   try {
     await loadSearch({ keyword: kw, page, pageSize: SEARCH_PAGE_SIZE });
@@ -361,6 +475,8 @@ function pageTo(p) {
                 :desc="app.summary"
                 :app-id="app.app_id || app.id"
                 :recommended="!!app.is_recommended"
+                :developer="app.developer_name || ''"
+                :category="firstCategoryLabel(app)"
               />
             </div>
           </div>
@@ -388,28 +504,101 @@ function pageTo(p) {
       <!-- 搜索框 -->
       <div class="search-input">
         <label class="form-label" for="filter-search-input">搜索应用</label>
-        <div class="input-group">
-          <span class="input-group-text">
-            <i class="bi bi-search" aria-hidden="true"></i>
-          </span>
-          <input
-            id="filter-search-input"
-            ref="searchInputRef"
-            v-model="keyword"
-            type="text"
-            class="form-control"
-            placeholder="输入关键词..."
-            autocomplete="off"
-          />
-          <button
-            v-if="keyword"
-            type="button"
-            class="btn app-icon-btn"
-            aria-label="清除"
-            @click="keyword = ''"
-          >
-            <i class="bi bi-x-lg" aria-hidden="true"></i>
-          </button>
+        <div ref="searchBoxRef" class="search-box">
+          <div class="input-group">
+            <span class="input-group-text">
+              <i class="bi bi-search" aria-hidden="true"></i>
+            </span>
+            <input
+              id="filter-search-input"
+              ref="searchInputRef"
+              v-model="keyword"
+              type="text"
+              class="form-control"
+              placeholder="输入关键词..."
+              autocomplete="off"
+              @focus="onSearchFocus"
+              @keydown="onSearchKeydown"
+            />
+            <button
+              v-if="keyword"
+              type="button"
+              class="btn app-icon-btn"
+              aria-label="清除"
+              @click="keyword = ''; searchInputRef?.focus()"
+            >
+              <i class="bi bi-x-lg" aria-hidden="true"></i>
+            </button>
+          </div>
+
+          <!-- 联想 / 搜索历史下拉 -->
+          <div v-if="showSuggestPanel" class="search-suggest">
+            <template v-if="keyword.trim()">
+              <button
+                v-for="(row, i) in suggestRows"
+                :key="row.type + '-' + (row.app ? (row.app.app_id || row.app.id) : row.kw)"
+                type="button"
+                class="search-suggest__row"
+                :class="{ 'is-highlight': highlightIndex === i }"
+                @mousedown.prevent
+                @mousemove="highlightIndex = i"
+                @click="activateSuggestRow(row)"
+              >
+                <template v-if="row.type === 'app'">
+                  <span class="search-suggest__icon">
+                    <img v-if="suggestIconUrl(row.app.icon)" :src="suggestIconUrl(row.app.icon)" alt="" />
+                    <i v-else class="bi bi-box-seam" aria-hidden="true"></i>
+                  </span>
+                  <span class="search-suggest__text">
+                    <span class="search-suggest__name line-clamp-1">{{ row.app.name }}</span>
+                    <span v-if="row.app.summary" class="search-suggest__summary line-clamp-1">{{ row.app.summary }}</span>
+                  </span>
+                </template>
+                <template v-else>
+                  <span class="search-suggest__icon">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                  </span>
+                  <span class="search-suggest__text">
+                    <span class="search-suggest__name line-clamp-1">搜索“{{ row.kw }}”</span>
+                  </span>
+                  <i v-if="suggestLoading && i === suggestRows.length - 1" class="bi bi-arrow-repeat search-suggest__spin" aria-hidden="true"></i>
+                </template>
+              </button>
+            </template>
+            <template v-else>
+              <div class="search-suggest__header">
+                <span>最近搜索</span>
+                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" @click="onClearHistory">清空</button>
+              </div>
+              <button
+                v-for="(row, i) in suggestRows"
+                :key="'history-' + row.kw"
+                type="button"
+                class="search-suggest__row"
+                :class="{ 'is-highlight': highlightIndex === i }"
+                @mousedown.prevent
+                @mousemove="highlightIndex = i"
+                @click="activateSuggestRow(row)"
+              >
+                <span class="search-suggest__icon">
+                  <i class="bi bi-clock-history" aria-hidden="true"></i>
+                </span>
+                <span class="search-suggest__text">
+                  <span class="search-suggest__name line-clamp-1">{{ row.kw }}</span>
+                </span>
+                <span
+                  class="search-suggest__remove"
+                  role="button"
+                  tabindex="-1"
+                  aria-label="删除该条历史"
+                  @mousedown.prevent
+                  @click.stop="onRemoveHistory(row.kw)"
+                >
+                  <i class="bi bi-x-lg" aria-hidden="true"></i>
+                </span>
+              </button>
+            </template>
+          </div>
         </div>
       </div>
 
@@ -434,6 +623,9 @@ function pageTo(p) {
       <div v-else-if="!keyword.trim()" class="empty-state text-center py-5">
         <i class="bi bi-search empty-icon d-block mb-2" aria-hidden="true"></i>
         <p class="mb-0">输入关键词开始搜索</p>
+        <router-link to="/me" class="btn btn-outline-primary btn-sm mt-3">
+          <i class="bi bi-heart me-1" aria-hidden="true"></i>看看我的收藏
+        </router-link>
       </div>
 
       <!-- 结果 -->
@@ -445,6 +637,8 @@ function pageTo(p) {
             :desc="app.summary"
             :app-id="app.app_id || app.id"
             :recommended="!!app.is_recommended"
+            :developer="app.developer_name || ''"
+            :category="firstCategoryLabel(app)"
           />
         </div>
       </div>
@@ -578,6 +772,119 @@ function pageTo(p) {
 .stats-skeleton {
   width: 12rem;
   height: 1rem;
+}
+
+/* ===== 搜索联想 / 历史下拉 ===== */
+.search-box {
+  position: relative;
+}
+
+.search-suggest {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  right: 0;
+  z-index: 1050;
+  background: var(--bs-body-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: var(--app-radius);
+  box-shadow: var(--app-shadow);
+  max-height: 20rem;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.search-suggest__row {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  color: inherit;
+}
+
+.search-suggest__row.is-highlight,
+.search-suggest__row:hover {
+  background: var(--bs-tertiary-bg);
+}
+
+.search-suggest__icon {
+  width: 2rem;
+  height: 2rem;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bs-secondary-bg);
+  border-radius: 0.5rem;
+  color: var(--bs-secondary-color);
+  font-size: 1rem;
+  overflow: hidden;
+}
+
+.search-suggest__icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.search-suggest__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.search-suggest__name {
+  font-weight: 500;
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+.search-suggest__summary {
+  font-size: 0.75rem;
+  color: var(--bs-secondary-color);
+  line-height: 1.35;
+}
+
+/* 联想请求进行中的小转圈（动作行尾部） */
+.search-suggest__spin {
+  flex: none;
+  color: var(--bs-secondary-color);
+  animation: suggest-spin 0.9s linear infinite;
+}
+
+@keyframes suggest-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.search-suggest__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.75rem;
+  color: var(--bs-secondary-color);
+  border-bottom: 1px solid var(--bs-border-color);
+}
+
+.search-suggest__remove {
+  flex: none;
+  display: inline-flex;
+  padding: 0.3rem 0.4rem;
+  color: var(--bs-secondary-color);
+  border-radius: 0.375rem;
+  font-size: 0.75rem;
+}
+
+.search-suggest__remove:hover {
+  color: var(--bs-danger);
+  background: var(--bs-tertiary-bg);
 }
 
 .empty-state {

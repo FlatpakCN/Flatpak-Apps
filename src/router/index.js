@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router';
 // 首页保持同步加载（落地页要最快出内容），其余页面按需分包
 import BrowsePage from '../components/BrowsePage.vue';
 import { LOGTO_CALLBACK_PATH, refreshAuth } from '../services/logto.js';
+import { saveScrollPosition } from '../services/scrollMemory.js';
 
 const FilterPage = () => import('../components/FilterPage.vue');
 const ManagePage = () => import('../components/ManagePage.vue');
@@ -40,6 +41,25 @@ const routes = [
     name: 'search',
     component: FilterPage,
     meta: { title: '搜索' },
+  },
+  {
+    // 我的页面（用户信息 + 收藏[应用/应用集] + 我的应用集，tabs 结构）
+    path: '/me',
+    name: 'me',
+    component: () => import('../components/MyPage.vue'),
+    meta: { title: '我的' },
+  },
+  {
+    // 应用集详情页（按 id 路由；开放查看，可收藏别人的应用集）
+    path: '/collections/:id',
+    name: 'user-collection',
+    component: () => import('../components/CollectionDetailPage.vue'),
+    meta: { title: '应用集' },
+  },
+  {
+    // 旧收藏页链接兼容：收藏功能已并入「我的」页面
+    path: '/favorites',
+    redirect: '/me',
   },
   {
     path: '/manage',
@@ -82,6 +102,8 @@ router.beforeEach((to) => {
 // 每次切换路由（含同页面内的分类 / 翻页 / 搜索词变化）都把内容区滚回顶部。
 // 滚动容器是 .main-content 而不是 window，所以在这里手动处理。
 // 例外：首页「加载更多」是追加内容（同标签下页码 +1），不打断浏览位置。
+// 列表页（首页/筛选/搜索）重置前先把位置按路径记入 scrollMemory，
+// 这些页面被 keep-alive 缓存，返回时由 onActivated 恢复。
 router.afterEach((to, from) => {
   const toPage = Number(to.query.page) || 1;
   const fromPage = Number(from.query.page) || 1;
@@ -90,9 +112,13 @@ router.afterEach((to, from) => {
     to.path === '/' &&
     (to.query.tab || '') === (from.query.tab || '') &&
     toPage === fromPage + 1;
-  if (isLoadMore) return;
-  const el = document.querySelector('.main-content');
-  if (el) el.scrollTop = 0;
+  if (!isLoadMore) {
+    const el = document.querySelector('.main-content');
+    if (el) {
+      saveScrollPosition(from.path, el.scrollTop);
+      el.scrollTop = 0;
+    }
+  }
 });
 
 // 全局路由守卫：设置页面标题（AppDetail 等会动态覆盖）

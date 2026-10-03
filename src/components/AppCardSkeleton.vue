@@ -19,7 +19,7 @@ defineProps({
           <div class="app-skeleton-text flex-grow-1">
             <div class="app-skeleton skeleton-line" style="width: 55%"></div>
             <div class="app-skeleton skeleton-line-sm mt-1" style="width: 90%"></div>
-            <div class="app-skeleton skeleton-line-sm mt-1" style="width: 70%"></div>
+            <div class="app-skeleton skeleton-line-xs mt-1" style="width: 45%"></div>
           </div>
         </div>
       </div>
@@ -41,9 +41,9 @@ defineProps({
   border-radius: 0.75rem;
 }
 
-/* 与 AppCard 的「标题 1 行 + 摘要 2 行」等高 */
+/* 与 AppCard 的「标题 1 行 + 摘要 2 行 + 信息行」等高 */
 .app-skeleton-text {
-  min-height: 4.1rem;
+  min-height: 5.2rem;
 }
 
 .skeleton-line {
@@ -52,5 +52,9 @@ defineProps({
 
 .skeleton-line-sm {
   height: 0.875rem;
+}
+
+.skeleton-line-xs {
+  height: 0.75rem;
 }
 </style>

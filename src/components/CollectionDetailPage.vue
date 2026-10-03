@@ -1,0 +1,308 @@
+<script setup>
+/**
+ * 应用集详情页（/collections/:id，按 id 路由）
+ *
+ * 开放读取：任何人拿到链接都能看（登录后附带收藏状态）；
+ * - 其他用户：可以 ♡ 收藏这个应用集到自己的账户；
+ * - 作者：可以重命名、删除应用集、移除其中的应用。
+ */
+import { ref, computed, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import AppCard from './AppCard.vue';
+import Comments from './Comments.vue';
+import { authState, signIn } from '../services/logto.js';
+import { snackbar } from '../services/toast.js';
+import { confirm as confirmDialog } from '../services/dialog.js';
+import {
+  fetchUserCollectionApps,
+  removeAppFromUserCollection,
+  renameUserCollection,
+  deleteUserCollection,
+} from '../services/api.js';
+import { isCollectionFavorite, toggleCollectionFavorite } from '../services/userFavorites.js';
+
+const route = useRoute();
+const router = useRouter();
+
+const loading = ref(true);
+const loadError = ref('');
+const info = ref(null); // { id, name, createdAt, isOwner, owner }
+const apps = ref([]);
+const isFav = ref(false);
+
+const collectionId = computed(() => route.params.id);
+
+const owner = computed(() => info.value?.owner || null);
+
+async function load() {
+  loading.value = true;
+  loadError.value = '';
+  try {
+    const data = await fetchUserCollectionApps(collectionId.value);
+    info.value = data.collection || null;
+    apps.value = data.list || [];
+    isFav.value = !!data.isFavorited;
+    if (info.value?.name) {
+      document.title = `${info.value.name} - 应用集 - Flatpak Apps - Linux应用商店`;
+    }
+  } catch (e) {
+    loadError.value = e.message || '应用集不存在或已被删除';
+    info.value = null;
+  } finally {
+    loading.value = false;
+  }
+}
+
+watch(collectionId, load, { immediate: true });
+
+// ===== 收藏（♡ 收藏别人的应用集；作者也可以收藏自己的）=====
+async function onToggleFavorite() {
+  if (authState.value.ready && !authState.value.authenticated) {
+    snackbar({ message: '登录后即可收藏应用集', placement: 'bottom' });
+    return;
+  }
+  const result = await toggleCollectionFavorite(collectionId.value);
+  if (result !== null) isFav.value = result;
+}
+
+// ===== 作者管理 =====
+const renaming = ref(false);
+const renameValue = ref('');
+
+async function onRename() {
+  const name = renameValue.value.trim();
+  if (!name || !info.value) return;
+  try {
+    await renameUserCollection(info.value.id, name);
+    info.value.name = name;
+    renaming.value = false;
+    document.title = `${name} - 应用集 - Flatpak Apps - Linux应用商店`;
+    snackbar({ message: '已重命名', placement: 'bottom' });
+  } catch (e) {
+    snackbar({ message: e.message || '重命名失败', placement: 'bottom' });
+  }
+}
+
+async function onDelete() {
+  if (!info.value) return;
+  const ok = await confirmDialog({
+    headline: '删除应用集',
+    description: `确定删除「${info.value.name}」吗？应用集内的应用引用会一并移除，应用本身不受影响。`,
+    variant: 'danger',
+  });
+  if (!ok) return;
+  try {
+    await deleteUserCollection(info.value.id);
+    snackbar({ message: '已删除应用集', placement: 'bottom' });
+    router.replace('/me?tab=collections');
+  } catch (e) {
+    snackbar({ message: e.message || '删除失败', placement: 'bottom' });
+  }
+}
+
+async function onRemoveApp(app) {
+  if (!info.value) return;
+  try {
+    await removeAppFromUserCollection(info.value.id, app.app_id);
+    apps.value = apps.value.filter((item) => item.app_id !== app.app_id);
+    snackbar({ message: `已从「${info.value.name}」移除`, placement: 'bottom' });
+  } catch (e) {
+    snackbar({ message: e.message || '移除失败', placement: 'bottom' });
+  }
+}
+
+function goBack() {
+  if (window.history.length > 1) router.back();
+  else router.push('/me?tab=collections');
+}
+
+function onLogin() {
+  signIn();
+}
+</script>
+
+<template>
+  <div class="collection-page app-page">
+    <!-- 加载中 -->
+    <div v-if="loading" class="text-body-secondary small py-5 text-center">
+      <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>加载应用集中...
+    </div>
+
+    <!-- 不存在 / 加载失败 -->
+    <div v-else-if="loadError" class="empty-state text-center py-5">
+      <i class="bi bi-cloud-slash empty-icon d-block mb-2" aria-hidden="true"></i>
+      <p class="mb-2">{{ loadError }}</p>
+      <button type="button" class="btn btn-outline-primary btn-sm" @click="load">重试</button>
+    </div>
+
+    <template v-else-if="info">
+      <!-- 头部：返回 + 名称 + 作者 + 收藏 -->
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+        <button type="button" class="btn btn-sm btn-outline-secondary" @click="goBack">
+          <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>返回
+        </button>
+        <h1 class="h5 mb-0 text-truncate">{{ info.name }}</h1>
+        <span class="text-body-secondary small">{{ apps.length }} 个应用</span>
+        <button
+          type="button"
+          class="btn btn-sm ms-auto d-flex align-items-center gap-2"
+          :class="isFav ? 'btn-danger' : 'btn-outline-danger'"
+          :title="isFav ? '取消收藏该应用集' : '收藏该应用集'"
+          @click="onToggleFavorite"
+        >
+          <i class="bi" :class="isFav ? 'bi-heart-fill' : 'bi-heart'" aria-hidden="true"></i>
+          {{ isFav ? '已收藏' : '收藏' }}
+        </button>
+      </div>
+
+      <!-- 作者行 -->
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <span class="d-inline-flex align-items-center gap-2 text-body-secondary small">
+          <span class="owner-avatar">
+            <img v-if="owner?.avatar" :src="owner.avatar" alt="" />
+            <i v-else class="bi bi-person-circle" aria-hidden="true"></i>
+          </span>
+          {{ owner?.displayName || owner?.username || '未知作者' }} 的应用集
+        </span>
+        <span class="text-body-secondary small">·</span>
+        <span class="text-body-secondary small">任何人可以通过链接查看并收藏此应用集</span>
+      </div>
+
+      <!-- 作者管理条 -->
+      <div v-if="info.isOwner" class="d-flex flex-wrap align-items-center gap-2 mb-3 owner-bar">
+        <template v-if="!renaming">
+          <button
+            type="button"
+            class="btn btn-sm btn-link text-decoration-none"
+            @click="renaming = true; renameValue = info.name"
+          >
+            <i class="bi bi-pencil me-1" aria-hidden="true"></i>重命名
+          </button>
+        </template>
+        <template v-else>
+          <input
+            v-model="renameValue"
+            type="text"
+            class="form-control form-control-sm rename-input"
+            maxlength="60"
+            @keydown.enter="onRename"
+          />
+          <button type="button" class="btn btn-sm btn-primary" @click="onRename">保存</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" @click="renaming = false">取消</button>
+        </template>
+        <button type="button" class="btn btn-sm btn-outline-danger" @click="onDelete">
+          <i class="bi bi-trash me-1" aria-hidden="true"></i>删除应用集
+        </button>
+      </div>
+
+      <!-- 未登录提示条（可浏览，收藏需登录） -->
+      <div v-if="authState.ready && !authState.authenticated" class="alert alert-info d-flex align-items-center gap-2 py-2 small">
+        <i class="bi bi-info-circle" aria-hidden="true"></i>
+        <span class="flex-grow-1">登录后可以收藏此应用集，并把自己的收藏同步到账户</span>
+        <button type="button" class="btn btn-sm btn-primary text-nowrap" @click="onLogin">登录</button>
+      </div>
+
+      <!-- 应用列表 -->
+      <div v-if="apps.length === 0" class="empty-state text-center py-5">
+        <i class="bi bi-inboxes empty-icon d-block mb-2" aria-hidden="true"></i>
+        <p class="mb-0">应用集还是空的</p>
+        <p v-if="info.isOwner" class="small text-body-secondary mb-0">在应用详情页点击「应用集」即可把应用加进来</p>
+      </div>
+      <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-4 g-3">
+        <div v-for="app in apps" :key="app.app_id" class="col">
+          <AppCard
+            :icon="app.icon || ''"
+            :title="app.name"
+            :desc="app.summary"
+            :app-id="app.app_id"
+            :recommended="!!app.is_recommended"
+            :developer="app.developer_name || ''"
+            :show-favorite="false"
+          >
+            <template v-if="info.isOwner" #action>
+              <button
+                type="button"
+                class="btn my-remove"
+                title="从应用集移除"
+                :aria-label="`从应用集移除 ${app.name}`"
+                @click.prevent.stop="onRemoveApp(app)"
+              >
+                <i class="bi bi-dash-circle" aria-hidden="true"></i>
+              </button>
+            </template>
+          </AppCard>
+        </div>
+      </div>
+
+      <!-- 应用集评论（与应用评论共用同一套评论系统：游客可读、登录可发表） -->
+      <section class="collection-comments">
+        <Comments target-type="collection" :target-key="info.id" />
+      </section>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.empty-state {
+  color: var(--bs-secondary-color);
+}
+
+.empty-icon {
+  font-size: 2.5rem;
+  opacity: 0.4;
+}
+
+.owner-avatar {
+  width: 1.5rem;
+  height: 1.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bs-secondary-bg);
+  border-radius: 50%;
+  overflow: hidden;
+  font-size: 1rem;
+  color: var(--bs-secondary-color);
+}
+
+.owner-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.owner-bar {
+  padding: 0.5rem 0.75rem;
+  background: var(--bs-tertiary-bg);
+  border-radius: var(--app-radius);
+}
+
+.rename-input {
+  width: 14rem;
+}
+
+.my-remove {
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--bs-secondary-color);
+  font-size: 0.9375rem;
+  line-height: 1;
+  opacity: 0.75;
+}
+
+.app-card:hover .my-remove {
+  opacity: 1;
+}
+
+.my-remove:hover {
+  color: var(--bs-danger);
+  background: var(--bs-tertiary-bg);
+}
+</style>

@@ -1,12 +1,18 @@
 <script setup>
-import { ref, watch, onMounted } from 'vue';
+import { ref, watch, onMounted, onActivated } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import Carousel from './Carousel.vue';
 import AppCard from './AppCard.vue';
 import AppCardSkeleton from './AppCardSkeleton.vue';
+import AppSetIcon from './AppSetIcon.vue';
 import DailyPickCard from './DailyPickCard.vue';
-import { fetchCollection, fetchDailyPick } from '../services/api.js';
+import { fetchCollection, fetchDailyPick, fetchAppCollections } from '../services/api.js';
 import { useHorizontalScrollHint } from '../composables/useHorizontalScrollHint.js';
+import { firstCategoryLabel } from '../services/categories.js';
+import { saveScrollPosition, getScrollPosition, getMainContentEl } from '../services/scrollMemory.js';
+
+// keep-alive 按组件名缓存（App.vue 的 router-view include），从详情页返回时保留列表与滚动位置
+defineOptions({ name: 'BrowsePage' });
 
 const route = useRoute();
 const router = useRouter();
@@ -214,9 +220,34 @@ async function loadDailyPick() {
   }
 }
 
+// ===== 应用集专区（右侧栏；公开接口，仅非空应用集）=====
+const appCollections = ref([]);
+const appCollectionsLoading = ref(true);
+
+async function loadAppCollections() {
+  try {
+    const data = await fetchAppCollections(10);
+    appCollections.value = data.list || [];
+  } catch (e) {
+    console.warn('获取应用集专区失败', e);
+    appCollections.value = [];
+  } finally {
+    appCollectionsLoading.value = false;
+  }
+}
+
 onMounted(() => {
   syncFromRoute(true);
   loadDailyPick();
+  loadAppCollections();
+});
+
+// 返回本页时恢复离开前的滚动位置。
+// 保存发生在 router.afterEach 重置 scrollTop 之前（按路径记在 scrollMemory），
+// onActivated 晚于 afterEach 触发，恢复值不会被重置动作冲掉。
+onActivated(() => {
+  const el = getMainContentEl();
+  if (el) el.scrollTop = getScrollPosition('/');
 });
 </script>
 
@@ -235,8 +266,11 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- 横向滚动标签：被遮挡时两侧渐隐（虚化） -->
-    <div class="scroll-fade">
+    <!-- 左列：tabs + 应用列表（宽屏时与应用集专区并排） -->
+    <div class="home-body">
+      <div class="home-list">
+      <!-- 横向滚动标签：被遮挡时两侧渐隐（虚化） -->
+      <div class="scroll-fade">
       <ul
         ref="tabsEl"
         class="nav nav-pills flex-nowrap overflow-auto browse-tabs"
@@ -297,6 +331,8 @@ onMounted(() => {
             :desc="app.summary"
             :app-id="app.app_id || app.id"
             :recommended="!!app.is_recommended"
+            :developer="app.developer_name || ''"
+            :category="firstCategoryLabel(app)"
           />
         </div>
       </div>
@@ -310,6 +346,34 @@ onMounted(() => {
         </button>
       </div>
     </template>
+      </div>
+
+      <!-- 应用集专区：宽屏在应用列表右侧纵向排列（与应用详情右侧栏布局一致），窄屏掉到列表下方 -->
+      <aside v-if="appCollectionsLoading || appCollections.length > 0" class="home-aside">
+        <h2 class="h6 fw-semibold home-aside__title">应用集</h2>
+        <div class="home-aside__list">
+          <div v-if="appCollectionsLoading" class="text-body-secondary small">
+            <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>加载中...
+          </div>
+          <router-link
+            v-else
+            v-for="collection in appCollections"
+            :key="collection.id"
+            class="appset-card"
+            :to="{ name: 'user-collection', params: { id: collection.id } }"
+          >
+            <span class="appset-card__icon flex-shrink-0">
+              <AppSetIcon :icons="collection.icons || []" />
+            </span>
+            <span class="appset-card__text">
+              <span class="appset-card__name line-clamp-1">{{ collection.name }}</span>
+              <span class="appset-card__meta line-clamp-1">{{ collection.appCount }} 个应用 · by {{ collection.owner.displayName }}</span>
+            </span>
+            <i class="bi bi-chevron-right appset-card__go" aria-hidden="true"></i>
+          </router-link>
+        </div>
+      </aside>
+    </div>
   </div>
 </template>
 
@@ -362,6 +426,109 @@ onMounted(() => {
 
 .browse-tabs {
   gap: 0.5rem;
+}
+
+/* 应用集专区容器：窄屏专区排在列表下方；宽屏与列表并排（与应用详情右栏布局一致）。
+   注意专区只包「列表 + 专区」两栏，hero 不参与 row 布局——否则轮播内容的
+   最小宽度会把整页撑出横向滚动条 */
+.home-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* 左列：tabs + 应用列表（沿用 .app-page 的纵向 1rem 间距） */
+.home-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* 专区标题：与 tabs 行高对齐 */
+.home-aside__title {
+  line-height: 2.25rem;
+  margin-bottom: 0.5rem;
+}
+
+/* 专区列表：侧栏 18rem 内单列；窄屏专区掉到列表下方后按最小列宽自动多列 */
+.home-aside__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
+  gap: 0.5rem;
+}
+
+/* 应用集卡片：与 AppCard 同款质感 */
+.appset-card {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.5rem 0.625rem;
+  background: var(--bs-body-bg);
+  border-radius: var(--app-radius);
+  box-shadow: var(--app-shadow);
+  text-decoration: none;
+  color: inherit;
+  transition: background-color 0.15s ease-in-out;
+}
+
+.appset-card:hover {
+  background-color: var(--bs-tertiary-bg);
+}
+
+.appset-card__icon {
+  width: 2.5rem;
+  height: 2.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bs-secondary-bg);
+  border-radius: 0.5rem;
+  color: var(--app-primary);
+  font-size: 1.2rem;
+  overflow: hidden;
+}
+
+.appset-card__icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.appset-card__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.appset-card__name {
+  font-weight: 500;
+  font-size: 0.9rem;
+  line-height: 1.35;
+}
+
+.appset-card__meta {
+  font-size: 0.75rem;
+  color: var(--bs-secondary-color);
+  line-height: 1.35;
+}
+
+.appset-card__go {
+  color: var(--bs-secondary-color);
+  font-size: 1rem;
+}
+
+/* 宽屏：应用列表与应用集专区并排，布局与应用详情右侧栏一致 */
+@media (min-width: 992px) {
+  .home-body {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  .home-aside {
+    flex: 0 0 18rem;
+  }
 }
 
 .empty-state {

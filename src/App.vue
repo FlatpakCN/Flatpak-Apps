@@ -25,6 +25,7 @@ import {
 } from './services/runtimeStatus.js';
 import ToastHost from './components/ToastHost.vue';
 import DialogHost from './components/DialogHost.vue';
+import GlobalSearch from './components/GlobalSearch.vue';
 import { checkRuntimeVersion, runtimeVersionState, MIN_RUNTIME_VERSION } from './services/runtimeVersion.js';
 
 /** 版本过旧横幅的会话内关闭（不持久化：下次启动仍提醒） */
@@ -190,12 +191,14 @@ const navItems = [
   { value: 'browse', label: '浏览', icon: 'bi-compass', to: '/' },
   { value: 'filter', label: '筛选', icon: 'bi-funnel', to: '/filter/all' },
   { value: 'search', label: '搜索', icon: 'bi-search', to: '/search' },
+  { value: 'me', label: '我的', icon: 'bi-person', to: '/me' },
   { value: 'manage', label: '管理', icon: 'bi-gear', to: '/manage/apps' },
 ];
 
 const activeNav = computed(() => {
   if (route.path.startsWith('/filter')) return 'filter';
   if (route.path.startsWith('/search')) return 'search';
+  if (route.path.startsWith('/me')) return 'me';
   if (route.path === '/') return 'browse';
   if (route.path.startsWith('/manage')) return 'manage';
   return '';
@@ -667,7 +670,13 @@ onUnmounted(() => {
         ></button>
       </div>
       <div class="app-content container-xl py-3 py-md-4">
-        <router-view />
+        <!-- 列表页（首页/筛选/搜索）用 keep-alive 缓存：从详情页返回时
+             保留列表数据与滚动位置，不必重新加载；按组件名匹配 -->
+        <router-view v-slot="{ Component }">
+          <keep-alive :include="['BrowsePage', 'FilterPage']">
+            <component :is="Component" />
+          </keep-alive>
+        </router-view>
       </div>
       <AppFooter />
     </main>
@@ -986,6 +995,8 @@ onUnmounted(() => {
     <!-- 全局轻提示与对话框 -->
     <ToastHost />
     <DialogHost />
+    <!-- 全局搜索浮层（Ctrl/⌘+K 或 / 唤起） -->
+    <GlobalSearch />
 
     <!-- 页面切换加载遮罩（无过渡动画，直接出现/消失） -->
     <div v-if="showLoading" class="loading-overlay">

@@ -37,5 +37,14 @@ export default defineConfig({
   server: {
     port: 5273,
     strictPort: true,
+    // 本地联调后端：localStorage 里把 api_base 置空（''）时 apiFetch 走相对路径
+    // /api/v2/*，由这里的代理转发到本地后端（默认 localhost:3001，可用
+    // DEV_API_TARGET 覆盖）；api_base 保持默认时请求直达远程 API，不经过代理
+    proxy: {
+      '/api': {
+        target: process.env.DEV_API_TARGET || 'http://localhost:3001',
+        changeOrigin: true,
+      },
+    },
   },
 })
