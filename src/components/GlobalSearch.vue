@@ -434,7 +434,8 @@ onBeforeUnmount(() => {
 }
 
 .gs-row.is-highlight {
-  background: var(--bs-tertiary-bg);
+  /* 主题蓝淡底（约 12% 不透明度），比灰底更显眼且与主色呼应 */
+  background: rgba(var(--app-primary-rgb), 0.12);
 }
 
 .gs-row__icon {
