@@ -1051,7 +1051,9 @@ onUnmounted(() => {
 .app-navbar__link {
   color: rgba(255, 255, 255, 0.85);
   font-size: 1rem;
-  padding: 0.5rem 0.875rem;
+  padding: 0.5rem 0.625rem;
+  margin: 0 0.25rem;
+  border-radius: 0.5rem;
   border-bottom: 2px solid transparent;
 }
 
@@ -1060,14 +1062,18 @@ onUnmounted(() => {
   color: rgba(255, 255, 255, 0.85);
 }
 
+/* 参考 app-navbar__bell：悬浮圆角半透明白底 */
 .app-navbar .app-navbar__link:hover {
   color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  border-bottom-color: transparent;
 }
 
 .app-navbar .app-navbar__link.active {
   color: #fff;
   font-weight: 600;
-  border-bottom-color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  border-bottom-color: transparent;
 }
 
 .app-navbar__status.btn-outline-light {

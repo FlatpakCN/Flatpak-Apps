@@ -1751,22 +1751,23 @@ async function onRunClick() {
 /* 右上角操作区：收藏 / 应用集 / 分享，纯图标无边框 */
 .app-top-actions {
   position: absolute;
-  top: 0.75rem;
-  right: 0.75rem;
+  top: 0.375rem;
+  right: 0.5rem;
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 0.125rem;
+  gap: 0;
 }
 
 .app-top-actions .app-action-icon {
-  width: 2.25rem;
-  height: 2.25rem;
+  width: 2rem;
+  height: 2rem;
   padding: 0;
   border: 0;
   border-radius: 50%;
   background: transparent;
   color: var(--bs-secondary-color);
+  font-size: 0.9375rem;
   transition: background-color 0.15s ease-in-out, color 0.15s ease-in-out;
 }
 
