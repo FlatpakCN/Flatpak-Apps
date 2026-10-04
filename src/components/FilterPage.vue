@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import AppCard from './AppCard.vue';
 import AppCardSkeleton from './AppCardSkeleton.vue';
 import Pagination from './Pagination.vue';
-import { useSearch, useCategories, useCategoryApps, useAppList } from '../composables/useApi.js';
+import { useCategories, useCategoryApps, useAppList } from '../composables/useApi.js';
 import * as api from '../services/api.js';
 import { resolveUrl } from '../services/config.js';
 import { alert } from '../services/dialog.js';
@@ -39,10 +39,6 @@ const {
 const {
   data: catResult, loading: catResultLoading, fetchCategoryApps: loadCategoryApps
 } = useCategoryApps();
-
-const {
-  data: searchData, loading: searchLoading, fetchSearch: loadSearch, clearSearch
-} = useSearch();
 
 const {
   data: appListData, loading: appListLoading, fetchAppList: loadAppList
@@ -130,8 +126,7 @@ const suggestLoading = ref(false);
 const highlightIndex = ref(-1);
 const searchBoxRef = ref(null);
 const historyItems = ref(getSearchHistory());
-let suggestTimer = null;
-let suggestSeq = 0;
+
 
 function refreshHistory() {
   historyItems.value = getSearchHistory();
@@ -156,30 +151,66 @@ const showSuggestPanel = computed(() => {
   return true;
 });
 
-/** 输入防抖拉联想词（与 400ms 的路由防抖分开，联想响应更快） */
+// ===== 统一搜索管线 =====
+let searchTimer = null;
+let searchSeq = 0;
+let renderedKeyword = ''; // 页面当前已渲染结果的搜索词
+let renderedPage = 1;
+
+// 输入停顿后只发一次搜索请求，结果同时喂给联想下拉与页面结果列表；
+// 路由仅做 URL 同步（replace），并因关键词已渲染而跳过重复请求——
+// 消除打字过程中「联想 + 页面」两份搜索请求导致的重复统计
+
+
+
 watch(keyword, (val) => {
   highlightIndex.value = -1;
-  clearTimeout(suggestTimer);
+  clearTimeout(searchTimer);
   const kw = val.trim();
-  if (!suggestOpen.value || !kw) {
+  if (!kw) {
     suggestItems.value = [];
     suggestLoading.value = false;
+    searchResults.value = [];
+    searchTotal.value = 0;
+    renderedKeyword = '';
+    renderedPage = 1;
     return;
   }
   suggestLoading.value = true;
-  const seq = ++suggestSeq;
-  suggestTimer = setTimeout(async () => {
-    try {
-      const data = await api.fetchSearch({ keyword: kw, page: 1, pageSize: 6 });
-      if (seq !== suggestSeq) return; // 只采纳最后一次输入的响应
-      suggestItems.value = (data.list || []).filter((item) => item.app_id || item.id);
-    } catch {
-      if (seq === suggestSeq) suggestItems.value = [];
-    } finally {
-      if (seq === suggestSeq) suggestLoading.value = false;
-    }
-  }, 200);
+  searchIconLoading.value = true;
+  searchTimer = setTimeout(() => runSearch(kw), 350);
 });
+
+async function runSearch(kw) {
+  const seq = ++searchSeq;
+  try {
+    const data = await api.fetchSearch({ keyword: kw, page: 1, pageSize: SEARCH_PAGE_SIZE });
+    if (seq !== searchSeq) return; // 只采纳最后一次输入的响应
+    const list = data.list || [];
+    // 联想下拉（前 6 条）
+    suggestItems.value = list.filter((item) => item.app_id || item.id);
+    addSearchHistory(kw);
+    refreshHistory();
+    // 页面结果
+    searchResults.value = list;
+    searchTotal.value = data.total || 0;
+    searchPage.value = data.page || 1;
+    searchPageSize.value = data.pageSize || SEARCH_PAGE_SIZE;
+    renderedKeyword = kw;
+    renderedPage = 1;
+    // URL 同步（replace 不新增历史；随后 syncFromRoute 会因关键词已渲染而跳过重复请求）
+    if ((route.query.keyword || '').trim() !== kw) {
+      router.replace({ path: '/search', query: { keyword: kw } });
+    }
+    // 等待所有图标下载完再展示
+    await preloadIcons(searchResults.value);
+  } finally {
+    if (seq === searchSeq) {
+      searchIconLoading.value = false;
+      suggestLoading.value = false;
+    }
+  }
+}
 
 function suggestIconUrl(icon) {
   if (!icon) return '';
@@ -291,6 +322,10 @@ function syncFromRoute() {
     const p = parseInt(route.query.page) || 1;
     if (q) {
       maybeAlertCompliance(q);
+      // 打字管线刚渲染过同样的关键词与页码（URL 同步触发）：跳过重复请求
+      if (q === renderedKeyword && p === renderedPage) {
+        return;
+      }
       doSearch(p, q);
     } else {
       searchResults.value = [];
@@ -349,12 +384,16 @@ async function doCategoryBrowse(page = 1, cat) {
   }
 }
 
-// 搜索
+// 搜索（路由驱动：URL 直达 / 分页 / 前进后退）
 async function doSearch(page = 1, q) {
   const kw = q ?? keyword.value.trim();
   if (!kw) {
     searchResults.value = [];
     searchTotal.value = 0;
+    return;
+  }
+  // 打字管线刚渲染过同样的关键词与页码：跳过重复请求
+  if (kw === renderedKeyword && page === renderedPage) {
     return;
   }
   // 记入搜索历史并收起联想下拉
@@ -363,11 +402,13 @@ async function doSearch(page = 1, q) {
   closeSuggest();
   searchIconLoading.value = true;
   try {
-    await loadSearch({ keyword: kw, page, pageSize: SEARCH_PAGE_SIZE });
-    searchResults.value = searchData.value.list || [];
-    searchTotal.value = searchData.value.total || 0;
-    searchPage.value = searchData.value.page || page;
-    searchPageSize.value = searchData.value.pageSize || SEARCH_PAGE_SIZE;
+    const data = await api.fetchSearch({ keyword: kw, page, pageSize: SEARCH_PAGE_SIZE });
+    searchResults.value = data.list || [];
+    searchTotal.value = data.total || 0;
+    searchPage.value = data.page || page;
+    searchPageSize.value = data.pageSize || SEARCH_PAGE_SIZE;
+    renderedKeyword = kw;
+    renderedPage = page;
     // 等待所有图标下载完再展示
     await preloadIcons(searchResults.value);
   } finally {
@@ -377,15 +418,6 @@ async function doSearch(page = 1, q) {
 
 // 搜索分页
 const searchTotalPages = computed(() => Math.ceil(searchTotal.value / searchPageSize.value) || 0);
-
-// 搜索防抖 → 更新路由
-let debounceTimer = null;
-watch(keyword, (val) => {
-  clearTimeout(debounceTimer);
-  debounceTimer = setTimeout(() => {
-    router.push({ path: '/search', query: { keyword: val.trim(), page: 1 } });
-  }, 400);
-});
 
 // 翻页（跳页对话框等程序化跳转走这里；分页条上的页码由 Pagination 渲染成真实链接）
 function goToPage(page) {
@@ -603,7 +635,7 @@ function pageTo(p) {
       </div>
 
       <!-- 结果统计（加载中显示骨架） -->
-      <div v-if="searchLoading || searchIconLoading" class="result-stats">
+      <div v-if="searchIconLoading" class="result-stats">
         <div class="app-skeleton stats-skeleton"></div>
       </div>
       <div v-else-if="searchTotal > 0" class="result-stats small text-body-secondary">
@@ -611,7 +643,7 @@ function pageTo(p) {
       </div>
 
       <!-- 加载中用骨架屏占位 -->
-      <AppCardSkeleton v-if="searchLoading || searchIconLoading" :count="SEARCH_PAGE_SIZE" />
+      <AppCardSkeleton v-if="searchIconLoading" :count="SEARCH_PAGE_SIZE" />
 
       <!-- 空状态 -->
       <div v-else-if="keyword.trim() && searchResults.length === 0" class="empty-state text-center py-5">
@@ -647,7 +679,7 @@ function pageTo(p) {
       <Pagination
         :page="searchPage"
         :total-pages="searchTotalPages"
-        :loading="searchLoading || searchIconLoading"
+        :loading="searchIconLoading"
         :page-to="pageTo"
         @update:page="goToPage"
       />
