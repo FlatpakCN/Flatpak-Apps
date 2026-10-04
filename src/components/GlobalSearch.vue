@@ -7,7 +7,7 @@
  */
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
-import { fetchSearch, fetchAppCollections } from '../services/api.js';
+import { fetchSearch, fetchAppCollections, fetchAppstream } from '../services/api.js';
 import { fetchInstalledList, runApp } from '../services/runtimeApi.js';
 import { useRuntimeStatus } from '../services/runtimeStatus.js';
 import { resolveUrl } from '../services/config.js';
@@ -136,10 +136,35 @@ function refreshInstalled() {
   fetchInstalledList({ app: true })
     .then((data) => {
       installedApps.value = data?.apps ?? [];
+      loadInstalledIcons();
     })
     .catch(() => {
       installedApps.value = [];
     });
+}
+
+// ===== 已装应用图标补全 =====
+// runtime 已装列表不带图标；按 app_id 从镜像站应用详情接口取本地图标（内存缓存，失败静默）
+const installedIcons = ref({}); // appId -> 图标 URL
+
+async function loadInstalledIcons() {
+  const ids = installedApps.value
+    .map((app) => app.app_id)
+    .filter((id) => id && !(id in installedIcons.value));
+  for (const id of ids) {
+    installedIcons.value[id] = ''; // 先占位，避免重复请求
+  }
+  await Promise.allSettled(
+    ids.map(async (id) => {
+      try {
+        const detail = await fetchAppstream(id, 'zh', { countView: false });
+        const icon = detail?.icon || detail?.icons?.[0]?.url || '';
+        installedIcons.value[id] = icon || '';
+      } catch {
+        installedIcons.value[id] = '';
+      }
+    }),
+  );
 }
 
 function moveHighlight(delta) {
@@ -212,6 +237,10 @@ function onGlobalKeydown(e) {
 }
 
 function rowIconUrl(row) {
+  if (row.type === 'installed') {
+    const icon = installedIcons.value[row.app.app_id] || '';
+    return icon ? resolveUrl(icon) : '';
+  }
   if (!row.app?.icon) return '';
   return resolveUrl(row.app.icon);
 }
@@ -385,6 +414,8 @@ onBeforeUnmount(() => {
 }
 
 .gs-header {
+  /* 分组之间的间隔加大（组内行保持紧凑），让分组边界更清晰 */
+  margin-top: 0.875rem;
   padding: 0.5rem 0.625rem 0.25rem;
   font-size: 0.6875rem;
   font-weight: 600;
