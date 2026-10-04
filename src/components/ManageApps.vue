@@ -956,7 +956,6 @@ async function doImport() {
               :alt="app.name || app.app_id"
               class="app-icon"
               loading="lazy"
-              referrerpolicy="no-referrer"
               @error="$event.target.style.display = 'none'"
             />
             <div v-else class="app-icon-placeholder">
