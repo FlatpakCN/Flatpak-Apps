@@ -149,6 +149,17 @@ export async function fetchSearch(params = {}) {
   return unwrap(data, null, { list: [], total: 0, page: params.page || 1, pageSize: parseInt(qs.get('pageSize')) });
 }
 
+/**
+ * 热门 / 飙升应用排行（本站访问统计；空排行时前端回退到收藏集接口）
+ * @param {'hot'|'trending'} kind - hot=全时段热门，trending=近 7 天飙升
+ * @param {number} [limit=12]
+ * @returns {Promise<{ list: object[], total: number, kind: string }>}
+ */
+export async function fetchRankedApps(kind = 'hot', limit = 12) {
+  const data = await apiFetch(`/app-collections/${encodeURIComponent(kind)}?limit=${encodeURIComponent(limit)}`);
+  return unwrap(data, null, { list: [], total: 0, kind });
+}
+
 // ---------------------------------------------------------------------------
 // 4. 分类列表  -  GET /api/v2/collection/category
 // ---------------------------------------------------------------------------

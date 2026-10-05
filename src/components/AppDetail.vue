@@ -6,7 +6,7 @@ import { alert } from '../services/dialog.js';
 import { useAppstream } from '../composables/useApi.js';
 import { resolveUrl } from '../services/config.js';
 import { fetchHealth, fetchInstalledList, fetchRemotes, fetchVersion, runApp, verifyElevation, fetchRunningApps, killApp } from '../services/runtimeApi.js';
-import { fetchCollection, fetchSearch, fetchAppCollectionsForApp } from '../services/api.js';
+import { fetchCollection, fetchSearch, fetchAppCollectionsForApp, fetchRankedApps } from '../services/api.js';
 import { isAppFavorite, toggleAppFavorite } from '../services/userFavorites.js';
 import QRCode from 'qrcode';
 import { authState, signIn } from '../services/logto.js';
@@ -402,11 +402,17 @@ function sidebarIcon(item) {
 
 async function loadSidebarApps() {
   try {
-    const list = await fetchCollection('popular', 1, SIDEBAR_APP_COUNT);
-    sidebarApps.value = list.slice(0, SIDEBAR_APP_COUNT);
-  } catch (e) {
-    console.warn('获取热门应用失败', e);
-    sidebarApps.value = [];
+    // 优先用本站访问统计热门排行；不可用时回退原收藏集接口
+    const ranked = await fetchRankedApps('hot', SIDEBAR_APP_COUNT);
+    sidebarApps.value = (ranked.list || []).slice(0, SIDEBAR_APP_COUNT);
+  } catch {
+    try {
+      const list = await fetchCollection('popular', 1, SIDEBAR_APP_COUNT);
+      sidebarApps.value = list.slice(0, SIDEBAR_APP_COUNT);
+    } catch (e) {
+      console.warn('获取热门应用失败', e);
+      sidebarApps.value = [];
+    }
   } finally {
     sidebarLoading.value = false;
   }

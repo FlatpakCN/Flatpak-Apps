@@ -6,7 +6,7 @@ import AppCard from './AppCard.vue';
 import AppCardSkeleton from './AppCardSkeleton.vue';
 import AppSetCard from './AppSetCard.vue';
 import DailyPickCard from './DailyPickCard.vue';
-import { fetchCollection, fetchDailyPick, fetchAppCollections } from '../services/api.js';
+import { fetchCollection, fetchDailyPick, fetchAppCollections, fetchRankedApps } from '../services/api.js';
 import { useHorizontalScrollHint } from '../composables/useHorizontalScrollHint.js';
 import { firstCategoryLabel } from '../services/categories.js';
 import { saveScrollPosition, getScrollPosition, getMainContentEl } from '../services/scrollMemory.js';
@@ -51,6 +51,11 @@ const loadingMore = ref(false);
 const loadError = ref('');
 
 function hasMore() {
+  // 访问统计排行（热门/飙升）无分页数据：只有恰好填满整数页时才显示"加载更多"，
+  // 且加载后不会再有新数据（ranked 分支直接返回），避免无意义的按钮闪现
+  if (activeTab.value === 'hot' || activeTab.value === 'trending') {
+    return false;
+  }
   return apps.value.length % PAGE_SIZE === 0 && apps.value.length > 0;
 }
 
@@ -83,7 +88,25 @@ async function loadApps(page, append = false) {
   }
   if (page === 1) loadError.value = '';
   try {
-    const list = await fetchCollection(TYPE_MAP[activeTab.value], page, PAGE_SIZE);
+    let list;
+    // 热门 / 飙升：优先用本站访问统计排行（第 1 页），接口无数据时回退原收藏集
+    if (activeTab.value === 'hot' || activeTab.value === 'trending') {
+      if (append) {
+        apps.value = apps.value; // 排行无分页，无更多数据
+        currentPage.value = page;
+        return;
+      }
+      try {
+        const ranked = await fetchRankedApps(activeTab.value, 24);
+        list = (ranked.list || []).map((a) => ({ ...a, app_id: a.app_id || a.id }));
+      } catch (e) {
+        console.warn('访问统计排行不可用，回退收藏集', e?.message);
+        list = null;
+      }
+    }
+    if (!list) {
+      list = await fetchCollection(TYPE_MAP[activeTab.value], page, PAGE_SIZE);
+    }
 
     // 等待新加载的图标全部下载完再渲染
     if (list.length > 0) {
@@ -163,6 +186,23 @@ async function loadRange(start, end) {
   if (apps.value.length === 0) loading.value = true;
   else loadingMore.value = true;
   try {
+    // 访问统计排行（热门/飙升）无分页：只加载第 1 页
+    if (activeTab.value === 'hot' || activeTab.value === 'trending') {
+      try {
+        const ranked = await fetchRankedApps(activeTab.value, 24);
+        const list = (ranked.list || []).map((a) => ({ ...a, app_id: a.app_id || a.id }));
+        if (list.length > 0) await preloadIcons(list);
+        apps.value = list;
+        currentPage.value = 1;
+      } catch (e) {
+        console.warn('访问统计排行不可用，回退收藏集', e?.message);
+        const list = await fetchCollection(TYPE_MAP[activeTab.value], 1, PAGE_SIZE);
+        if (list.length > 0) await preloadIcons(list);
+        apps.value = list;
+        currentPage.value = 1;
+      }
+      return;
+    }
     for (let p = start; p <= end; p++) {
       const list = await fetchCollection(TYPE_MAP[activeTab.value], p, PAGE_SIZE);
       if (list.length > 0) await preloadIcons(list);
