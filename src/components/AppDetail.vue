@@ -6,7 +6,7 @@ import { alert } from '../services/dialog.js';
 import { useAppstream } from '../composables/useApi.js';
 import { resolveUrl } from '../services/config.js';
 import { fetchHealth, fetchInstalledList, fetchRemotes, fetchVersion, runApp, verifyElevation, fetchRunningApps, killApp } from '../services/runtimeApi.js';
-import { fetchCollection, fetchSearch, fetchAppCollectionsForApp, fetchRankedApps } from '../services/api.js';
+import { fetchCollection, fetchSearch, fetchAppCollectionsForApp, fetchRankedApps, fetchBuilderApps, builderIconUrl } from '../services/api.js';
 import { isAppFavorite, toggleAppFavorite } from '../services/userFavorites.js';
 import QRCode from 'qrcode';
 import { authState, signIn } from '../services/logto.js';
@@ -42,9 +42,10 @@ const isFav = computed(() => !!appId.value && isAppFavorite(appId.value));
 function onToggleFavorite() {
   toggleAppFavorite({
     id: appId.value,
-    name: app.value?.name || '',
-    summary: app.value?.summary || '',
-    icon: app.value?.icon || '',
+    // 自建应用兜底视图（app 为空）用自建应用信息兜底
+    name: app.value?.name || builderApp.value?.name || '',
+    summary: app.value?.summary || (builderApp.value ? '本站自建应用' : ''),
+    icon: app.value?.icon || builderIcon.value || '',
   });
 }
 
@@ -146,6 +147,61 @@ function loginForCollections() {
 /** 是否为「应用不存在」的 404（区别于网络/服务器错误） */
 const isNotFound = computed(() => errorStatus.value === 404);
 
+// ===== 自建应用（构建流水线产出；未收录的应用不在公共目录，404 时用它兜底展示）=====
+/** 当前 appId 对应的自建应用信息（在公共目录中则也有值，用于安装方式调整） */
+const builderApp = ref(null);
+/** 详情 404 后等待自建应用列表确认期间保持骨架屏，避免先闪 404 再闪详情 */
+const builderChecking = ref(false);
+
+/** 拉取自建应用列表并匹配当前 appId；与详情并行、互不阻塞，过期结果直接丢弃 */
+async function loadBuilderApp() {
+  const id = appId.value;
+  try {
+    const list = await fetchBuilderApps();
+    if (id !== appId.value) return;
+    builderApp.value = list.find((b) => b.app_id === id) || null;
+  } catch (e) {
+    // 列表接口失败不阻塞详情：当作非自建应用处理
+    if (id === appId.value) builderApp.value = null;
+  }
+}
+
+/** 自建应用兜底视图的展示字段 */
+const builderIcon = computed(() => (builderApp.value ? builderIconUrl(builderApp.value) : ''));
+const builderIconOk = ref(true);
+const builderBuiltDate = computed(() => {
+  const t = builderApp.value?.built_at;
+  if (!t) return '';
+  const d = new Date(t);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('zh-CN');
+});
+
+/** 已确认存在的自建应用截图（接口固定返回 3 张地址，用 Image 探测过滤掉不存在的） */
+const builderShots = ref([]);
+const builderShotsLoading = ref(false);
+
+async function probeBuilderShots() {
+  const urls = builderApp.value?.screenshots || [];
+  if (urls.length === 0) return;
+  builderShotsLoading.value = true;
+  try {
+    const results = await Promise.all(urls.map((src) => new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(src);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    })));
+    builderShots.value = results.filter(Boolean);
+  } finally {
+    builderShotsLoading.value = false;
+  }
+}
+
+/** 自建应用截图 → Carousel gallery 模式的 slides 结构 */
+const builderShotSlides = computed(() =>
+  builderShots.value.map((src) => ({ sizes: [{ src, scale: '1x', width: '1280', height: '720' }] }))
+);
+
 /** 404 页操作：用 app ID 作关键词去搜索，或返回首页 */
 function goSearch() {
   router.push({ path: '/search', query: { keyword: appId.value, page: 1 } });
@@ -182,15 +238,24 @@ const selectedScope = computed(() => selectedRemoteKey.value.split('|').pop() ||
 /** 所选源的名称（安装命令的 remote 参数） */
 const selectedRemoteName = computed(() => selectedRemoteKey.value.split('|')[0] || '');
 
-/** 打开弹窗时选默认源：优先系统级 flathub，否则第一项 */
+// 打开安装弹窗时选默认源：自建应用优先 flatpak-cn 源（应用只发布在本站构建仓库，
+// 官方 flathub 源里没有），否则优先系统级 flathub，再否则第一项
 function pickDefaultRemote() {
   if (remoteOptions.value.length === 0) {
     selectedRemoteKey.value = '';
     return;
   }
-  const preferred =
-    remoteOptions.value.find((o) => o.key === 'flathub|system') || remoteOptions.value[0];
-  selectedRemoteKey.value = preferred.key;
+  const candidates = builderApp.value
+    ? ['flatpak-cn|system', 'flatpak-cn|user', 'flathub|system']
+    : ['flathub|system'];
+  for (const key of candidates) {
+    const found = remoteOptions.value.find((o) => o.key === key);
+    if (found) {
+      selectedRemoteKey.value = found.key;
+      return;
+    }
+  }
+  selectedRemoteKey.value = remoteOptions.value[0].key;
 }
 /** 安装配置弹窗：step = config（选源与范围）| password（系统级提权密码） */
 const installDialogOpen = ref(false);
@@ -229,7 +294,12 @@ const installLabel = computed(() => {
     : `安装中 ${taskState.value.progress || ''}%`;
 });
 
-const installCommand = computed(() => `flatpak install flathub ${appId.value}`);
+// 自建应用通过 flatpakref 安装（自动添加 flatpak-cn 源），普通应用从 flathub 源安装
+const installCommand = computed(() =>
+  builderApp.value
+    ? `flatpak install --from ${builderApp.value.flatpakref_url}`
+    : `flatpak install flathub ${appId.value}`,
+);
 const runCommand = computed(() => `flatpak run ${appId.value}`);
 
 /** 运行时状态是否已确认（首次渲染要等它，避免操作区先渲染成离线态再跳成在线态） */
@@ -270,7 +340,11 @@ async function onStopClick() {
  * 信息卡高度突变，看起来就是闪一下。
  */
 const showSkeleton = computed(
-  () => loading.value || (!error.value && !!app.value && !statusChecked.value),
+  () =>
+    loading.value ||
+    (!error.value && !!app.value && !statusChecked.value) ||
+    // 详情 404 后正在确认是否为自建应用：先保持骨架，避免 404 → 详情来回闪
+    (isNotFound.value && builderChecking.value),
 );
 
 // 一键安装运行时的命令（未连接运行时时展示）
@@ -280,7 +354,19 @@ async function loadApp() {
   // 换应用时重置图片加载失败状态与运行状态
   iconFailed.value = false;
   isRunning.value = false;
+  builderApp.value = null;
+  builderIconOk.value = true;
+  builderShots.value = [];
+
+  // 自建应用列表与详情并行加载（不阻塞详情渲染）；
+  // 详情 404 时才等列表结果：命中则渲染自建应用兜底视图，未命中走 404 页
+  builderChecking.value = true;
+  const builderTask = loadBuilderApp().finally(() => { builderChecking.value = false; });
   await fetchDetail(appId.value, 'zh');
+  if (errorStatus.value === 404) {
+    await builderTask;
+    if (builderApp.value) await probeBuilderShots();
+  }
 
   // 默认展开第一个有更新说明的版本
   openRelease.value = releases.value.findIndex((r) => r.hasContent);
@@ -292,7 +378,12 @@ async function loadApp() {
       document.title = `${appTitle}${appSummary ? ` - ${appSummary}` : ''} - Flatpak Apps - Linux应用商店`;
     }
   } else if (error.value) {
-    document.title = `${isNotFound.value ? '应用未找到' : '加载失败'} - Flatpak Apps - Linux应用商店`;
+    // 自建应用兜底视图：用自建应用信息设置标题
+    if (isNotFound.value && builderApp.value) {
+      document.title = `${builderApp.value.name} - 自建应用 - Flatpak Apps - Linux应用商店`;
+    } else {
+      document.title = `${isNotFound.value ? '应用未找到' : '加载失败'} - Flatpak Apps - Linux应用商店`;
+    }
   }
 
   // 检查运行时连接和安装状态
@@ -848,6 +939,105 @@ async function onRunClick() {
       <span class="visually-hidden">加载中...</span>
     </template>
 
+    <!-- 自建应用：构建流水线产出、尚未收录进应用目录（详情接口 404 时的兜底视图） -->
+    <template v-else-if="isNotFound && builderApp">
+      <!-- 应用信息卡 -->
+      <div class="card info-card">
+        <div class="card-body d-flex flex-column flex-md-row align-items-stretch align-items-md-center gap-3">
+          <div class="d-flex gap-3 align-items-center flex-grow-1 min-w-0">
+            <div class="info-icon flex-shrink-0">
+              <img
+                v-if="builderIconOk && builderIcon"
+                :src="builderIcon"
+                alt=""
+                class="icon-img"
+                @error="builderIconOk = false"
+              />
+              <i v-else class="bi bi-box-seam icon-fallback" aria-hidden="true"></i>
+            </div>
+            <div class="flex-grow-1 min-w-0">
+              <h1 class="h4 mb-1 app-name">{{ builderApp.name }}</h1>
+              <p class="text-body-secondary mb-2">本站构建流水线打包的 Flatpak 应用，尚未收录至应用目录</p>
+              <div class="d-flex flex-wrap gap-2">
+                <span class="badge rounded-pill fw-normal text-secondary-emphasis bg-secondary-subtle">
+                  v{{ builderApp.version }}
+                </span>
+                <span class="badge rounded-pill fw-normal text-secondary-emphasis bg-secondary-subtle">
+                  {{ builderApp.arch }}
+                </span>
+                <span class="badge rounded-pill fw-normal text-secondary-emphasis bg-secondary-subtle">
+                  {{ String(builderApp.format || '').toUpperCase() }} 打包
+                </span>
+                <span v-if="builderBuiltDate" class="badge rounded-pill fw-normal text-secondary-emphasis bg-secondary-subtle">
+                  构建于 {{ builderBuiltDate }}
+                </span>
+                <span
+                  v-if="String(builderApp.smoke || '').startsWith('pass')"
+                  class="badge rounded-pill fw-normal text-success-emphasis bg-success-subtle"
+                  :title="`冒烟测试：${builderApp.smoke}`"
+                >
+                  <i class="bi bi-check-lg me-1" aria-hidden="true"></i>冒烟测试通过
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 操作区：命令安装 + 下载 .flatpakref 安装文件 -->
+          <div class="d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2 flex-shrink-0">
+            <button type="button" class="btn btn-primary" @click="commandDialogOpen = true">
+              <i class="bi bi-terminal me-1" aria-hidden="true"></i>
+              安装
+            </button>
+            <a
+              class="btn btn-link text-decoration-none"
+              :href="builderApp.flatpakref_url"
+              :download="`${appId}.flatpakref`"
+            >
+              下载安装文件
+            </a>
+          </div>
+
+          <!-- 右上角：收藏 -->
+          <div class="app-top-actions">
+            <button
+              type="button"
+              class="btn app-action-icon"
+              :class="{ 'is-fav': isFav }"
+              :title="isFav ? '取消收藏' : '收藏'"
+              :aria-label="isFav ? `取消收藏 ${builderApp.name}` : `收藏 ${builderApp.name}`"
+              @click="onToggleFavorite"
+            >
+              <i class="bi" :class="isFav ? 'bi-heart-fill' : 'bi-heart'" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 截图（探测期间用骨架占位，全部不存在时隐藏区块） -->
+      <section v-if="builderShotsLoading || builderShotSlides.length > 0">
+        <Carousel v-if="builderShotSlides.length > 0" mode="gallery" :slides="builderShotSlides" item-label="截图" />
+        <div v-else class="sk-shot-frame">
+          <div class="app-skeleton sk-screenshot"></div>
+        </div>
+      </section>
+
+      <!-- 安装说明 -->
+      <section class="d-flex flex-column gap-2">
+        <h2 class="h6 fw-semibold mb-0">安装说明</h2>
+        <p class="text-body-secondary mb-0">
+          该应用来自本站构建流水线，发布在 flatpak-cn 软件源（Flathub 官方源中没有）。
+          点击「安装」复制命令在终端执行，或下载 .flatpakref 安装文件后运行
+          <code>flatpak install --from {{ appId }}.flatpakref</code>。
+          首次安装会自动添加 flatpak-cn 软件源，无需手动配置。
+        </p>
+      </section>
+
+      <!-- 应用评论（按包名自动关联） -->
+      <section class="app-comments">
+        <Comments target-type="app" :target-key="appId" />
+      </section>
+    </template>
+
     <!-- 404：应用不存在 -->
     <div v-else-if="isNotFound" class="notfound-state text-center py-5">
       <div class="notfound-card">
@@ -1123,58 +1313,6 @@ async function onRunClick() {
         </div>
       </AppModal>
 
-      <!-- 复制命令对话框 -->
-      <AppModal
-        v-model="commandDialogOpen"
-        headline="手动安装"
-        icon="bi-terminal"
-        size="modal-md"
-      >
-        <p class="text-body-secondary small">
-          在安装之前，请确保按照 Linux 发行版的
-          <a href="https://flatpak.cn/distro" target="_blank" rel="noopener">设置指南</a>
-          进行操作
-        </p>
-
-        <div class="d-flex flex-column gap-3">
-          <div>
-            <label class="form-label">安装</label>
-            <CodeInput :code="installCommand" label="安装命令" />
-          </div>
-
-          <div>
-            <label class="form-label">运行</label>
-            <CodeInput :code="runCommand" label="运行命令" />
-          </div>
-        </div>
-
-        <!-- 未连接运行时时的一键安装提示（运行时已存在时隐藏）；被浏览器拦截时改为授权引导 -->
-        <template v-if="!connectionOk">
-          <hr class="my-3" />
-
-          <div>
-            <template v-if="runtimeBlocked">
-              <p class="fw-medium mb-1">浏览器已拦截本地网络请求</p>
-              <p class="text-body-secondary small mb-0">
-                本站需要访问您电脑上的 FlatpakCN 服务，浏览器要求先获得授权：
-                点击地址栏左侧的站点设置，将「本地网络访问」权限设为「允许」，然后刷新页面重试。
-              </p>
-            </template>
-            <template v-else>
-              <p class="fw-medium mb-1">
-                尚未安装
-                <a :href="RUNTIME_REPO_URL" target="_blank" rel="noopener">FlatpakCN 服务</a>？
-              </p>
-              <p class="text-body-secondary small mb-2">在终端执行以下命令即可一键安装并开机自启：</p>
-              <CodeInput :code="runtimeInstallCommand" label="安装 FlatpakCN 服务" />
-              <p class="text-body-secondary small mb-0 mt-2">
-                FlatpakCN 服务为开源软件，仅在本地监听，不会上传您的个人数据。
-              </p>
-            </template>
-          </div>
-        </template>
-      </AppModal>
-
       <!-- 安装弹窗：第一步选择安装源与范围，系统级（非 root 服务）第二步输入提权密码 -->
       <AppModal
         v-model="installDialogOpen"
@@ -1428,6 +1566,68 @@ async function onRunClick() {
         <Comments target-type="app" :target-key="appId" />
       </section>
     </template>
+
+    <!-- 复制命令对话框：放在内容分支之外，目录外的自建应用兜底视图也能打开 -->
+    <AppModal
+      v-model="commandDialogOpen"
+      headline="手动安装"
+      icon="bi-terminal"
+      size="modal-md"
+    >
+      <p class="text-body-secondary small">
+        在安装之前，请确保按照 Linux 发行版的
+        <a href="https://flatpak.cn/distro" target="_blank" rel="noopener">设置指南</a>
+        进行操作
+      </p>
+
+      <div class="d-flex flex-column gap-3">
+        <div>
+          <label class="form-label">安装</label>
+          <CodeInput :code="installCommand" label="安装命令" />
+        </div>
+
+        <div>
+          <label class="form-label">运行</label>
+          <CodeInput :code="runCommand" label="运行命令" />
+        </div>
+      </div>
+
+      <!-- 自建应用：附 .flatpakref 安装文件直链 -->
+      <template v-if="builderApp">
+        <hr class="my-3" />
+        <p class="text-body-secondary small mb-0">
+          也可以
+          <a :href="builderApp.flatpakref_url" :download="`${appId}.flatpakref`">下载 .flatpakref 安装文件</a>
+          ，下载后运行 <code>flatpak install --from {{ appId }}.flatpakref</code>（首次安装自动添加 flatpak-cn 源）。
+        </p>
+      </template>
+
+      <!-- 未连接运行时时的一键安装提示（运行时已存在时隐藏）；被浏览器拦截时改为授权引导 -->
+      <template v-if="!connectionOk">
+        <hr class="my-3" />
+
+        <div>
+          <template v-if="runtimeBlocked">
+            <p class="fw-medium mb-1">浏览器已拦截本地网络请求</p>
+            <p class="text-body-secondary small mb-0">
+              本站需要访问您电脑上的 FlatpakCN 服务，浏览器要求先获得授权：
+              点击地址栏左侧的站点设置，将「本地网络访问」权限设为「允许」，然后刷新页面重试。
+            </p>
+          </template>
+          <template v-else>
+            <p class="fw-medium mb-1">
+              尚未安装
+              <a :href="RUNTIME_REPO_URL" target="_blank" rel="noopener">FlatpakCN 服务</a>？
+            </p>
+            <p class="text-body-secondary small mb-2">在终端执行以下命令即可一键安装并开机自启：</p>
+            <CodeInput :code="runtimeInstallCommand" label="安装 FlatpakCN 服务" />
+            <p class="text-body-secondary small mb-0 mt-2">
+              FlatpakCN 服务为开源软件，仅在本地监听，不会上传您的个人数据。
+            </p>
+          </template>
+        </div>
+      </template>
+    </AppModal>
 
     </div>
 

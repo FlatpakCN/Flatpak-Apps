@@ -417,6 +417,38 @@ export async function fetchMyComments(page = 1, pageSize = 10) {
 }
 
 // ---------------------------------------------------------------------------
+// 11. 自建应用（构建流水线）  -  GET /api/v2/builder/apps
+//                GET /api/v2/builder/flatpakref/:appId
+// ---------------------------------------------------------------------------
+
+/**
+ * 获取自建应用列表（构建流水线产出且状态为 built/tested 的应用）
+ *
+ * 注意：该接口为公开接口，返回裸 JSON { apps, updated_at }（无 code 包装），
+ * 与其他公共端点的 { code, data } 格式不同，不走 unwrap。
+ *
+ * @returns {Promise<Array<{app_id: string, name: string, version: string, arch: string,
+ *   format: string, built_at: string|null, smoke: string|null, flatpakref_url: string,
+ *   screenshots: string[], flatpakref_local_url: string}>>}
+ */
+export async function fetchBuilderApps() {
+  const data = await apiFetch('/builder/apps');
+  return Array.isArray(data?.apps) ? data.apps : [];
+}
+
+/**
+ * 自建应用图标地址。
+ * 图标由构建流水线上传到静态资源站（与 flatpakref 同一站点），
+ * 从 flatpakref_url 推导资源基址，避免前端写死域名。
+ * @param {{app_id: string, flatpakref_url?: string}} builderApp
+ * @returns {string}
+ */
+export function builderIconUrl(builderApp) {
+  const base = (builderApp?.flatpakref_url || '').replace(/\/flatpakref\/.*$/, '') || 'https://dl.flatpak.cn';
+  return `${base}/icons/${encodeURIComponent(builderApp.app_id)}.png`;
+}
+
+// ---------------------------------------------------------------------------
 // 工具函数（不直接调用 API）
 // ---------------------------------------------------------------------------
 

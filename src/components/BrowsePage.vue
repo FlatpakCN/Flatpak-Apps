@@ -6,7 +6,7 @@ import AppCard from './AppCard.vue';
 import AppCardSkeleton from './AppCardSkeleton.vue';
 import AppSetCard from './AppSetCard.vue';
 import DailyPickCard from './DailyPickCard.vue';
-import { fetchCollection, fetchDailyPick, fetchAppCollections, fetchRankedApps } from '../services/api.js';
+import { fetchCollection, fetchDailyPick, fetchAppCollections, fetchRankedApps, fetchBuilderApps, builderIconUrl } from '../services/api.js';
 import { useHorizontalScrollHint } from '../composables/useHorizontalScrollHint.js';
 import { firstCategoryLabel } from '../services/categories.js';
 import { saveScrollPosition, getScrollPosition, getMainContentEl } from '../services/scrollMemory.js';
@@ -38,7 +38,25 @@ const TABS = [
   { value: 'update', label: '最近更新', icon: 'bi-clock-history' },
   { value: 'mobile', label: '移动应用', icon: 'bi-phone' },
   { value: 'domestic', label: '国产应用', icon: 'bi-flag' },
+  { value: 'builder', label: '自建应用', icon: 'bi-hammer' },
 ];
+
+/** 全部合法 tab 值（builder 不在 TYPE_MAP：它不是收藏集，数据源为构建流水线接口） */
+const TAB_VALUES = new Set(TABS.map((t) => t.value));
+
+/** 无分页数据的 tab：访问统计排行（hot/trending）与自建应用列表（builder），一次性返回 */
+const NO_PAGINATION_TABS = new Set(['hot', 'trending', 'builder']);
+
+/** 自建应用条目 → AppCard 展示字段（名称/版本/架构，图标取流水线上传的静态资源） */
+function mapBuilderApp(b) {
+  return {
+    app_id: b.app_id,
+    name: b.name,
+    summary: `v${b.version} · ${b.arch} · ${String(b.format || '').toUpperCase()} 构建`,
+    icon: builderIconUrl(b),
+    is_builder: true,
+  };
+}
 
 const PAGE_SIZE = 12; // 3 列 × 4 行
 
@@ -51,9 +69,9 @@ const loadingMore = ref(false);
 const loadError = ref('');
 
 function hasMore() {
-  // 访问统计排行（热门/飙升）无分页数据：只有恰好填满整数页时才显示"加载更多"，
-  // 且加载后不会再有新数据（ranked 分支直接返回），避免无意义的按钮闪现
-  if (activeTab.value === 'hot' || activeTab.value === 'trending') {
+  // 无分页数据的 tab（访问统计排行、自建应用列表）：只有恰好填满整数页时才显示"加载更多"，
+  // 且加载后不会再有新数据（无分页分支直接返回），避免无意义的按钮闪现
+  if (NO_PAGINATION_TABS.has(activeTab.value)) {
     return false;
   }
   return apps.value.length % PAGE_SIZE === 0 && apps.value.length > 0;
@@ -103,6 +121,13 @@ async function loadApps(page, append = false) {
         console.warn('访问统计排行不可用，回退收藏集', e?.message);
         list = null;
       }
+    } else if (activeTab.value === 'builder') {
+      // 自建应用：构建流水线接口一次性返回，无分页
+      if (append) {
+        currentPage.value = page;
+        return;
+      }
+      list = (await fetchBuilderApps()).map(mapBuilderApp);
     }
     if (!list) {
       list = await fetchCollection(TYPE_MAP[activeTab.value], page, PAGE_SIZE);
@@ -146,7 +171,7 @@ function loadMore() {
  * @param {boolean} [force] 首次挂载时为 true，即使页码与当前一致也要加载
  */
 function syncFromRoute(force = false) {
-  const qTab = TYPE_MAP[route.query.tab] ? route.query.tab : 'hot';
+  const qTab = TAB_VALUES.has(route.query.tab) ? route.query.tab : 'hot';
   const qPage = Math.max(1, parseInt(route.query.page, 10) || 1);
 
   // 换了标签：一律重置列表，再按目标页加载
@@ -186,8 +211,15 @@ async function loadRange(start, end) {
   if (apps.value.length === 0) loading.value = true;
   else loadingMore.value = true;
   try {
-    // 访问统计排行（热门/飙升）无分页：只加载第 1 页
-    if (activeTab.value === 'hot' || activeTab.value === 'trending') {
+    // 无分页数据的 tab（访问统计排行、自建应用）：只加载第 1 页
+    if (NO_PAGINATION_TABS.has(activeTab.value)) {
+      if (activeTab.value === 'builder') {
+        const list = (await fetchBuilderApps()).map(mapBuilderApp);
+        if (list.length > 0) await preloadIcons(list);
+        apps.value = list;
+        currentPage.value = 1;
+        return;
+      }
       try {
         const ranked = await fetchRankedApps(activeTab.value, 24);
         const list = (ranked.list || []).map((a) => ({ ...a, app_id: a.app_id || a.id }));
@@ -356,7 +388,9 @@ onActivated(() => {
 
       <div v-else-if="apps.length === 0" class="empty-state text-center py-5">
         <i class="bi bi-grid-3x3-gap empty-icon d-block mb-2" aria-hidden="true"></i>
-        <p class="mb-0">该分类下暂无应用</p>
+        <p class="mb-0">
+          {{ activeTab === 'builder' ? '暂无自建应用，构建完成并通过测试后会显示在这里' : '该分类下暂无应用' }}
+        </p>
       </div>
 
       <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-3 g-3">

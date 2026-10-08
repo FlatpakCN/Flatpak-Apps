@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { resolveUrl } from '../services/config.js';
 import { isAppFavorite, toggleAppFavorite } from '../services/userFavorites.js';
 
@@ -31,6 +31,10 @@ const isImageUrl = computed(() => {
   const url = resolvedIcon.value;
   return url && (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:') || url.startsWith('/'));
 });
+
+/** 图标加载失败（404 等）后回退占位图标；换图标时重置，允许重试 */
+const iconFailed = ref(false);
+watch(() => props.icon, () => { iconFailed.value = false; });
 
 /** 信息行：开发者 · 分类，两者都有才显示分隔点 */
 const metaText = computed(() => {
@@ -80,7 +84,13 @@ function onToggleFavorite() {
 
     <div class="card-body d-flex align-items-center gap-3">
       <div class="app-card__icon flex-shrink-0">
-        <img v-if="resolvedIcon && isImageUrl" :src="resolvedIcon" alt="" class="app-card__img" />
+        <img
+          v-if="resolvedIcon && isImageUrl && !iconFailed"
+          :src="resolvedIcon"
+          alt=""
+          class="app-card__img"
+          @error="iconFailed = true"
+        />
         <i v-else class="bi bi-box-seam app-card__placeholder" aria-hidden="true"></i>
       </div>
 
