@@ -294,11 +294,19 @@ const installLabel = computed(() => {
     : `安装中 ${taskState.value.progress || ''}%`;
 });
 
-// 自建应用通过 flatpakref 安装（自动添加 flatpak-cn 源），普通应用从 flathub 源安装
+// 自建应用从本站 flatpak-cn 源安装（Flathub 官方源里没有），普通应用从 flathub 源安装
 const installCommand = computed(() =>
   builderApp.value
-    ? `flatpak install --from ${builderApp.value.flatpakref_url}`
+    ? `flatpak install flatpak-cn ${appId.value}`
     : `flatpak install flathub ${appId.value}`,
+);
+
+/** 自建应用首次安装前需添加 flatpak-cn 软件源（导入公钥 + remote-add，幂等可重复执行） */
+const builderRemoteSetup = computed(() =>
+  [
+    'wget -O /tmp/flatpak-cn.asc https://dl.flatpak.cn/keys/flatpak-repo.pub.asc',
+    'flatpak remote-add --if-not-exists --gpg-import=/tmp/flatpak-cn.asc flatpak-cn https://repo.flatpak.cn/',
+  ].join('\n'),
 );
 const runCommand = computed(() => `flatpak run ${appId.value}`);
 
@@ -1026,9 +1034,9 @@ async function onRunClick() {
         <h2 class="h6 fw-semibold mb-0">安装说明</h2>
         <p class="text-body-secondary mb-0">
           该应用来自本站构建流水线，发布在 flatpak-cn 软件源（Flathub 官方源中没有）。
-          点击「安装」复制命令在终端执行，或下载 .flatpakref 安装文件后运行
-          <code>flatpak install --from {{ appId }}.flatpakref</code>。
-          首次安装会自动添加 flatpak-cn 软件源，无需手动配置。
+          点击「安装」获取命令在终端执行：首次安装先添加 flatpak-cn 软件源（导入公钥 + remote-add），
+          再用 <code>flatpak install flatpak-cn {{ appId }}</code> 安装；
+          也可以下载 .flatpakref 安装文件，运行 <code>flatpak install --from</code> 一键安装（自动添加源）。
         </p>
       </section>
 
@@ -1581,6 +1589,12 @@ async function onRunClick() {
       </p>
 
       <div class="d-flex flex-column gap-3">
+        <!-- 自建应用：首次安装前先添加 flatpak-cn 软件源（导入公钥 + remote-add） -->
+        <div v-if="builderApp">
+          <label class="form-label">添加软件源（首次安装时执行）</label>
+          <CodeInput :code="builderRemoteSetup" label="添加 flatpak-cn 软件源" />
+        </div>
+
         <div>
           <label class="form-label">安装</label>
           <CodeInput :code="installCommand" label="安装命令" />
