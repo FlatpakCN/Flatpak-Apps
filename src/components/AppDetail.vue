@@ -307,12 +307,14 @@ const installCommand = computed(() =>
     : `flatpak install flathub ${appId.value}`,
 );
 
-/** 自建应用首次安装前需添加 flatpak-cn 软件源（导入公钥 + remote-add，幂等可重复执行） */
+/** 自建应用首次安装前需添加 flatpak-cn 软件源（导入公钥 + remote-add，幂等可重复执行）。
+ *  用 && 连接成单行：两行命令复制到终端会因换行被拆开执行/粘贴异常，单行可直接粘贴运行；
+ *  wget 失败（如断网）时不会执行 remote-add */
 const builderRemoteSetup = computed(() =>
   [
     'wget -O /tmp/flatpak-cn.asc https://dl.flatpak.cn/keys/flatpak-repo.pub.asc',
     'flatpak remote-add --if-not-exists --gpg-import=/tmp/flatpak-cn.asc flatpak-cn https://repo.flatpak.cn/',
-  ].join('\n'),
+  ].join(' && '),
 );
 const runCommand = computed(() => `flatpak run ${appId.value}`);
 
