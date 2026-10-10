@@ -1127,6 +1127,18 @@ async function onRunClick() {
                 <span v-if="app.is_mobile_friendly" class="badge rounded-pill fw-normal text-info-emphasis bg-info-subtle">
                   移动端友好
                 </span>
+                <!-- 自建应用：构建流水线信息（版本/架构/格式），卡片上不再展示这些 -->
+                <template v-if="builderApp">
+                  <span v-if="builderApp.version" class="badge rounded-pill fw-normal text-primary-emphasis bg-primary-subtle">
+                    v{{ builderApp.version }}
+                  </span>
+                  <span v-if="builderApp.arch" class="badge rounded-pill fw-normal text-primary-emphasis bg-primary-subtle">
+                    {{ builderApp.arch }}
+                  </span>
+                  <span v-if="builderApp.format" class="badge rounded-pill fw-normal text-primary-emphasis bg-primary-subtle">
+                    {{ String(builderApp.format).toUpperCase() }} 构建 · flatpak-cn 源
+                  </span>
+                </template>
               </div>
               <!-- 标签：点击查看同标签的应用 -->
               <div v-if="appTags.length > 0" class="d-flex flex-wrap gap-2 mt-2">
