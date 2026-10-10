@@ -47,12 +47,15 @@ const TAB_VALUES = new Set(TABS.map((t) => t.value));
 /** 无分页数据的 tab：访问统计排行（hot/trending）与自建应用列表（builder），一次性返回 */
 const NO_PAGINATION_TABS = new Set(['hot', 'trending', 'builder']);
 
-/** 自建应用条目 → AppCard 展示字段（名称/版本/架构，图标取流水线上传的静态资源） */
+/** 自建应用条目 → AppCard 展示字段（图标取流水线上传的静态资源）
+ *  name/summary 来自后端合并的库内字段（管理员在字段弹窗里保存的名称/简介）；
+ *  字段未填写时回退：名称用包名，简介用 版本·架构·格式 一行 */
 function mapBuilderApp(b) {
   return {
     app_id: b.app_id,
     name: b.name,
-    summary: `${b.version ? `v${b.version} · ` : ''}${b.arch || ''} · ${String(b.format || '').toUpperCase()} 构建`,
+    summary: b.summary
+      || `${b.version ? `v${b.version} · ` : ''}${b.arch || ''} · ${String(b.format || '').toUpperCase()} 构建`,
     icon: builderIconUrl(b),
     is_builder: true,
   };
