@@ -38,6 +38,8 @@ const collectionId = computed(() => route.params.id);
 const owner = computed(() => info.value?.owner || null);
 
 async function load() {
+  // 离开页面时路由先变更再卸载组件，watch 会以 undefined 触发一次，须拦截
+  if (!collectionId.value) return;
   loading.value = true;
   loadError.value = '';
   try {

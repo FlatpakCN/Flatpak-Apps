@@ -52,7 +52,7 @@ function mapBuilderApp(b) {
   return {
     app_id: b.app_id,
     name: b.name,
-    summary: `v${b.version} · ${b.arch} · ${String(b.format || '').toUpperCase()} 构建`,
+    summary: `${b.version ? `v${b.version} · ` : ''}${b.arch || ''} · ${String(b.format || '').toUpperCase()} 构建`,
     icon: builderIconUrl(b),
     is_builder: true,
   };
@@ -98,7 +98,12 @@ function preloadIcons(list) {
   );
 }
 
+// 请求序号守卫：快速切 tab 时两个加载并发，旧 tab 的响应晚到会覆盖新 tab 的列表
+// （标签高亮与内容不一致），写入前校验序号
+let loadSeq = 0;
+
 async function loadApps(page, append = false) {
+  const current = ++loadSeq;
   if (page === 1) {
     loading.value = true;
   } else {
@@ -110,7 +115,7 @@ async function loadApps(page, append = false) {
     // 热门 / 飙升：优先用本站访问统计排行（第 1 页），接口无数据时回退原收藏集
     if (activeTab.value === 'hot' || activeTab.value === 'trending') {
       if (append) {
-        apps.value = apps.value; // 排行无分页，无更多数据
+        // 排行无分页，无更多数据
         currentPage.value = page;
         return;
       }
@@ -138,6 +143,7 @@ async function loadApps(page, append = false) {
       await preloadIcons(list);
     }
 
+    if (current !== loadSeq) return; // 已切到其它 tab，丢弃本次结果
     if (append) {
       apps.value = [...apps.value, ...list];
     } else {
@@ -146,11 +152,14 @@ async function loadApps(page, append = false) {
     currentPage.value = page;
   } catch (e) {
     console.error('获取收藏集失败', e);
+    if (current !== loadSeq) return;
     loadError.value = e?.message || '请求失败';
     if (!append) apps.value = [];
   } finally {
-    loading.value = false;
-    loadingMore.value = false;
+    if (current === loadSeq) {
+      loading.value = false;
+      loadingMore.value = false;
+    }
   }
 }
 
@@ -208,6 +217,7 @@ function syncFromRoute(force = false) {
  * 列表为空时显示整屏骨架，否则显示加载更多骨架；某页不满一页则提前结束。
  */
 async function loadRange(start, end) {
+  const current = ++loadSeq;
   if (apps.value.length === 0) loading.value = true;
   else loadingMore.value = true;
   try {
@@ -216,6 +226,7 @@ async function loadRange(start, end) {
       if (activeTab.value === 'builder') {
         const list = (await fetchBuilderApps()).map(mapBuilderApp);
         if (list.length > 0) await preloadIcons(list);
+        if (current !== loadSeq) return;
         apps.value = list;
         currentPage.value = 1;
         return;
@@ -224,12 +235,14 @@ async function loadRange(start, end) {
         const ranked = await fetchRankedApps(activeTab.value, 24);
         const list = (ranked.list || []).map((a) => ({ ...a, app_id: a.app_id || a.id }));
         if (list.length > 0) await preloadIcons(list);
+        if (current !== loadSeq) return;
         apps.value = list;
         currentPage.value = 1;
       } catch (e) {
         console.warn('访问统计排行不可用，回退收藏集', e?.message);
         const list = await fetchCollection(TYPE_MAP[activeTab.value], 1, PAGE_SIZE);
         if (list.length > 0) await preloadIcons(list);
+        if (current !== loadSeq) return;
         apps.value = list;
         currentPage.value = 1;
       }
@@ -238,16 +251,20 @@ async function loadRange(start, end) {
     for (let p = start; p <= end; p++) {
       const list = await fetchCollection(TYPE_MAP[activeTab.value], p, PAGE_SIZE);
       if (list.length > 0) await preloadIcons(list);
+      if (current !== loadSeq) return;
       apps.value = [...apps.value, ...list];
       currentPage.value = p;
       if (list.length < PAGE_SIZE) break;
     }
   } catch (e) {
     console.error('获取收藏集失败', e);
+    if (current !== loadSeq) return;
     loadError.value = e?.message || '请求失败';
   } finally {
-    loading.value = false;
-    loadingMore.value = false;
+    if (current === loadSeq) {
+      loading.value = false;
+      loadingMore.value = false;
+    }
   }
 }
 

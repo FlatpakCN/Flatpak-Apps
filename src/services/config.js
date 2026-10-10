@@ -2,11 +2,19 @@ import { reactive } from 'vue';
 import { applyPrimaryColor, applyTheme, DEFAULT_PRIMARY, LEGACY_PRIMARY_COLORS, THEME_AUTO } from './theme.js';
 
 /**
+ * 安全读取 localStorage：浏览器「阻止所有 Cookie」/部分隐私模式下访问会直接抛
+ * SecurityError，本模块在顶层求值，不捕获会导致整站白屏
+ */
+function safeGet(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+/**
  * 读取本地保存的主色。
  * 旧版本默认主色（靛蓝）等历史值按「未设置」处理，避免覆盖新的品牌色。
  */
 function readColorScheme() {
-  const stored = localStorage.getItem('color_scheme');
+  const stored = safeGet('color_scheme');
   if (!stored) return DEFAULT_PRIMARY;
   if (LEGACY_PRIMARY_COLORS.includes(stored.toLowerCase())) return DEFAULT_PRIMARY;
   return stored;
@@ -20,25 +28,25 @@ export const DEFAULT_RUNTIME_API_BASE = 'http://127.0.0.1:52013';
 
 const config = reactive({
   // 用 ?? 而不是 ||：允许存入空字符串表示「同源 API」（配合 vite 代理本地联调）
-  apiBase: localStorage.getItem('api_base') ?? DEFAULT_API_BASE,
-  theme: localStorage.getItem('theme') || THEME_AUTO,
+  apiBase: safeGet('api_base') ?? DEFAULT_API_BASE,
+  theme: safeGet('theme') || THEME_AUTO,
   colorScheme: readColorScheme(),
 });
 
 export function setApiBase(url) {
   config.apiBase = url.replace(/\/+$/, '');
-  localStorage.setItem('api_base', config.apiBase);
+  try { localStorage.setItem('api_base', config.apiBase); } catch { /* 存储被禁时忽略 */ }
 }
 
 export function setTheme(theme) {
   config.theme = theme;
-  localStorage.setItem('theme', theme);
+  try { localStorage.setItem('theme', theme); } catch { /* 存储被禁时忽略 */ }
   applyTheme(theme);
 }
 
 export function setColorScheme(hex) {
   config.colorScheme = hex;
-  localStorage.setItem('color_scheme', hex);
+  try { localStorage.setItem('color_scheme', hex); } catch { /* 存储被禁时忽略 */ }
   applyPrimaryColor(hex);
 }
 

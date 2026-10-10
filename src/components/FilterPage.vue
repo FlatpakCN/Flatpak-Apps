@@ -37,16 +37,21 @@ const {
 } = useCategories();
 
 const {
-  data: catResult, loading: catResultLoading, fetchCategoryApps: loadCategoryApps
+  data: catResult, loading: catResultLoading, error: catResultError, fetchCategoryApps: loadCategoryApps
 } = useCategoryApps();
 
 const {
-  data: appListData, loading: appListLoading, fetchAppList: loadAppList
+  data: appListData, loading: appListLoading, error: appListError, fetchAppList: loadAppList
 } = useAppList();
 
 // 图标预加载状态
 const catIconLoading = ref(false);
 const searchIconLoading = ref(false);
+
+// 列表加载失败提示（分类/标签/搜索通道共用展示位；失败必须可见、可重试，
+// 否则要么残留上一个关键词的旧结果、要么被误读成"该分类下没有应用"）
+const listError = ref('');
+const searchError = ref('');
 
 /** 预加载图标图片，确保图片下载完再展示 */
 function preloadIcons(list) {
@@ -84,6 +89,7 @@ async function doTagSearch(page = 1, tag) {
   const t = tag || activeKeywordTag.value;
   if (!t) return;
   catResultLoading.value = true;
+  listError.value = '';
   try {
     const data = await api.fetchSearch({ keyword_tag: t, page, pageSize: BROWSE_PAGE_SIZE, sort: 'name' });
     catResults.value = data.list || [];
@@ -91,10 +97,11 @@ async function doTagSearch(page = 1, tag) {
     catTotalPages.value = Math.ceil((data.total || 0) / (data.pageSize || BROWSE_PAGE_SIZE)) || 0;
     catPage.value = data.page || page;
     preloadIcons(catResults.value);
-  } catch {
+  } catch (e) {
     catResults.value = [];
     catTotalHits.value = 0;
     catTotalPages.value = 0;
+    listError.value = e?.message || '加载失败';
   } finally {
     catResultLoading.value = false;
   }
@@ -186,6 +193,7 @@ async function runSearch(kw) {
   try {
     const data = await api.fetchSearch({ keyword: kw, page: 1, pageSize: SEARCH_PAGE_SIZE });
     if (seq !== searchSeq) return; // 只采纳最后一次输入的响应
+    searchError.value = '';
     const list = data.list || [];
     // 联想下拉（前 6 条）
     suggestItems.value = list.filter((item) => item.app_id || item.id);
@@ -204,6 +212,12 @@ async function runSearch(kw) {
     }
     // 等待所有图标下载完再展示
     await preloadIcons(searchResults.value);
+  } catch (e) {
+    if (seq !== searchSeq) return;
+    // 失败必须可见：清掉上一个关键词的旧结果，避免显示错误的搜索结果
+    searchError.value = e?.message || '搜索失败';
+    searchResults.value = [];
+    searchTotal.value = 0;
   } finally {
     if (seq === searchSeq) {
       searchIconLoading.value = false;
@@ -362,9 +376,18 @@ function syncFromRoute() {
 async function doCategoryBrowse(page = 1, cat) {
   const c = cat || selectedCategory.value || ALL_CATEGORY;
   catIconLoading.value = true;
+  listError.value = '';
   try {
     if (c === ALL_CATEGORY) {
       await loadAppList({ page, pageSize: BROWSE_PAGE_SIZE, detail: 1 });
+      // useAppList 失败时不重置 data——必须检查 error，否则会把上一页的旧列表当成本页结果
+      if (appListError.value) {
+        listError.value = appListError.value;
+        catResults.value = [];
+        catTotalHits.value = 0;
+        catTotalPages.value = 0;
+        return;
+      }
       catResults.value = appListData.value.list || [];
       catTotalHits.value = appListData.value.total || 0;
       catTotalPages.value =
@@ -372,6 +395,10 @@ async function doCategoryBrowse(page = 1, cat) {
       catPage.value = appListData.value.page || page;
     } else {
       await loadCategoryApps(c, page);
+      if (catResultError.value) {
+        listError.value = catResultError.value;
+        return; // useCategoryApps 失败时已把 data 重置为空结构
+      }
       catResults.value = catResult.value.hits || [];
       catTotalPages.value = catResult.value.totalPages || 0;
       catTotalHits.value = catResult.value.totalHits || 0;
@@ -379,6 +406,9 @@ async function doCategoryBrowse(page = 1, cat) {
     }
     // 等待所有图标下载完再展示
     await preloadIcons(catResults.value);
+  } catch (e) {
+    listError.value = e?.message || '加载失败';
+    catResults.value = [];
   } finally {
     catIconLoading.value = false;
   }
@@ -403,6 +433,7 @@ async function doSearch(page = 1, q) {
   searchIconLoading.value = true;
   try {
     const data = await api.fetchSearch({ keyword: kw, page, pageSize: SEARCH_PAGE_SIZE });
+    searchError.value = '';
     searchResults.value = data.list || [];
     searchTotal.value = data.total || 0;
     searchPage.value = data.page || page;
@@ -411,9 +442,21 @@ async function doSearch(page = 1, q) {
     renderedPage = page;
     // 等待所有图标下载完再展示
     await preloadIcons(searchResults.value);
+  } catch (e) {
+    searchError.value = e?.message || '搜索失败';
+    searchResults.value = [];
+    searchTotal.value = 0;
   } finally {
     searchIconLoading.value = false;
   }
+}
+
+/** 重试当前通道的加载（错误横幅按钮）：重新按当前路由触发 */
+function retryLoad() {
+  searchError.value = '';
+  listError.value = '';
+  // 失败路径没有更新 renderedKeyword/renderedPage，syncFromRoute 会重新发起请求
+  syncFromRoute();
 }
 
 // 搜索分页
@@ -489,9 +532,18 @@ function pageTo(p) {
             共 {{ catTotalHits }} 个应用，第 {{ catPage }} / {{ catTotalPages }} 页
           </div>
 
+          <!-- 加载失败：明确提示 + 重试（区别于"该分类下暂无应用"） -->
+          <div v-if="listError" class="alert alert-danger d-flex align-items-center gap-2" role="alert">
+            <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+            <span class="small">加载失败：{{ listError }}</span>
+            <button type="button" class="btn btn-sm btn-outline-danger ms-auto" @click="retryLoad">
+              <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>重试
+            </button>
+          </div>
+
           <!-- 加载中用骨架屏占位，保持与加载完成后一致的高度（catResultLoading 用于非全部应用，appListLoading 用于全部应用） -->
           <AppCardSkeleton
-            v-if="catResultLoading || appListLoading || catIconLoading"
+            v-if="!listError && (catResultLoading || appListLoading || catIconLoading)"
             :count="BROWSE_PAGE_SIZE"
           />
 
@@ -514,7 +566,7 @@ function pageTo(p) {
           </div>
 
           <!-- 空状态 -->
-          <div v-else class="empty-state text-center py-5">
+          <div v-else-if="!listError" class="empty-state text-center py-5">
             <i class="bi bi-grid-3x3-gap empty-icon d-block mb-2" aria-hidden="true"></i>
             <p class="mb-0">该分类下暂无应用</p>
           </div>
@@ -642,17 +694,26 @@ function pageTo(p) {
         共 {{ searchTotal }} 个结果，第 {{ searchPage }} / {{ searchTotalPages }} 页
       </div>
 
+      <!-- 加载失败：明确提示 + 重试（区别于"未找到匹配的应用"） -->
+      <div v-if="searchError" class="alert alert-danger d-flex align-items-center gap-2" role="alert">
+        <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+        <span class="small">搜索失败：{{ searchError }}</span>
+        <button type="button" class="btn btn-sm btn-outline-danger ms-auto" @click="retryLoad">
+          <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>重试
+        </button>
+      </div>
+
       <!-- 加载中用骨架屏占位 -->
-      <AppCardSkeleton v-if="searchIconLoading" :count="SEARCH_PAGE_SIZE" />
+      <AppCardSkeleton v-if="!searchError && searchIconLoading" :count="SEARCH_PAGE_SIZE" />
 
       <!-- 空状态 -->
-      <div v-else-if="keyword.trim() && searchResults.length === 0" class="empty-state text-center py-5">
+      <div v-else-if="!searchError && keyword.trim() && searchResults.length === 0" class="empty-state text-center py-5">
         <i class="bi bi-search empty-icon d-block mb-2" aria-hidden="true"></i>
         <p class="mb-0">未找到匹配的应用</p>
       </div>
 
       <!-- 未搜索 -->
-      <div v-else-if="!keyword.trim()" class="empty-state text-center py-5">
+      <div v-else-if="!searchError && !keyword.trim()" class="empty-state text-center py-5">
         <i class="bi bi-search empty-icon d-block mb-2" aria-hidden="true"></i>
         <p class="mb-0">输入关键词开始搜索</p>
         <router-link to="/me" class="btn btn-outline-primary btn-sm mt-3">
@@ -661,7 +722,7 @@ function pageTo(p) {
       </div>
 
       <!-- 结果 -->
-      <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-3 g-3">
+      <div v-else-if="!searchError" class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-3 g-3">
         <div v-for="app in searchResults" :key="app.app_id || app.id" class="col">
           <AppCard
             :icon="app.icon || ''"

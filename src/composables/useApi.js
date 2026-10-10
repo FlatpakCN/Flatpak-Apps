@@ -74,19 +74,26 @@ export function useAppstream() {
   const error = ref(null);
   /** 最近一次请求失败的 HTTP 状态码（如 404），成功或网络错误时为 null */
   const errorStatus = ref(null);
+  // 请求序号守卫：应用间快速跳转时两个 fetchDetail 并发，
+  // 旧响应晚到会覆盖新应用的数据（URL 是 B 显示的是 A），必须丢弃过期响应
+  let seq = 0;
 
   async function fetchDetail(appId, locale = 'zh') {
+    const current = ++seq;
     loading.value = true;
     error.value = null;
     errorStatus.value = null;
     data.value = null;
     try {
-      data.value = await api.fetchAppstream(appId, locale);
+      const result = await api.fetchAppstream(appId, locale);
+      if (current !== seq) return; // 已有更新的请求，丢弃本次结果
+      data.value = result;
     } catch (e) {
+      if (current !== seq) return;
       error.value = e.message || '获取应用详情失败';
       errorStatus.value = e.status ?? null;
     } finally {
-      loading.value = false;
+      if (current === seq) loading.value = false;
     }
   }
 
@@ -192,17 +199,23 @@ export function useCollection() {
   const data = ref([]);
   const loading = ref(false);
   const error = ref(null);
+  // 序号守卫：快速切换 tab / 分类时丢弃晚到的旧响应（高亮与内容不一致问题）
+  let seq = 0;
 
   async function fetchCollection(type, page = 1, pageSize = 24) {
+    const current = ++seq;
     loading.value = true;
     error.value = null;
     try {
-      data.value = await api.fetchCollection(type, page, pageSize);
+      const result = await api.fetchCollection(type, page, pageSize);
+      if (current !== seq) return;
+      data.value = result;
     } catch (e) {
+      if (current !== seq) return;
       error.value = e.message || '获取收藏集失败';
       data.value = [];
     } finally {
-      loading.value = false;
+      if (current === seq) loading.value = false;
     }
   }
 

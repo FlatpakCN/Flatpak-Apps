@@ -18,6 +18,12 @@ import {
 } from '../services/api.js';
 import { useTaskMonitor } from '../composables/useTaskMonitor.js';
 import { RUNTIME_INSTALL_COMMAND, RUNTIME_REPO_URL } from '../services/runtimeStatus.js';
+import DOMPurify from 'dompurify';
+
+// 应用描述/版本说明是原始 HTML（Flathub 上游 + 后台本地化），v-html 渲染前必须净化（存储型 XSS 面）
+function sanitizeHtml(html) {
+  return DOMPurify.sanitize(html || '', { USE_PROFILES: { html: true } });
+}
 import { isLocalNetworkBlocked } from '../services/errorText.js';
 import AppModal from './AppModal.vue';
 import AppCard from './AppCard.vue';
@@ -359,6 +365,10 @@ const showSkeleton = computed(
 const runtimeInstallCommand = RUNTIME_INSTALL_COMMAND;
 
 async function loadApp() {
+  // 离开详情页时 vue-router 会先更新路由再卸载组件，watch 以 undefined 触发一次；
+  // 不拦截会请求 /appstream/undefined 并污染访问统计
+  if (!appId.value) return;
+
   // 换应用时重置图片加载失败状态与运行状态
   iconFailed.value = false;
   isRunning.value = false;
@@ -368,8 +378,12 @@ async function loadApp() {
 
   // 自建应用列表与详情并行加载（不阻塞详情渲染）；
   // 详情 404 时才等列表结果：命中则渲染自建应用兜底视图，未命中走 404 页
+  // finally 带当前 id 校验：应用 A 的请求先返回时不能提前放行应用 B 的骨架屏（会闪 404）
+  const currentId = appId.value;
   builderChecking.value = true;
-  const builderTask = loadBuilderApp().finally(() => { builderChecking.value = false; });
+  const builderTask = loadBuilderApp().finally(() => {
+    if (currentId === appId.value) builderChecking.value = false;
+  });
   await fetchDetail(appId.value, 'zh');
   if (errorStatus.value === 404) {
     await builderTask;
@@ -1463,7 +1477,7 @@ async function onRunClick() {
       <!-- 描述 -->
       <section v-if="app.description" class="d-flex flex-column gap-2">
         <h2 class="h6 fw-semibold mb-0">描述</h2>
-        <div class="description-content" v-html="app.description"></div>
+        <div class="description-content" v-html="sanitizeHtml(app.description)"></div>
       </section>
 
       <!-- 同作者的其他应用：说明底部按开发者检索（排除当前应用） -->
@@ -1552,7 +1566,7 @@ async function onRunClick() {
               </h3>
 
               <div class="accordion-collapse collapse" :class="{ show: openRelease === i }">
-                <div class="accordion-body release-desc" v-html="rel.description"></div>
+                <div class="accordion-body release-desc" v-html="sanitizeHtml(rel.description)"></div>
               </div>
             </template>
 

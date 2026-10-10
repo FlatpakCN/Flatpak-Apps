@@ -32,7 +32,9 @@ async function apiFetch(path, options = {}) {
   const headers = { 'Content-Type': 'application/json', ...extraHeaders };
   const token = await getAccessToken();
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(url, { ...rest, headers });
+  // 跨站（apps.flatpak.cn → api.flatpak.cn）默认不携带 Cookie；带上父域会话 Cookie，
+  // 与 Bearer 二选一生效，避免"头部显示已登录但收藏/应用集全部 401"
+  const res = await fetch(url, { ...rest, headers, credentials: 'include' });
   if (!res.ok) {
     const err = new Error(`API ${res.status}: ${res.statusText}`);
     err.status = res.status;
@@ -103,11 +105,17 @@ export async function fetchAppList(params = {}) {
  */
 export async function fetchAppstream(appId, locale = 'en', { countView = true } = {}) {
   const qs = new URLSearchParams();
-  if (locale) qs.set('locale', encodeURIComponent(locale));
+  if (locale) qs.set('locale', locale);
   if (!countView) qs.set('countView', '0');
   const query = qs.toString() ? `?${qs}` : '';
-  const data = await apiFetch(`/appstream/${encodeURIComponent(appId)}${query}`);
-  return unwrap(data, null, null);
+  const body = await apiFetch(`/appstream/${encodeURIComponent(appId)}${query}`);
+  // 业务失败（HTTP 200 + code!=0）必须抛错：静默返回 null 会让详情页整页空白且无重试入口
+  if (!body || body.code !== 0) {
+    const err = new Error(body?.message || `加载应用详情失败（${appId}）`);
+    err.status = err.status ?? null;
+    throw err;
+  }
+  return body.data ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -283,7 +291,9 @@ async function userCollectionFetch(path, options = {}) {
   const headers = { 'Content-Type': 'application/json', ...options.headers };
   const token = await getAccessToken();
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${base}${prefix}${path}`, { ...options, headers });
+  // 跨站部署下默认不携带 Cookie：本地无 Logto 会话但父域 Cookie 有效时，
+  // 不带 credentials 的请求会全部 401（Comments.vue 的提交早已是 include，此处对齐）
+  const res = await fetch(`${base}${prefix}${path}`, { ...options, headers, credentials: 'include' });
   let body = null;
   try {
     body = await res.json();
