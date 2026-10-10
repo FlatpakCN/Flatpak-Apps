@@ -12,6 +12,9 @@ import { fetchVersion } from './runtimeApi.js';
 /** 最低兼容版本：低于此版本提示更新（安装范围/提权能力自该版本引入） */
 export const MIN_RUNTIME_VERSION = '0.2.0';
 
+/** 一键安装所需的最低运行时版本：低于它隐藏详情页一键安装按钮，回退手动安装 */
+export const MIN_INSTALL_VERSION = '0.3.0';
+
 /** 解析 "v0.2.1-beta.1" → [0, 2, 1]（忽略前缀与预发布段；解析失败返回 null） */
 export function parseVersion(v) {
   if (!v || typeof v !== 'string') return null;
@@ -45,6 +48,28 @@ export const runtimeVersionState = computed(() => detected.value);
 /** 运行时是否低于最低兼容版本（true 时全局横幅提示更新） */
 export const runtimeOutdated = computed(() => detected.value.status === 'outdated');
 
+/** 一键安装是否可用（运行时 ≥ MIN_INSTALL_VERSION）。
+ *  版本未知/无法解析时不限制——检测失败不应误伤可用功能，未连接场景由连接状态另行处理 */
+export const installSupported = computed(() => {
+  const gte = versionGte(detected.value.version, MIN_INSTALL_VERSION);
+  return gte === null ? true : gte;
+});
+
+/** 用已获取的 /api/version 结果更新检测状态（调用方已请求过版本接口时复用，避免重复请求）
+ *  @param {{version?: string, flatpak_version?: string}} info */
+export function applyRuntimeVersion(info) {
+  const version = info?.version || '';
+  // 后端返回形如 "Flatpak 1.18.2"，去掉前缀避免展示时重复
+  const flatpakVersion = (info?.flatpak_version || '').replace(/^Flatpak\s*/i, '');
+  const gte = versionGte(version, MIN_RUNTIME_VERSION);
+  detected.value = {
+    status: gte === null ? 'undetectable' : gte ? 'ok' : 'outdated',
+    version,
+    flatpakVersion,
+    error: '',
+  };
+}
+
 /** 执行检测：只读 /api/version，不抛错（失败归为 undetectable，不打扰用户） */
 export async function checkRuntimeVersion() {
   detected.value = {
@@ -55,16 +80,7 @@ export async function checkRuntimeVersion() {
   };
   try {
     const info = await fetchVersion();
-    const version = info?.version || '';
-    // 后端返回形如 "Flatpak 1.18.2"，去掉前缀避免展示时重复
-    const flatpakVersion = (info?.flatpak_version || '').replace(/^Flatpak\s*/i, '');
-    const gte = versionGte(version, MIN_RUNTIME_VERSION);
-    detected.value = {
-      status: gte === null ? 'undetectable' : gte ? 'ok' : 'outdated',
-      version,
-      flatpakVersion,
-      error: '',
-    };
+    applyRuntimeVersion(info);
   } catch (e) {
     // 服务未连接时不提示版本问题（连接状态由浮动按钮/管理页负责）
     detected.value = {

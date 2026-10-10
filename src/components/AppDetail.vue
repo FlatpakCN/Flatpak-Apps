@@ -18,6 +18,7 @@ import {
 } from '../services/api.js';
 import { useTaskMonitor } from '../composables/useTaskMonitor.js';
 import { RUNTIME_INSTALL_COMMAND, RUNTIME_REPO_URL } from '../services/runtimeStatus.js';
+import { runtimeVersionState, installSupported, applyRuntimeVersion, MIN_INSTALL_VERSION } from '../services/runtimeVersion.js';
 import DOMPurify from 'dompurify';
 
 // 应用描述/版本说明是原始 HTML（Flathub 上游 + 后台本地化），v-html 渲染前必须净化（存储型 XSS 面）
@@ -444,10 +445,12 @@ async function resolveRuntimeStatus() {
     runtimeBlocked.value = (await isLocalNetworkBlocked()) === true;
     return;
   }
-  // 连接后取服务能力：是否以 root 运行（决定系统级安装是否需要提权）
+  // 连接后取服务能力：是否以 root 运行（决定系统级安装是否需要提权）；
+  // 同时更新共享版本状态（一键安装按版本 ≥ 0.3.0 开放）
   try {
     const version = await fetchVersion();
     runtimePrivileged.value = !!version?.privileged;
+    applyRuntimeVersion(version);
   } catch {
     runtimePrivileged.value = false;
   }
@@ -739,8 +742,9 @@ function expandRelease(index) {
 }
 
 async function onInstallClick() {
-  // 未连接运行时时，直接打开手动安装对话框
-  if (!connectionOk.value) {
+  // 未连接运行时，或运行时版本过低（一键安装需 ≥ 0.3.0）：直接打开手动安装对话框。
+  // 已安装时例外——低版本运行时仍允许卸载
+  if (!connectionOk.value || (!installSupported.value && !isInstalled.value)) {
     commandDialogOpen.value = true;
     return;
   }
@@ -1200,18 +1204,30 @@ async function onRunClick() {
           <!-- 已连接但未安装：点击安装后在弹窗内选择安装源与范围 -->
           <template v-else-if="connectionOk">
             <div class="d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2 flex-shrink-0">
+              <!-- 运行时版本 ≥ 0.3.0：一键安装 -->
+              <template v-if="installSupported">
+                <button
+                  type="button"
+                  class="btn btn-primary"
+                  :disabled="taskState.running"
+                  @click="onInstallClick"
+                >
+                  <span v-if="taskState.loading" class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+                  {{ installLabel }}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-link text-decoration-none"
+                  @click="commandDialogOpen = true"
+                >
+                  手动安装
+                </button>
+              </template>
+              <!-- 低版本运行时（< 0.3.0）：隐藏一键安装，仅手动安装 -->
               <button
+                v-else
                 type="button"
                 class="btn btn-primary"
-                :disabled="taskState.running"
-                @click="onInstallClick"
-              >
-                <span v-if="taskState.loading" class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
-                {{ installLabel }}
-              </button>
-              <button
-                type="button"
-                class="btn btn-link text-decoration-none"
                 @click="commandDialogOpen = true"
               >
                 手动安装
@@ -1615,6 +1631,14 @@ async function onRunClick() {
         <a href="https://flatpak.cn/distro" target="_blank" rel="noopener">设置指南</a>
         进行操作
       </p>
+
+      <!-- 运行时版本过低：说明一键安装被隐藏的原因并给出更新入口 -->
+      <div v-if="!installSupported" class="alert alert-warning py-2 small" role="alert">
+        <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
+        当前 FlatpakCN 服务版本较低{{ runtimeVersionState.version ? `（v${runtimeVersionState.version}）` : '' }}，
+        一键安装需要 v{{ MIN_INSTALL_VERSION }} 及以上，已切换为手动安装。
+        可<a :href="RUNTIME_REPO_URL" target="_blank" rel="noopener">更新 FlatpakCN 服务</a>后使用一键安装。
+      </div>
 
       <div class="d-flex flex-column gap-3">
         <!-- 自建应用：首次安装前先添加 flatpak-cn 软件源（导入公钥 + remote-add） -->
