@@ -6,7 +6,7 @@ import AppCard from './AppCard.vue';
 import AppCardSkeleton from './AppCardSkeleton.vue';
 import AppSetCard from './AppSetCard.vue';
 import DailyPickCard from './DailyPickCard.vue';
-import { fetchCollection, fetchDailyPick, fetchAppCollections, fetchRankedApps, fetchBuilderApps, builderIconUrl } from '../services/api.js';
+import { fetchCollection, fetchDailyPick, fetchAppCollections, fetchRankedApps } from '../services/api.js';
 import { useHorizontalScrollHint } from '../composables/useHorizontalScrollHint.js';
 import { firstCategoryLabel } from '../services/categories.js';
 import { saveScrollPosition, getScrollPosition, getMainContentEl } from '../services/scrollMemory.js';
@@ -38,31 +38,13 @@ const TABS = [
   { value: 'update', label: '最近更新', icon: 'bi-clock-history' },
   { value: 'mobile', label: '移动应用', icon: 'bi-phone' },
   { value: 'domestic', label: '国产应用', icon: 'bi-flag' },
-  { value: 'builder', label: '自建应用', icon: 'bi-hammer' },
 ];
 
-/** 全部合法 tab 值（builder 不在 TYPE_MAP：它不是收藏集，数据源为构建流水线接口） */
+/** 全部合法 tab 值 */
 const TAB_VALUES = new Set(TABS.map((t) => t.value));
 
-/** 无分页数据的 tab：访问统计排行（hot/trending）与自建应用列表（builder），一次性返回 */
-const NO_PAGINATION_TABS = new Set(['hot', 'trending', 'builder']);
-
-/** 自建应用条目 → AppCard 展示字段（与普通应用卡片同结构：名称/简介/开发者/分类/推荐，
- *  图标取流水线上传的静态资源）。name/summary/developer/categories/is_recommended
- *  均来自后端合并的库内字段（管理员在字段弹窗里保存），未填写时名称回退包名。
- *  版本/架构/格式不在卡片展示，由应用详情页的构建信息徽标呈现 */
-function mapBuilderApp(b) {
-  return {
-    app_id: b.app_id,
-    name: b.name,
-    summary: b.summary || '',
-    icon: builderIconUrl(b),
-    developer_name: b.developer_name || '',
-    categories: b.categories || [],
-    is_recommended: !!b.is_recommended,
-    is_builder: true,
-  };
-}
+/** 无分页数据的 tab：访问统计排行（hot/trending）一次性返回 */
+const NO_PAGINATION_TABS = new Set(['hot', 'trending']);
 
 const PAGE_SIZE = 12; // 3 列 × 4 行
 
@@ -132,13 +114,6 @@ async function loadApps(page, append = false) {
         console.warn('访问统计排行不可用，回退收藏集', e?.message);
         list = null;
       }
-    } else if (activeTab.value === 'builder') {
-      // 自建应用：构建流水线接口一次性返回，无分页
-      if (append) {
-        currentPage.value = page;
-        return;
-      }
-      list = (await fetchBuilderApps()).map(mapBuilderApp);
     }
     if (!list) {
       list = await fetchCollection(TYPE_MAP[activeTab.value], page, PAGE_SIZE);
@@ -227,16 +202,8 @@ async function loadRange(start, end) {
   if (apps.value.length === 0) loading.value = true;
   else loadingMore.value = true;
   try {
-    // 无分页数据的 tab（访问统计排行、自建应用）：只加载第 1 页
+    // 无分页数据的 tab（访问统计排行）：只加载第 1 页
     if (NO_PAGINATION_TABS.has(activeTab.value)) {
-      if (activeTab.value === 'builder') {
-        const list = (await fetchBuilderApps()).map(mapBuilderApp);
-        if (list.length > 0) await preloadIcons(list);
-        if (current !== loadSeq) return;
-        apps.value = list;
-        currentPage.value = 1;
-        return;
-      }
       try {
         const ranked = await fetchRankedApps(activeTab.value, 24);
         const list = (ranked.list || []).map((a) => ({ ...a, app_id: a.app_id || a.id }));
@@ -411,9 +378,7 @@ onActivated(() => {
 
       <div v-else-if="apps.length === 0" class="empty-state text-center py-5">
         <i class="bi bi-grid-3x3-gap empty-icon d-block mb-2" aria-hidden="true"></i>
-        <p class="mb-0">
-          {{ activeTab === 'builder' ? '暂无自建应用，构建完成并通过测试后会显示在这里' : '该分类下暂无应用' }}
-        </p>
+        <p class="mb-0">该分类下暂无应用</p>
       </div>
 
       <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-3 g-3">
