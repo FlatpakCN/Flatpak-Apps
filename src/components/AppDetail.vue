@@ -153,6 +153,98 @@ function loginForCollections() {
 /** 是否为「应用不存在」的 404（区别于网络/服务器错误） */
 const isNotFound = computed(() => errorStatus.value === 404);
 
+/** 404 页操作：用 app ID 作关键词去搜索，或返回首页 */
+function goSearch() {
+  router.push({ path: '/search', query: { keyword: appId.value, page: 1 } });
+}
+function goHome() {
+  router.push('/');
+}
+const connectionOk = ref(false);
+const isInstalled = ref(false);
+/** 连接失败是否因浏览器拦截本地网络请求（Chrome LNA 权限被拒），用于展示授权引导 */
+const runtimeBlocked = ref(false);
+/** 已安装应用所在的安装范围（"user"|"system"|""），卸载时携带以定位正确的安装 */
+const installedInstallation = ref('');
+const remotes = ref([]);
+
+// ===== 安装来源与系统级提权 =====
+/** 运行时服务是否以 root 运行（决定系统级安装是否需要提权密码） */
+const runtimePrivileged = ref(false);
+/** 选中的源键："名称|范围"——安装范围跟随所选源 */
+const selectedRemoteKey = ref('');
+/** 可选项：同名源可能同时存在于 system 与 user，各自是一个选项 */
+const remoteOptions = computed(() =>
+  remotes.value.map((r) => {
+    const scope = r.options?.includes('system') ? 'system' : 'user';
+    return {
+      key: `${r.name}|${scope}`,
+      name: r.name,
+      scope,
+      label: `${r.name}（${scope === 'system' ? '系统级' : '用户级'}）`,
+    };
+  }),
+);
+const selectedScope = computed(() => selectedRemoteKey.value.split('|').pop() || 'user');
+/** 所选源的名称（安装命令的 remote 参数） */
+const selectedRemoteName = computed(() => selectedRemoteKey.value.split('|')[0] || '');
+
+// 打开安装弹窗时选默认源：优先系统级 flathub，再否则第一项
+function pickDefaultRemote() {
+  if (remoteOptions.value.length === 0) {
+    selectedRemoteKey.value = '';
+    return;
+  }
+  const candidates = ['flathub|system'];
+  for (const key of candidates) {
+    const found = remoteOptions.value.find((o) => o.key === key);
+    if (found) {
+      selectedRemoteKey.value = found.key;
+      return;
+    }
+  }
+  selectedRemoteKey.value = remoteOptions.value[0].key;
+}
+/** 安装配置弹窗：step = config（选源与范围）| password（系统级提权密码） */
+const installDialogOpen = ref(false);
+const installStep = ref('config');
+/** 系统级卸载的提权密码弹窗（独立于安装弹窗） */
+const removePwdDialogOpen = ref(false);
+const pwdValue = ref('');
+const pwdError = ref('');
+const pwdVerifying = ref(false);
+const pwdInputRef = ref(null);
+
+/** 打开安装弹窗：重置到配置步骤 */
+function openInstallDialog() {
+  pwdValue.value = '';
+  pwdError.value = '';
+  installStep.value = 'config';
+  if (!remoteOptions.value.some((o) => o.key === selectedRemoteKey.value)) {
+    pickDefaultRemote();
+  }
+  installDialogOpen.value = true;
+}
+
+watch(installStep, (step) => {
+  if (step === 'password') nextTick(() => pwdInputRef.value?.focus());
+});
+
+// 全局任务监视器（模块级状态，切换页面不丢失）
+const { getReactiveState, startInstall, startRemove, resumeRunningTasks } = useTaskMonitor();
+const taskState = computed(() => getReactiveState(appId.value));
+
+// 安装/卸载按钮文案：任务进行中时同步显示状态与进度
+const installLabel = computed(() => {
+  if (!taskState.value.running) return isInstalled.value ? '卸载' : '安装';
+  return isInstalled.value
+    ? `卸载中 ${taskState.value.progress || ''}%`
+    : `安装中 ${taskState.value.progress || ''}%`;
+});
+
+const installCommand = computed(() => `flatpak install flathub ${appId.value}`);
+const runCommand = computed(() => `flatpak run ${appId.value}`);
+
 /** 运行时状态是否已确认（首次渲染要等它，避免操作区先渲染成离线态再跳成在线态） */
 const statusChecked = ref(false);
 
