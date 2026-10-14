@@ -66,7 +66,19 @@
       <div class="comments-list">
         <div v-for="comment in comments" :key="comment.id" class="comment-item">
           <div class="d-flex align-items-center gap-2 mb-1">
-            <img v-if="comment.author.avatar" :src="comment.author.avatar" alt="" class="comment-avatar">
+            <img
+              v-if="showAvatarImage(comment.author)"
+              :src="avatarUrl(comment.author.avatar)"
+              :alt="comment.author.displayName"
+              class="comment-avatar"
+              @error="avatarBroken(comment.author)"
+            >
+            <span
+              v-else
+              class="comment-avatar comment-avatar-fallback"
+              :style="{ background: avatarColor(comment.author) }"
+              aria-hidden="true"
+            >{{ avatarInitial(comment.author) }}</span>
             <span class="comment-author">{{ comment.author.displayName }}</span>
             <span v-if="comment.isPinned" class="badge rounded-pill text-bg-primary">置顶</span>
             <span class="comment-time text-body-secondary">{{ formatTime(comment.createdAt) }}</span>
@@ -81,7 +93,19 @@
           <div v-if="comment.replies.length" class="comment-replies">
             <div v-for="reply in comment.replies" :key="reply.id" class="comment-item reply">
               <div class="d-flex align-items-center gap-2 mb-1">
-                <img v-if="reply.author.avatar" :src="reply.author.avatar" alt="" class="comment-avatar">
+                <img
+                  v-if="showAvatarImage(reply.author)"
+                  :src="avatarUrl(reply.author.avatar)"
+                  :alt="reply.author.displayName"
+                  class="comment-avatar"
+                  @error="avatarBroken(reply.author)"
+                >
+                <span
+                  v-else
+                  class="comment-avatar comment-avatar-fallback"
+                  :style="{ background: avatarColor(reply.author) }"
+                  aria-hidden="true"
+                >{{ avatarInitial(reply.author) }}</span>
                 <span class="comment-author">{{ reply.author.displayName }}</span>
                 <span class="comment-time text-body-secondary">{{ formatTime(reply.createdAt) }}</span>
               </div>
@@ -163,8 +187,42 @@
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { snackbar } from '../services/toast.js';
 import config from '../services/config.js';
+import { resolveUrl } from '../services/config.js';
 import { authState, signIn, ensureBackendSession } from '../services/logto.js';
 import { renderMarkdown } from '../utils/markdown.js';
+
+// ===== 头像展示 =====
+// 相对路径头像（/uploads/...）需补全 API 域名
+function avatarUrl(avatar) {
+  return resolveUrl(avatar);
+}
+
+// 无头像/加载失败时的首字占位：取显示名首个字符（emoji/中文/字母均可）
+function avatarInitial(author) {
+  const name = String(author?.displayName || author?.username || '?').trim();
+  return [...name][0] || '?';
+}
+
+// 占位背景色：按 user id 稳定散列到一组品牌友好色（同一用户永远同色）
+const AVATAR_PALETTE = [
+  '#4f6ef7', '#00a2ae', '#7c5cd6', '#e0699e', '#d9822b',
+  '#4caf7d', '#5b8def', '#c25e5e', '#8a8f3a', '#3aa4c9',
+];
+function avatarColor(author) {
+  const id = Number(author?.id) || 0;
+  return AVATAR_PALETTE[Math.abs(id) % AVATAR_PALETTE.length];
+}
+
+// 头像图加载失败的记录（按 author.id），失败后回退首字占位
+const brokenAvatars = ref(new Set());
+function avatarBroken(author) {
+  const set = new Set(brokenAvatars.value);
+  set.add(author?.id);
+  brokenAvatars.value = set;
+}
+function showAvatarImage(author) {
+  return !!author?.avatar && !brokenAvatars.value.has(author.id);
+}
 
 const props = defineProps({
   /** 评论对象类型：distro / docs / app */
@@ -553,6 +611,18 @@ watch(() => [props.targetType, props.targetKey], load, { immediate: true });
   border-radius: 50%;
   object-fit: cover;
   flex-shrink: 0;
+}
+
+/* 无头像用户的首字占位（颜色按用户 id 稳定分配） */
+.comment-avatar-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
 }
 
 .comment-time {
