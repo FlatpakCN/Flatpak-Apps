@@ -80,6 +80,7 @@
               aria-hidden="true"
             >{{ avatarInitial(comment.author) }}</span>
             <span class="comment-author">{{ comment.author.displayName }}</span>
+            <span v-if="comment.author.isAdmin" class="comment-admin-badge">管理员</span>
             <span v-if="comment.isPinned" class="badge rounded-pill text-bg-primary">置顶</span>
             <span class="comment-time text-body-secondary">{{ formatTime(comment.createdAt) }}</span>
           </div>
@@ -107,6 +108,7 @@
                   aria-hidden="true"
                 >{{ avatarInitial(reply.author) }}</span>
                 <span class="comment-author">{{ reply.author.displayName }}</span>
+                <span v-if="reply.author.isAdmin" class="comment-admin-badge">管理员</span>
                 <span class="comment-time text-body-secondary">{{ formatTime(reply.createdAt) }}</span>
               </div>
               <div class="comment-content markdown-body" v-html="renderMarkdown(reply.content)"></div>
@@ -606,8 +608,8 @@ watch(() => [props.targetType, props.targetKey], load, { immediate: true });
 
 /* 评论者头像（跟随 Jumbotron 账号资料） */
 .comment-avatar {
-  width: 22px;
-  height: 22px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   object-fit: cover;
   flex-shrink: 0;
@@ -619,10 +621,22 @@ watch(() => [props.targetType, props.targetKey], load, { immediate: true });
   align-items: center;
   justify-content: center;
   color: #fff;
-  font-size: 0.72rem;
+  font-size: 0.95rem;
   font-weight: 600;
   line-height: 1;
   user-select: none;
+}
+
+/* 管理员徽标（昵称后） */
+.comment-admin-badge {
+  font-size: 0.7rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  color: #b8860b;
+  background: rgba(255, 193, 7, 0.18);
+  border: 1px solid rgba(255, 193, 7, 0.45);
+  font-weight: 600;
+  flex-shrink: 0;
 }
 
 .comment-time {
