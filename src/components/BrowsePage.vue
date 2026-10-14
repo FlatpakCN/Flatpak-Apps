@@ -43,8 +43,8 @@ const TABS = [
 /** 全部合法 tab 值 */
 const TAB_VALUES = new Set(TABS.map((t) => t.value));
 
-/** 无分页数据的 tab：访问统计排行（hot/trending）一次性返回 */
-const NO_PAGINATION_TABS = new Set(['hot', 'trending']);
+/** 无分页数据的 tab：访问统计排行（hot）一次性返回 */
+const NO_PAGINATION_TABS = new Set(['hot']);
 
 const PAGE_SIZE = 12; // 3 列 × 4 行
 
@@ -100,15 +100,16 @@ async function loadApps(page, append = false) {
   if (page === 1) loadError.value = '';
   try {
     let list;
-    // 热门 / 飙升：优先用本站访问统计排行（第 1 页），接口无数据时回退原收藏集
-    if (activeTab.value === 'hot' || activeTab.value === 'trending') {
+    // 热门：用本站访问统计排行（第 1 页），接口无数据时回退收藏集；
+    // 飙升：直接用原收藏集接口（/collection/trending）
+    if (activeTab.value === 'hot') {
       if (append) {
         // 排行无分页，无更多数据
         currentPage.value = page;
         return;
       }
       try {
-        const ranked = await fetchRankedApps(activeTab.value, 24);
+        const ranked = await fetchRankedApps('hot', 24);
         list = (ranked.list || []).map((a) => ({ ...a, app_id: a.app_id || a.id }));
       } catch (e) {
         console.warn('访问统计排行不可用，回退收藏集', e?.message);
@@ -202,10 +203,10 @@ async function loadRange(start, end) {
   if (apps.value.length === 0) loading.value = true;
   else loadingMore.value = true;
   try {
-    // 无分页数据的 tab（访问统计排行）：只加载第 1 页
+    // 无分页数据的 tab（热门访问统计排行）：只加载第 1 页
     if (NO_PAGINATION_TABS.has(activeTab.value)) {
       try {
-        const ranked = await fetchRankedApps(activeTab.value, 24);
+        const ranked = await fetchRankedApps('hot', 24);
         const list = (ranked.list || []).map((a) => ({ ...a, app_id: a.app_id || a.id }));
         if (list.length > 0) await preloadIcons(list);
         if (current !== loadSeq) return;
