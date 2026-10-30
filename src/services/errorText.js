@@ -46,10 +46,11 @@ export function friendlyErrorMessage(e, fallback = '操作失败') {
   }
 
   // —— 按状态码 ——
-  if (code === 401) return '未授权访问，请检查服务配置';
+  if (code === 401) return '缺少访问凭证或凭证无效，请在「设置 → 访问凭证」中填写 FlatpakCN 服务凭证';
   if (code === 403) return '没有执行此操作的权限';
   if (code === 404) return `${fallback}：未找到对应的应用或仓库`;
   if (code === 409) return `${fallback}：存在冲突，请先处理相关应用`;
+  if (code === 503) return '服务繁忙，请稍后重试';
   if (typeof code === 'number' && code >= 500) return `${fallback}：服务异常，请稍后重试`;
 
   // —— 常见 flatpak / 后端错误关键字 ——

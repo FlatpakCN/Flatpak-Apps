@@ -6,14 +6,18 @@
  * 可在管理页面设置中修改
  */
 
-import config from './config.js';
+import {
+  authHeaders,
+  getRuntimeBase,
+  markAuthUnauthorized,
+} from './runtimeAuth.js';
 
 /**
  * 获取运行时服务的 base URL
  * 优先使用 localStorage 中设置的 runtime API 地址，否则回退到 http://127.0.0.1:52013
  */
 function getBase() {
-  return localStorage.getItem('runtime_api_base') || 'http://127.0.0.1:52013';
+  return getRuntimeBase();
 }
 
 /**
@@ -35,14 +39,24 @@ async function runtimeFetch(path, options = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...options.headers },
     ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders(),
+      ...options.headers,
+    },
     signal: controller.signal,
   }).finally(() => clearTimeout(timer));
   let body = null;
   try {
     body = await res.json();
   } catch {
+    if (res.status === 401) {
+      markAuthUnauthorized();
+      const err = new Error('缺少访问凭证或凭证无效');
+      err.code = 401;
+      throw err;
+    }
     // 空/非 JSON 响应（旧版运行时的 404 空 body、网关错误页等）时给出可读错误
     throw new Error(`请求失败 (${res.status}${res.statusText ? ` ${res.statusText}` : ''})`);
   }
@@ -51,6 +65,8 @@ async function runtimeFetch(path, options = {}) {
     // 附上错误码与附加数据（如 409 时的已安装应用列表），便于调用方弹确认框
     const err = new Error(msg);
     err.code = body.error?.code ?? res.status;
+    if (err.code === 401) markAuthUnauthorized();
+    if (body.error?.reason) err.reason = body.error.reason;
     if (body.error?.installed_apps) err.installedApps = body.error.installed_apps;
     throw err;
   }
@@ -197,27 +213,6 @@ export async function runApp(appId, args = []) {
   });
 }
 
-/**
- * 正在运行的应用沙箱列表
- * GET /api/ps
- * @returns {Promise<{instances: Array<{app_id: string, pid: number|null}>, count: number}>}
- */
-export async function fetchRunningApps() {
-  return runtimeFetch('/api/ps', { method: 'GET' });
-}
-
-/**
- * 强制退出正在运行的应用（flatpak kill）
- * POST /api/kill
- * @param {string} appId
- */
-export async function killApp(appId) {
-  return runtimeFetch('/api/kill', {
-    method: 'POST',
-    body: JSON.stringify({ app_id: appId }),
-  });
-}
-
 // ===========================================================================
 // 用户数据管理（~/.var/app/<app-id>）
 // ===========================================================================
@@ -225,7 +220,7 @@ export async function killApp(appId) {
 /**
  * 列出全部用户数据目录（前端与已安装清单比对可找出孤儿数据）
  * GET /api/user-data
- * @returns {Promise<Array<{app_id: string, size_bytes: number}>>}
+ * @returns {Promise<{entries: Array<{app_id: string, size_bytes: number}>, count: number}>}
  */
 export async function fetchUserData() {
   return runtimeFetch('/api/user-data', { method: 'GET' });
@@ -496,4 +491,13 @@ export async function fetchTasks(limit = 50) {
  */
 export async function cancelTask(taskId) {
   return runtimeFetch(`/api/tasks/${encodeURIComponent(taskId)}/cancel`, { method: 'POST' });
+}
+
+/**
+ * 清理已结束的任务（保留排队中/运行中的任务）
+ * POST /api/tasks/cleanup
+ * @returns {Promise<{cleaned: number}>}
+ */
+export async function cleanupFinishedTasks() {
+  return runtimeFetch('/api/tasks/cleanup', { method: 'POST' });
 }

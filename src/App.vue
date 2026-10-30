@@ -23,6 +23,17 @@ import {
   stopRuntimePolling,
   useRuntimeStatus,
 } from './services/runtimeStatus.js';
+import {
+  cleanupFinishedTasks,
+  fetchTasks as fetchTaskList,
+  cancelTask as cancelRuntimeTask,
+  fetchTaskDetail,
+} from './services/runtimeApi.js';
+import {
+  authState as runtimeAuthState,
+  buildRuntimeWsUrl,
+} from './services/runtimeAuth.js';
+import { friendlyErrorMessage } from './services/errorText.js';
 import ToastHost from './components/ToastHost.vue';
 import DialogHost from './components/DialogHost.vue';
 import GlobalSearch from './components/GlobalSearch.vue';
@@ -249,17 +260,25 @@ onUnmounted(() => {
 // ===== 运行时状态（共享状态，见 services/runtimeStatus.js）=====
 const connectionStatus = useRuntimeStatus();
 const checkConnection = checkRuntime;
-const getApiBase = () => localStorage.getItem('runtime_api_base') || 'http://127.0.0.1:52013';
 
-/** 顶部导航栏内的状态按钮配色（蓝底上用浅色描边；版本过旧用橙黄，未连接用红色） */
+/** 服务在线但凭证缺失/失效：本地接口全部会被 401 拒绝 */
+const authIssue = computed(
+  () =>
+    connectionStatus.value.ok &&
+    (runtimeAuthState.status === 'missing' || runtimeAuthState.status === 'invalid'),
+);
+
+/** 顶部导航栏内的状态按钮配色（蓝底上用浅色描边；版本过旧/需凭证用橙黄，未连接用红色） */
 const statusButtonClass = computed(() => {
   if (connectionStatus.value.checking) return 'btn-outline-light';
+  if (authIssue.value) return 'btn-warning';
   if (runtimeVersionState.value.status === 'outdated') return 'btn-warning';
   return connectionStatus.value.ok ? 'btn-success' : 'btn-danger';
 });
 
 const statusIconName = computed(() => {
   if (connectionStatus.value.checking) return 'bi-arrow-repeat';
+  if (authIssue.value) return 'bi-key-fill';
   if (runtimeVersionState.value.status === 'outdated') return 'bi-exclamation-triangle-fill';
   return connectionStatus.value.ok ? 'bi-check-circle-fill' : 'bi-wifi-off';
 });
@@ -267,6 +286,11 @@ const statusIconName = computed(() => {
 /** 悬停提示用的完整描述 */
 const statusText = computed(() => {
   if (connectionStatus.value.checking) return '正在连接 FlatpakCN 服务...';
+  if (authIssue.value) {
+    return runtimeAuthState.status === 'invalid'
+      ? 'FlatpakCN 服务访问凭证无效，点击重新配置'
+      : 'FlatpakCN 服务需要访问凭证，点击查看配置方式';
+  }
   if (
     runtimeVersionState.value.status === 'outdated' &&
     connectionStatus.value.ok
@@ -279,6 +303,7 @@ const statusText = computed(() => {
 /** 按钮上的短文案 */
 const statusLabel = computed(() => {
   if (connectionStatus.value.checking) return '连接中';
+  if (authIssue.value) return '需凭证';
   if (
     connectionStatus.value.ok &&
     runtimeVersionState.value.status === 'outdated'
@@ -306,13 +331,10 @@ async function fetchTasks(showSpinner = false) {
   if (!connectionStatus.value.ok) return;
   if (showSpinner) tasksLoading.value = true;
   try {
-    const res = await fetch(`${getApiBase()}/api/tasks?limit=50`);
-    const body = await res.json();
-    if (body.success) {
-      tasks.value = body.data || [];
-    }
+    const data = await fetchTaskList(50);
+    tasks.value = Array.isArray(data) ? data : (data.tasks ?? []);
   } catch {
-    // 静默
+    // 静默（凭证缺失时由全局状态提示）
   } finally {
     if (showSpinner) tasksLoading.value = false;
   }
@@ -330,19 +352,14 @@ function openStatusDialog() {
 async function cleanupTasks() {
   if (!connectionStatus.value.ok) return;
   try {
-    const res = await fetch(`${getApiBase()}/api/tasks/cleanup`, {
-      method: 'POST',
+    const data = await cleanupFinishedTasks();
+    const cleaned = data?.cleaned ?? 0;
+    snackbar({
+      message: cleaned > 0 ? `已清理 ${cleaned} 个已结束任务` : '没有需要清理的任务',
+      placement: 'bottom',
     });
-    const body = await res.json();
-    if (body.success) {
-      const cleaned = body.data?.cleaned ?? 0;
-      snackbar({
-        message: cleaned > 0 ? `已清理 ${cleaned} 个已结束任务` : '没有需要清理的任务',
-        placement: 'bottom',
-      });
-    }
-  } catch {
-    snackbar({ message: '清理任务失败', placement: 'bottom' });
+  } catch (e) {
+    snackbar({ message: friendlyErrorMessage(e, '清理任务失败'), placement: 'bottom' });
   } finally {
     fetchTasks();
   }
@@ -352,20 +369,13 @@ async function cleanupTasks() {
 async function cancelTaskItem(task) {
   if (!connectionStatus.value.ok || !task) return;
   try {
-    const res = await fetch(`${getApiBase()}/api/tasks/${encodeURIComponent(task.id)}/cancel`, {
-      method: 'POST',
+    const data = await cancelRuntimeTask(task.id);
+    snackbar({
+      message: data?.status === 'cancelled' ? '任务已取消' : '取消成功',
+      placement: 'bottom',
     });
-    const body = await res.json();
-    if (body.success) {
-      snackbar({
-        message: body.data?.status === 'cancelled' ? '任务已取消' : '取消成功',
-        placement: 'bottom',
-      });
-    } else {
-      snackbar({ message: body.error || '取消失败', placement: 'bottom' });
-    }
-  } catch {
-    snackbar({ message: '取消失败：无法连接 FlatpakCN 服务', placement: 'bottom' });
+  } catch (e) {
+    snackbar({ message: friendlyErrorMessage(e, '取消任务失败'), placement: 'bottom' });
   } finally {
     fetchTasks();
   }
@@ -484,9 +494,7 @@ async function openTaskTerminal(task) {
   const st = (task.status || '').toLowerCase();
   if (st !== 'pending' && st !== 'running') {
     try {
-      const res = await fetch(`${getApiBase()}/api/tasks/${encodeURIComponent(task.id)}`);
-      const body = await res.json();
-      const detail = body.data || {};
+      const detail = (await fetchTaskDetail(task.id)) || {};
       const stdout = detail.stdout || '';
       const stderr = detail.stderr || '';
       if (stdout) termWrite(stdout);
@@ -495,13 +503,17 @@ async function openTaskTerminal(task) {
         termWrite('（该任务没有日志输出）\r\n');
       }
     } catch (e) {
-      termWrite(`[错误] 获取日志失败: ${e.message}\r\n`);
+      termWrite(`[错误] 获取日志失败: ${friendlyErrorMessage(e, '获取日志失败')}\r\n`);
     }
     return;
   }
 
-  const base = getApiBase().replace(/^http/, 'ws');
-  const wsUrl = `${base}/api/tasks/${encodeURIComponent(task.id)}/ws`;
+  if (authIssue.value) {
+    termWrite('\x1b[31m[错误] 需要访问凭证：请到「设置 → 访问凭证」填写 FlatpakCN 服务凭证后再查看实时日志\x1b[0m\r\n');
+    return;
+  }
+
+  const wsUrl = buildRuntimeWsUrl(`/api/tasks/${encodeURIComponent(task.id)}/ws`);
   // 本次会话已展示的输出字节数（task_state 历史 + task_update 增量），
   // task_final 携带的是完整 stdout/stderr，只补结尾增量，避免整段日志重复输出
   let shownLen = 0;
@@ -807,8 +819,28 @@ onUnmounted(() => {
         </template>
       </div>
 
+      <!-- 服务在线但凭证缺失/失效：功能接口全部 401 -->
+      <div v-if="authIssue" class="mt-3 p-3 rounded-3 bg-warning-subtle">
+        <p class="fw-medium mb-1">
+          <i class="bi bi-key-fill me-1" aria-hidden="true"></i>
+          {{ runtimeAuthState.status === 'invalid' ? '访问凭证无效' : '需要访问凭证' }}
+        </p>
+        <p class="small text-body-secondary mb-2">
+          FlatpakCN 服务已启用访问认证。在终端执行
+          <code>sudo cat /var/lib/flatpakcn/token</code>
+          获取凭证，然后到设置页保存。
+        </p>
+        <router-link
+          class="btn btn-sm btn-primary"
+          to="/manage/settings"
+          @click="statusDialog = false"
+        >
+          前往设置
+        </router-link>
+      </div>
+
       <!-- 任务列表（超出抽屉可视高度时内部滚动） -->
-      <div v-if="connectionStatus.ok" class="mt-3 task-queue-scroll">
+      <div v-if="connectionStatus.ok && !authIssue" class="mt-3 task-queue-scroll">
         <div class="d-flex align-items-center gap-2 border-top pt-3 mb-2">
           <span class="fw-medium">任务队列</span>
           <span v-if="tasks.length" class="small text-body-secondary">共 {{ tasks.length }} 个</span>
@@ -887,6 +919,9 @@ onUnmounted(() => {
       </div>
 
       <!-- 未连接时提示 -->
+      <div v-else-if="connectionStatus.ok" class="text-center text-body-secondary py-4">
+        <p class="mb-0">配置访问凭证后可查看任务进度</p>
+      </div>
       <div v-else class="text-center text-body-secondary py-4">
         <p class="mb-0">连接 FlatpakCN 服务后可查看任务进度</p>
       </div>

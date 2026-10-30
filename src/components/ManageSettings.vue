@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch, onMounted } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import config, {
   DEFAULT_RUNTIME_API_BASE,
   setTheme,
@@ -10,13 +10,23 @@ import {
   runtimeVersionState,
   MIN_RUNTIME_VERSION,
 } from '../services/runtimeVersion.js';
+import { checkRuntime } from '../services/runtimeStatus.js';
+import {
+  authState as runtimeAuthState,
+  getRuntimeToken,
+  markAuthUnknown,
+  probeRuntimeAuth,
+  setRuntimeToken,
+} from '../services/runtimeAuth.js';
 
 import AppModal from './AppModal.vue';
 import { fetchPlatform, submitFlatpakPlatformTask, fetchTaskDetail } from '../services/runtimeApi.js';
 import { snackbar } from '../services/toast.js';
+import { friendlyErrorMessage } from '../services/errorText.js';
 
 // ===== Flatpak 平台（系统 flatpak 本体）=====
 const platform = ref(null); // { installed, flatpak_version, package_manager }
+const platformError = ref('');
 const platformBusy = ref(false);
 const platformProgress = ref(0);
 const platformPwdOpen = ref(false);
@@ -26,10 +36,12 @@ const platformAction = ref('install');
 let platformPoller = null;
 
 async function loadPlatform() {
+  platformError.value = '';
   try {
     platform.value = await fetchPlatform();
-  } catch {
+  } catch (e) {
     platform.value = null;
+    platformError.value = friendlyErrorMessage(e, '无法获取平台状态');
   }
 }
 
@@ -80,6 +92,8 @@ onMounted(() => {
   // 进入设置页时刷新检测结果（服务连接状态决定平台/版本区块是否显示）
   checkRuntimeVersion();
   loadPlatform();
+  // 健康检查是公开接口，凭证状态需要单独探测
+  probeRuntimeAuth();
 });
 
 // 运行时 API 地址
@@ -89,6 +103,81 @@ const runtimeApiUrl = ref(localStorage.getItem('runtime_api_base') || DEFAULT_RU
 watch(runtimeApiUrl, (val) => {
   setRuntimeBase(val);
 });
+
+// ===== 访问凭证（服务 0.3 起除 health/version 外均要求 Bearer）=====
+const tokenInput = ref('');
+const tokenVisible = ref(false);
+const tokenBusy = ref(false);
+const tokenSaved = ref(!!getRuntimeToken());
+const tokenMessage = ref('');
+const tokenError = ref(false);
+
+function maskToken(token) {
+  if (!token) return '';
+  if (token.length <= 10) return `${token.slice(0, 2)}…${token.slice(-2)}`;
+  return `${token.slice(0, 6)}…${token.slice(-4)}`;
+}
+
+const maskedToken = computed(() => (tokenSaved.value ? maskToken(getRuntimeToken()) : ''));
+
+const authStatusText = computed(() => {
+  switch (runtimeAuthState.status) {
+    case 'ok':
+      return tokenSaved.value ? '凭证有效' : '已授权（服务未要求凭证）';
+    case 'missing':
+      return '未配置（服务要求凭证）';
+    case 'invalid':
+      return '凭证无效';
+    default:
+      return '未检测';
+  }
+});
+
+const authStatusClass = computed(() => {
+  if (runtimeAuthState.status === 'ok') return 'text-success-emphasis bg-success-subtle';
+  if (runtimeAuthState.status === 'missing') return 'text-warning-emphasis bg-warning-subtle';
+  if (runtimeAuthState.status === 'invalid') return 'text-danger-emphasis bg-danger-subtle';
+  return 'text-body-secondary bg-body-tertiary';
+});
+
+async function saveToken() {
+  const candidate = tokenInput.value.trim();
+  if (!candidate) {
+    tokenError.value = true;
+    tokenMessage.value = '请输入访问凭证';
+    return;
+  }
+  tokenBusy.value = true;
+  tokenMessage.value = '';
+  const status = await probeRuntimeAuth(candidate);
+  tokenBusy.value = false;
+  if (status === 'ok') {
+    setRuntimeToken(candidate);
+    tokenSaved.value = true;
+    tokenInput.value = '';
+    tokenError.value = false;
+    tokenMessage.value = '凭证有效，已保存';
+    await checkRuntime({ immediate: true });
+    await loadPlatform();
+    snackbar({ message: '访问凭证已保存', placement: 'bottom' });
+  } else if (status === 'invalid') {
+    tokenError.value = true;
+    tokenMessage.value = '凭证无效，请检查后重试';
+  } else {
+    tokenError.value = true;
+    tokenMessage.value = '无法连接 FlatpakCN 服务，请确认服务已启动且地址正确';
+  }
+}
+
+async function clearToken() {
+  setRuntimeToken('');
+  tokenSaved.value = false;
+  tokenInput.value = '';
+  tokenError.value = false;
+  tokenMessage.value = '已清除访问凭证';
+  markAuthUnknown();
+  await checkRuntime({ immediate: true });
+}
 
 // 主题模式选项
 const themeOptions = [
@@ -113,6 +202,12 @@ function resetAll() {
   resetConfirm.value = false;
   runtimeApiUrl.value = DEFAULT_RUNTIME_API_BASE;
   setRuntimeBase(runtimeApiUrl.value);
+  setRuntimeToken('');
+  tokenSaved.value = false;
+  tokenInput.value = '';
+  tokenMessage.value = '';
+  tokenError.value = false;
+  markAuthUnknown();
   setTheme('auto');
 }
 </script>
@@ -170,6 +265,7 @@ function resetAll() {
             未探测到受支持的包管理器（dnf / apt / pacman / zypper），无法在线安装/更新。
           </p>
         </template>
+        <p v-else-if="platformError" class="small text-warning-emphasis mb-0">{{ platformError }}</p>
         <p v-else class="small text-body-secondary mb-0">正在获取平台状态…</p>
       </div>
     </div>
@@ -230,6 +326,66 @@ function resetAll() {
           <i class="bi bi-question-circle me-1" aria-hidden="true"></i>
           未连接 FlatpakCN 服务或无法识别版本号。
         </p>
+      </div>
+    </div>
+
+    <!-- 访问凭证 -->
+    <div class="card">
+      <div class="card-body">
+        <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
+          <i class="bi bi-key" aria-hidden="true"></i>访问凭证
+        </h2>
+        <p class="text-body-secondary small mb-3">
+          新版 FlatpakCN 服务除健康检查与版本外，所有接口都要求 Bearer 凭证。
+          服务首次启动时会生成本机凭证，在终端执行
+          <code>sudo cat /var/lib/flatpakcn/token</code>
+          获取后粘贴到下方。凭证仅保存在本机浏览器中。
+        </p>
+
+        <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
+          <span class="fw-medium">当前状态</span>
+          <span class="badge rounded-pill fw-normal" :class="authStatusClass">{{ authStatusText }}</span>
+          <span v-if="maskedToken" class="small text-body-secondary font-monospace">{{ maskedToken }}</span>
+        </div>
+
+        <label class="form-label" for="runtime-token">凭证 Token</label>
+        <div class="input-group">
+          <input
+            id="runtime-token"
+            v-model="tokenInput"
+            :type="tokenVisible ? 'text' : 'password'"
+            class="form-control font-monospace"
+            placeholder="粘贴服务凭证"
+            autocomplete="off"
+            spellcheck="false"
+            @keyup.enter="saveToken"
+          />
+          <button
+            type="button"
+            class="btn btn-outline-secondary"
+            :aria-label="tokenVisible ? '隐藏凭证' : '显示凭证'"
+            @click="tokenVisible = !tokenVisible"
+          >
+            <i :class="['bi', tokenVisible ? 'bi-eye-slash' : 'bi-eye']" aria-hidden="true"></i>
+          </button>
+          <button
+            type="button"
+            class="btn btn-primary"
+            :disabled="tokenBusy || !tokenInput.trim()"
+            @click="saveToken"
+          >
+            <span v-if="tokenBusy" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+            保存并验证
+          </button>
+        </div>
+        <p v-if="tokenMessage" class="small mt-2 mb-0" :class="tokenError ? 'text-danger' : 'text-success'">
+          {{ tokenMessage }}
+        </p>
+        <div v-if="tokenSaved" class="d-flex justify-content-end mt-2">
+          <button type="button" class="btn btn-sm btn-outline-danger" @click="clearToken">
+            清除凭证
+          </button>
+        </div>
       </div>
     </div>
 

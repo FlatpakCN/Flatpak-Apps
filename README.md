@@ -59,16 +59,24 @@ npm run tauri dev  # 运行 Tauri 桌面端（需 Rust 工具链）
 
 ## 运行时依赖
 
-应用管理功能（安装、卸载、更新、运行等）依赖本机 **FlatpakCN 运行时**（默认地址 `http://127.0.0.1:52013`）。未安装时页面会提示一键安装：
+应用管理功能（安装、卸载、更新、运行等）依赖本机 **FlatpakCN 服务**（默认地址 `http://127.0.0.1:52013`）。未安装时页面会提示一键安装：
 
 ```bash
 curl -fsSL https://cnb.cool/FlatpakCN/Flatpak-Runtime/-/git/raw/master/scripts/install.sh | sudo sh
 ```
 
+服务 0.3 起除 `/api/health`、`/api/version` 外所有接口都要求 **Bearer 凭证**。凭证由服务首次启动时生成，安装脚本默认放在 `/var/lib/flatpakcn/token`：
+
+```bash
+sudo cat /var/lib/flatpakcn/token
+```
+
+将输出粘贴到本站「管理 → 设置 → 访问凭证」保存即可（仅保存在本机浏览器 localStorage）；任务日志 WebSocket 会自动以 `?token=` 携带凭证。
+
 ## API
 
 - **公共 API**：应用数据来自 `https://api.flatpak.cn`（`/api/v2`），接口约定详见 [公共API文档.md](./公共API文档.md)
-- **运行时 API**：本机管理接口 `http://127.0.0.1:52013`（健康检查、任务队列、终端日志 WebSocket）
+- **运行时 API**：本机管理接口 `http://127.0.0.1:52013`（健康检查、任务队列、终端日志 WebSocket），除健康检查与版本外均需 `Authorization: Bearer <token>`
 
 ## 部署
 

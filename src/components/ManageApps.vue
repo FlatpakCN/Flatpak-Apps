@@ -16,8 +16,6 @@ import {
   fetchUpdates,
   runApp,
   fetchAppInfo,
-  fetchRunningApps,
-  killApp,
 } from '../services/runtimeApi.js';
 import { fetchAppstreamBatch } from '../composables/useApi.js';
 import { resolveUrl } from '../services/config.js';
@@ -205,15 +203,6 @@ function appIcon(appId) {
 onMounted(() => {
   loadApps();
   maybeAutoCheckUpdates();
-  // 运行状态轮询（离线时静默失败，恢复后自动补上）
-  loadRunning();
-  runPoller = setInterval(loadRunning, RUN_POLL_INTERVAL);
-});
-
-onUnmounted(() => {
-  // 离开页面停止更新任务轮询（任务本身在后端继续执行）
-  if (updatePoller) clearInterval(updatePoller);
-  if (runPoller) clearInterval(runPoller);
 });
 
 onUnmounted(() => {
@@ -258,21 +247,6 @@ async function doRemove(app, removeData = false) {
     operatingAppId.value = '';
   }
 }
-// ============ 运行中应用（flatpak ps 轮询） ============
-/** 运行中的应用 ID 集合（每次轮询整体替换以触发更新） */
-const runningIds = ref(new Set());
-const RUN_POLL_INTERVAL = 5000;
-let runPoller = null;
-
-async function loadRunning() {
-  try {
-    const data = await fetchRunningApps();
-    runningIds.value = new Set((data.instances ?? []).map((i) => i.app_id));
-  } catch {
-    // 运行时离线等场景静默忽略，保留上一次结果
-  }
-}
-
 // ============ 运行应用 ============
 
 async function doRun(app) {
@@ -281,32 +255,12 @@ async function doRun(app) {
   operatingAppId.value = key;
   try {
     await runApp(app.app_id);
-    // 应用启动需要一点时间才会出现在 flatpak ps，延迟后刷新运行状态
-    setTimeout(loadRunning, 2500);
   } catch (e) {
     console.error('启动应用失败', e);
     snackbar({ message: friendlyErrorMessage(e, '启动应用失败'), placement: 'bottom' });
   } finally {
     operating.value = false;
     operatingAppId.value = '';
-  }
-}
-
-/** 停止（强行退出）正在运行的应用 */
-async function doStop(app) {
-  const key = appKey(app);
-  operating.value = true;
-  operatingAppId.value = key;
-  try {
-    await killApp(app.app_id);
-    snackbar({ message: `已停止：${app.name || app.app_id}`, placement: 'bottom' });
-  } catch (e) {
-    console.error('停止应用失败', e);
-    snackbar({ message: friendlyErrorMessage(e, '停止应用失败'), placement: 'bottom' });
-  } finally {
-    operating.value = false;
-    operatingAppId.value = '';
-    loadRunning();
   }
 }
 
@@ -1006,20 +960,9 @@ async function doImport() {
                 <i class="bi bi-x-lg me-1" aria-hidden="true"></i>取消
               </button>
             </div>
-            <!-- 操作按钮组：统一主题色；运行中显示「停止」（强行退出应用） -->
+            <!-- 操作按钮组：统一主题色 -->
             <div v-else class="btn-group">
               <button
-                v-if="runningIds.has(app.app_id)"
-                type="button"
-                class="btn btn-danger app-action-btn"
-                title="停止（强行退出应用）"
-                :disabled="operating"
-                @click="doStop(app)"
-              >
-                <i class="bi bi-stop-fill me-1" aria-hidden="true"></i>停止
-              </button>
-              <button
-                v-else
                 type="button"
                 class="btn btn-success app-action-btn"
                 title="运行"

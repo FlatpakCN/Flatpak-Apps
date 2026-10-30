@@ -7,6 +7,7 @@
 import { computed, ref } from 'vue';
 import { DEFAULT_RUNTIME_API_BASE } from './config.js';
 import { isLocalNetworkBlocked } from './errorText.js';
+import { markAuthUnknown, probeRuntimeAuth } from './runtimeAuth.js';
 
 /** 运行时项目仓库地址 */
 export const RUNTIME_REPO_URL = 'https://cnb.cool/FlatpakCN/Flatpak-Runtime';
@@ -56,6 +57,9 @@ export async function checkRuntime({ immediate = false } = {}) {
       } catch {
         // 版本接口失败不影响连接状态
       }
+      // 健康检查是公开接口，不能说明功能接口可用；再探测一次凭证状态，
+      // 让顶栏与任务面板能区分「在线」与「在线但需要凭证」
+      await probeRuntimeAuth();
     } else {
       consecutiveFailures += 1;
       if (immediate || consecutiveFailures >= 2) state.value.ok = false;
@@ -65,6 +69,7 @@ export async function checkRuntime({ immediate = false } = {}) {
     if (immediate || consecutiveFailures >= 2) state.value.ok = false;
   }
   state.value.checking = false;
+  if (!state.value.ok) markAuthUnknown();
   // 连接失败时判定是否因浏览器拦截本地网络请求（Chrome 本地网络访问权限被拒），
   // 判定时机与 ok 翻转为 false 一致，避免瞬时失败误报
   if (state.value.ok) {
