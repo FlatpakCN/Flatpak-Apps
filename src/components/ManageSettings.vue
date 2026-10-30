@@ -310,7 +310,7 @@ function resetAll() {
           <i class="bi bi-exclamation-triangle-fill me-1" aria-hidden="true"></i>
           版本过旧，缺少安装范围与提权能力，建议更新。
           <a
-            href="https://cnb.cool/FlatpakCN/Flatpak-Runtime"
+            href="https://cnb.cool/FlatpakCN/Flatpakcn-service"
             target="_blank"
             rel="noopener"
           >获取新版 FlatpakCN 服务</a>

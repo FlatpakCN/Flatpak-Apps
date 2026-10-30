@@ -62,7 +62,7 @@ npm run tauri dev  # 运行 Tauri 桌面端（需 Rust 工具链）
 应用管理功能（安装、卸载、更新、运行等）依赖本机 **FlatpakCN 服务**（默认地址 `http://127.0.0.1:52013`）。未安装时页面会提示一键安装：
 
 ```bash
-curl -fsSL https://cnb.cool/FlatpakCN/Flatpak-Runtime/-/git/raw/master/scripts/install.sh | sudo sh
+curl -fsSL https://cnb.cool/FlatpakCN/Flatpakcn-service/-/git/raw/master/scripts/install.sh | sudo sh
 ```
 
 服务 0.3 起除 `/api/health`、`/api/version` 外所有接口都要求 **Bearer 凭证**。凭证由服务首次启动时生成，安装脚本默认放在 `/var/lib/flatpakcn/token`：

@@ -669,7 +669,7 @@ onUnmounted(() => {
           过旧（需要 ≥ {{ MIN_RUNTIME_VERSION }}），缺少安装范围与提权能力，部分功能不可用。
         </span>
         <a
-          href="https://cnb.cool/FlatpakCN/Flatpak-Runtime"
+          href="https://cnb.cool/FlatpakCN/Flatpakcn-service"
           target="_blank"
           rel="noopener"
           class="alert-link text-nowrap"
