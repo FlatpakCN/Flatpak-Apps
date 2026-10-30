@@ -304,32 +304,40 @@ async function fetchComments(targetPage) {
   return { list: data.list || [], total: data.total || 0 };
 }
 
+// 竞态守卫：切换应用时两次 load 并发，旧应用慢响应晚到不得写成新应用的评论
+let loadSeq = 0;
+
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   page.value = 1;
   try {
     const { list, total: t } = await fetchComments(1);
+    if (seq !== loadSeq) return;
     comments.value = list;
     total.value = t;
   } catch {
+    if (seq !== loadSeq) return;
     comments.value = [];
     total.value = 0;
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
 async function loadMore() {
+  const seq = loadSeq;
   loadingMore.value = true;
   try {
     const next = page.value + 1;
     const { list } = await fetchComments(next);
+    if (seq !== loadSeq) return;
     comments.value.push(...list);
     page.value = next;
   } catch {
     // 加载失败保持原状
   } finally {
-    loadingMore.value = false;
+    if (seq === loadSeq) loadingMore.value = false;
   }
 }
 

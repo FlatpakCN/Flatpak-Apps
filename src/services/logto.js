@@ -158,7 +158,6 @@ export async function refreshAuth(silent = false) {
     // 任一站点登录（写入 Cookie）后其他站点刷新即同步登录；
     // 任一站点退出（清除 Cookie）后其他站点刷新即同步退出。
     const session = await fetchBackendSession();
-
     if (session?.authenticated && session.user) {
       // 本站若有 Logto 会话则用 claims 补充昵称/头像，并顺带续期后端会话
       let user = {
@@ -195,7 +194,37 @@ export async function refreshAuth(silent = false) {
     authState.value = { ready: true, authenticated: false, user: null };
   } catch {
     // 静默刷新（路由切换）失败时保持现状，避免网络抖动把已登录用户闪成未登录
-    if (!silent) authState.value = { ready: false, authenticated: false, user: null };
+    if (!silent) {
+      // 非静默刷新（启动时）失败：重试后仍失败也不能把用户卡在「检测登录中...」，
+      // 降级为未登录放行 UI，下次路由切换 / 手动操作会再次尝试同步
+      const RETRY_DELAYS = [1000, 3000];
+      for (const delay of RETRY_DELAYS) {
+        await new Promise(r => setTimeout(r, delay));
+        try {
+          const session = await fetchBackendSession();
+          if (session?.authenticated && session.user) {
+            authState.value = {
+              ready: true,
+              authenticated: true,
+              user: {
+                sub: null,
+                username: session.user.username,
+                name: session.user.displayName || null,
+                email: session.user.email || null,
+                picture: session.user.avatar || null,
+                avatar: session.user.avatar || null,
+              },
+            };
+          } else {
+            authState.value = { ready: true, authenticated: false, user: null };
+          }
+          return;
+        } catch {
+          // 继续下一次重试
+        }
+      }
+      authState.value = { ready: true, authenticated: false, user: null };
+    }
   }
 }
 

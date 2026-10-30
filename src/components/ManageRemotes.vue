@@ -335,9 +335,11 @@ async function doEdit() {
   const oldName = editTarget.value.name;
   try {
     // 使用后端 modify 端点直接修改
+    // 注意：后端 modify 只按 name 定位远程仓库、不支持改名，
+    // name 必须传原名，否则改 URL 会作用到不存在的仓库
     await modifyRemote({
       name: oldName,
-      url: editName.value !== oldName ? editUrl.value.trim() : editUrl.value.trim(),
+      url: editUrl.value.trim(),
       no_gpg_verify: editNoGpgVerify.value,
       scope: editScope.value || undefined,
     });

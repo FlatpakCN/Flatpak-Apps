@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, onMounted, onActivated, nextTick } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted, onActivated, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppCard from './AppCard.vue';
 import AppCardSkeleton from './AppCardSkeleton.vue';
@@ -85,25 +85,31 @@ const catTotalHits = ref(0);
 const activeKeywordTag = ref('');
 
 /** 按标签检索应用（AppStream keywords 精确 ILIKE 匹配，后端已排除隐藏应用） */
+// 分类/标签通道竞态守卫：快速切分类/翻页时旧响应晚到不得覆盖新状态
+let catSeq = 0;
+
 async function doTagSearch(page = 1, tag) {
   const t = tag || activeKeywordTag.value;
   if (!t) return;
+  const seq = ++catSeq;
   catResultLoading.value = true;
   listError.value = '';
   try {
     const data = await api.fetchSearch({ keyword_tag: t, page, pageSize: BROWSE_PAGE_SIZE, sort: 'name' });
+    if (seq !== catSeq) return; // 已有更新的分类/翻页请求，丢弃本次结果
     catResults.value = data.list || [];
     catTotalHits.value = data.total || 0;
     catTotalPages.value = Math.ceil((data.total || 0) / (data.pageSize || BROWSE_PAGE_SIZE)) || 0;
     catPage.value = data.page || page;
     preloadIcons(catResults.value);
   } catch (e) {
+    if (seq !== catSeq) return;
     catResults.value = [];
     catTotalHits.value = 0;
     catTotalPages.value = 0;
     listError.value = e?.message || '加载失败';
   } finally {
-    catResultLoading.value = false;
+    if (seq === catSeq) catResultLoading.value = false;
   }
 }
 
@@ -316,6 +322,11 @@ onMounted(() => {
   document.addEventListener('click', onDocClick);
 });
 
+onUnmounted(() => {
+  document.removeEventListener('click', onDocClick);
+  clearTimeout(searchTimer);
+});
+
 // 返回本页时恢复离开前的滚动位置（保存由 router.afterEach 在重置前完成）
 onActivated(() => {
   const el = getMainContentEl();
@@ -375,11 +386,13 @@ function syncFromRoute() {
 // 按分类浏览
 async function doCategoryBrowse(page = 1, cat) {
   const c = cat || selectedCategory.value || ALL_CATEGORY;
+  const seq = ++catSeq;
   catIconLoading.value = true;
   listError.value = '';
   try {
     if (c === ALL_CATEGORY) {
       await loadAppList({ page, pageSize: BROWSE_PAGE_SIZE, detail: 1 });
+      if (seq !== catSeq) return;
       // useAppList 失败时不重置 data——必须检查 error，否则会把上一页的旧列表当成本页结果
       if (appListError.value) {
         listError.value = appListError.value;
@@ -395,6 +408,7 @@ async function doCategoryBrowse(page = 1, cat) {
       catPage.value = appListData.value.page || page;
     } else {
       await loadCategoryApps(c, page);
+      if (seq !== catSeq) return;
       if (catResultError.value) {
         listError.value = catResultError.value;
         return; // useCategoryApps 失败时已把 data 重置为空结构
@@ -407,10 +421,11 @@ async function doCategoryBrowse(page = 1, cat) {
     // 等待所有图标下载完再展示
     await preloadIcons(catResults.value);
   } catch (e) {
+    if (seq !== catSeq) return;
     listError.value = e?.message || '加载失败';
     catResults.value = [];
   } finally {
-    catIconLoading.value = false;
+    if (seq === catSeq) catIconLoading.value = false;
   }
 }
 
@@ -430,9 +445,11 @@ async function doSearch(page = 1, q) {
   addSearchHistory(kw);
   refreshHistory();
   closeSuggest();
+  const seq = ++searchSeq; // 与打字管线共用守卫：路由直达/翻页与输入竞态取最后一次
   searchIconLoading.value = true;
   try {
     const data = await api.fetchSearch({ keyword: kw, page, pageSize: SEARCH_PAGE_SIZE });
+    if (seq !== searchSeq) return; // 已有更新的搜索，丢弃本次结果
     searchError.value = '';
     searchResults.value = data.list || [];
     searchTotal.value = data.total || 0;
@@ -443,11 +460,12 @@ async function doSearch(page = 1, q) {
     // 等待所有图标下载完再展示
     await preloadIcons(searchResults.value);
   } catch (e) {
+    if (seq !== searchSeq) return;
     searchError.value = e?.message || '搜索失败';
     searchResults.value = [];
     searchTotal.value = 0;
   } finally {
-    searchIconLoading.value = false;
+    if (seq === searchSeq) searchIconLoading.value = false;
   }
 }
 

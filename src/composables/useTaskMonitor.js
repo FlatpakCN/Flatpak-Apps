@@ -13,6 +13,14 @@ import {
  */
 const taskStates = new Map();
 
+/** 模块级唯一回调：resumeRunningTasks 每次调用覆盖旧回调，避免随组件访问累积（内存泄漏） */
+let resumeOnTaskEnd = null;
+
+// 轮询退出保护：后端任务挂起/服务不可达时不允许无限轮询
+const POLL_INTERVAL_MS = 1500;
+const POLL_MAX_DURATION_MS = 30 * 60 * 1000; // 单任务最长轮询 30 分钟（含首次 runtime 下载）
+const POLL_MAX_CONSECUTIVE_ERRORS = 5;        // 连续失败次数上限（服务离线等）
+
 /**
  * 轮询直到任务完成
  * @param {string} taskId
@@ -20,11 +28,26 @@ const taskStates = new Map();
  * @param {object} [state] - 任务状态对象，轮询时同步 progress 供 UI 显示
  */
 async function pollUntilDone(taskId, signal, state) {
+  const startedAt = Date.now();
+  let consecutiveErrors = 0;
   for (;;) {
     if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-    await new Promise(r => setTimeout(r, 1500));
+    if (Date.now() - startedAt > POLL_MAX_DURATION_MS) {
+      throw new Error('任务超时：轮询超过 30 分钟仍未完成，请稍后在任务列表中查看结果');
+    }
+    await new Promise(r => setTimeout(r, POLL_INTERVAL_MS));
     if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-    const detail = await fetchTaskDetail(taskId);
+    let detail;
+    try {
+      detail = await fetchTaskDetail(taskId);
+      consecutiveErrors = 0;
+    } catch (e) {
+      consecutiveErrors++;
+      if (consecutiveErrors >= POLL_MAX_CONSECUTIVE_ERRORS) {
+        throw new Error(`任务状态查询连续 ${consecutiveErrors} 次失败，已停止轮询：${e?.message || '网络错误'}`);
+      }
+      continue; // 偶发失败重试
+    }
     // 首次安装/下载 runtime 耗时较长，实时同步进度给前端
     if (state && typeof detail?.progress === 'number') {
       state.progress = detail.progress;
@@ -79,7 +102,7 @@ export function useTaskMonitor() {
    */
   async function startInstall(appId, remote = 'flathub', extra = {}) {
     const state = getReactiveState(appId);
-    if (state.running) return; // 已有任务在进行
+    if (state.running) throw new Error('已有任务正在进行，请等待其完成'); // 忙时不返回 undefined，避免调用方把 undefined 写进 isInstalled
 
     state.running = true;
     state.loading = true;
@@ -124,7 +147,7 @@ export function useTaskMonitor() {
    */
   async function startRemove(appId, installation, password) {
     const state = getReactiveState(appId);
-    if (state.running) return;
+    if (state.running) throw new Error('已有任务正在进行，请等待其完成');
 
     state.running = true;
     state.loading = true;
@@ -174,6 +197,8 @@ export function useTaskMonitor() {
    * @param {(appId: string, taskType: 'install'|'remove', status: 'completed'|'failed', installed: boolean) => void} [onTaskEnd]
    */
   async function resumeRunningTasks(onTaskEnd) {
+    // 只保留最新一次注册的回调，旧的随本次调用一起被替换回收
+    if (onTaskEnd) resumeOnTaskEnd = onTaskEnd;
     let tasks = [];
     try {
       const data = await fetchTasks(50);
@@ -208,10 +233,10 @@ export function useTaskMonitor() {
         try {
           await pollUntilDone(t.id, signal, state);
           const installed = await refreshInstalledStatus(appId);
-          onTaskEnd?.(appId, type, 'completed', installed);
+          resumeOnTaskEnd?.(appId, type, 'completed', installed);
         } catch (e) {
           state.error = e.message || (type === 'remove' ? '卸载失败' : '安装失败');
-          onTaskEnd?.(appId, type, 'failed', false);
+          resumeOnTaskEnd?.(appId, type, 'failed', false);
         } finally {
           state.running = false;
           state.loading = false;

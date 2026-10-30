@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import config, {
   DEFAULT_RUNTIME_API_BASE,
   setTheme,
@@ -94,6 +94,15 @@ onMounted(() => {
   loadPlatform();
   // 健康检查是公开接口，凭证状态需要单独探测
   probeRuntimeAuth();
+});
+
+// 离开页面时停止平台任务轮询，避免后台空转
+onUnmounted(() => {
+  if (platformPoller) {
+    clearInterval(platformPoller);
+    platformPoller = null;
+  }
+  platformBusy.value = false;
 });
 
 // 运行时 API 地址

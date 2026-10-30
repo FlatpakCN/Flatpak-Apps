@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted, onBeforeMount } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted, onActivated, onDeactivated, onBeforeMount } from 'vue';
 import { fetchAppOfTheWeek } from '../services/api.js';
 import { resolveUrl } from '../services/config.js';
 import { getIconColor } from '../services/iconColorCache.js';
@@ -259,6 +259,19 @@ onMounted(() => {
 onUnmounted(() => {
   stopAutoplay();
   clearTimeout(resumeTimer);
+});
+
+// keep-alive 停活时停止自动轮播，重新激活时恢复，避免不可见时定时器空转
+onDeactivated(() => {
+  stopAutoplay();
+  clearTimeout(resumeTimer);
+});
+
+onActivated(() => {
+  if (props.autoplay) {
+    stopAutoplay();
+    timer = setInterval(next, interval);
+  }
 });
 
 // 幻灯片列表变化（gallery 模式切换应用等）后校正越界索引

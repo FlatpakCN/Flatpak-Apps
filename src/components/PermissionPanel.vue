@@ -65,6 +65,15 @@ const permRows = computed(() => {
 
 const has = (arr, key) => arr?.includes(key) ?? false;
 
+/** 是否存在 override（用于高亮「重置权限」按钮）：overrides 任一分类非空即为 dirty */
+const dirty = computed(() => {
+  const o = perms.value?.overrides;
+  if (!o) return false;
+  return ['shared', 'sockets', 'devices', 'features', 'filesystems', 'persistent'].some((k) => (o[k] ?? []).length > 0)
+    || Object.keys(o.session_bus ?? {}).length > 0
+    || Object.keys(o.system_bus ?? {}).length > 0;
+});
+
 /** 常用 socket 开关（与应用体验最相关的访问权限） */
 const SOCKET_TOGGLES = [
   { key: 'x11', label: 'X11 窗口' },

@@ -430,14 +430,14 @@ export async function fetchMyComments(page = 1, pageSize = 10) {
 // 工具函数（不直接调用 API）
 // ---------------------------------------------------------------------------
 
-/** 计算本周一的日期字符串 yyyy-mm-dd */
+/** 计算本周一的日期字符串 yyyy-mm-dd（用本地时间，避免东八区周一早 8 点前 toISOString 取到上周日） */
 function _thisMondayStr() {
   const now = new Date();
   const day = now.getDay();
   const diff = now.getDate() - day + (day === 0 ? -6 : 1);
-  const monday = new Date(now);
-  monday.setDate(diff);
-  return monday.toISOString().split('T')[0];
+  const monday = new Date(now.getFullYear(), now.getMonth(), diff);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${monday.getFullYear()}-${pad(monday.getMonth() + 1)}-${pad(monday.getDate())}`;
 }
 
 // ---------------------------------------------------------------------------
