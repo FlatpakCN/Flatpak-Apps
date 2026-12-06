@@ -175,6 +175,31 @@ body,
   gap: 1rem;
 }
 
+.manage-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.manage-toolbar .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  white-space: nowrap;
+}
+
+.manage-toolbar .btn-outline-secondary {
+  --bs-btn-bg: var(--fp-surface);
+  --bs-btn-color: var(--fp-ink);
+}
+
+@media (max-width: 575.98px) {
+  .manage-toolbar {
+    width: 100%;
+  }
+}
+
 /* 横向滚动 + 两侧渐隐（虚化）
    注意：必须用「盖在内容之上」的遮罩，不能用容器自身的 background 渐变
    —— 容器的背景画在子元素之下，只会出现在标签之间的空隙里，做不出虚化。
@@ -422,7 +447,7 @@ body,
   pointer-events: none;
 }
 
-.toast-host .toast {
+.toast-host .alert {
   pointer-events: auto;
 }
 

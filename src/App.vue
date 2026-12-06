@@ -32,6 +32,7 @@ import {
 import {
   authState as runtimeAuthState,
   buildRuntimeWsUrl,
+  RUNTIME_CREDENTIALS_ROUTE,
 } from './services/runtimeAuth.js';
 import { friendlyErrorMessage } from './services/errorText.js';
 import ToastHost from './components/ToastHost.vue';
@@ -850,8 +851,8 @@ onUnmounted(() => {
         </p>
         <router-link
           class="btn btn-sm btn-primary"
-          to="/manage/settings"
-          @click="statusDialog = false"
+          :to="RUNTIME_CREDENTIALS_ROUTE"
+          @click="closeStatusDialog"
         >
           前往设置
         </router-link>

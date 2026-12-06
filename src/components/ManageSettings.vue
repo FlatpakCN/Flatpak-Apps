@@ -13,6 +13,7 @@ import {
 import { checkRuntime } from '../services/runtimeStatus.js';
 import {
   authState as runtimeAuthState,
+  RUNTIME_CREDENTIALS_ID,
   getRuntimeToken,
   markAuthUnknown,
   probeRuntimeAuth,
@@ -20,6 +21,7 @@ import {
 } from '../services/runtimeAuth.js';
 
 import AppModal from './AppModal.vue';
+import RuntimeErrorMessage from './RuntimeErrorMessage.vue';
 import { fetchPlatform, submitFlatpakPlatformTask, fetchTaskDetail } from '../services/runtimeApi.js';
 import { snackbar } from '../services/toast.js';
 import { friendlyErrorMessage } from '../services/errorText.js';
@@ -274,7 +276,9 @@ function resetAll() {
             未探测到受支持的包管理器（dnf / apt / pacman / zypper），无法在线安装/更新。
           </p>
         </template>
-        <p v-else-if="platformError" class="small text-warning-emphasis mb-0">{{ platformError }}</p>
+        <p v-else-if="platformError" class="small text-warning-emphasis mb-0">
+          <RuntimeErrorMessage :message="platformError" />
+        </p>
         <p v-else class="small text-body-secondary mb-0">正在获取平台状态…</p>
       </div>
     </div>
@@ -339,7 +343,7 @@ function resetAll() {
     </div>
 
     <!-- 访问凭证 -->
-    <div class="card">
+    <div :id="RUNTIME_CREDENTIALS_ID" class="card credential-card fp-focus" tabindex="-1">
       <div class="card-body">
         <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
           <i class="bi bi-key" aria-hidden="true"></i>访问凭证
@@ -470,7 +474,7 @@ function resetAll() {
         </h2>
         <p class="text-body-secondary small mb-3">设置 FlatpakCN 服务的连接地址，用于管理本地 Flatpak 安装。</p>
 
-        <label class="form-label" for="runtime-api-url">Runtime API URL</label>
+        <label class="form-label" for="runtime-api-url">FlatpakCN 本地服务 URL</label>
         <div class="input-group">
           <span class="input-group-text"><i class="bi bi-ethernet" aria-hidden="true"></i></span>
           <input
@@ -508,6 +512,10 @@ function resetAll() {
 .card {
   border: 0;
   box-shadow: var(--app-shadow);
+}
+
+.credential-card {
+  scroll-margin-block-start: 1rem;
 }
 
 /* 外观切换：与首页/分类/管理页签保持同一套样式（Bootstrap 原生 nav-pills） */

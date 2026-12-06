@@ -300,6 +300,7 @@ async function loadDailyPick() {
 // ===== 应用集专区（右侧栏；公开接口，仅非空应用集）=====
 const appCollections = ref([]);
 const appCollectionsLoading = ref(true);
+const showCollections = computed(() => appCollectionsLoading.value || appCollections.value.length > 0);
 
 async function loadAppCollections() {
   try {
@@ -358,41 +359,43 @@ onActivated(() => {
       </div>
     </div>
 
-    <section class="home-results" aria-labelledby="browse-results-title">
-      <div class="browse-results-header">
-        <h2 id="browse-results-title" class="h5 fw-semibold mb-2">浏览应用</h2>
+    <section
+      class="home-results"
+      :class="{ 'home-results--with-collections': showCollections }"
+      aria-labelledby="browse-results-title"
+    >
+      <h2 id="browse-results-title" class="browse-results-title h5 fw-semibold mb-0">浏览应用</h2>
 
-        <div class="scroll-fade">
-          <ul
-            ref="tabsEl"
-            class="nav nav-pills flex-nowrap overflow-auto browse-tabs"
-            aria-label="应用列表"
-            @scroll.passive="updateScrollHint"
-          >
-            <li v-for="tab in TABS" :key="tab.value" class="nav-item">
-              <button
-                type="button"
-                class="nav-link text-nowrap d-flex align-items-center gap-2 fp-focus"
-                :class="{ active: activeTab === tab.value }"
-                :aria-pressed="activeTab === tab.value"
-                @click="switchTab(tab.value)"
-              >
-                <i :class="['bi', tab.icon]" aria-hidden="true"></i>
-                {{ tab.label }}
-              </button>
-            </li>
-          </ul>
-          <span
-            class="scroll-fade__mask scroll-fade__mask--start"
-            :class="{ 'is-visible': canScrollStart }"
-            aria-hidden="true"
-          ></span>
-          <span
-            class="scroll-fade__mask scroll-fade__mask--end"
-            :class="{ 'is-visible': canScrollEnd }"
-            aria-hidden="true"
-          ></span>
-        </div>
+      <div class="browse-results-tabs scroll-fade">
+        <ul
+          ref="tabsEl"
+          class="nav nav-pills flex-nowrap overflow-auto browse-tabs"
+          aria-label="应用列表"
+          @scroll.passive="updateScrollHint"
+        >
+          <li v-for="tab in TABS" :key="tab.value" class="nav-item">
+            <button
+              type="button"
+              class="nav-link text-nowrap d-flex align-items-center gap-2 fp-focus"
+              :class="{ active: activeTab === tab.value }"
+              :aria-pressed="activeTab === tab.value"
+              @click="switchTab(tab.value)"
+            >
+              <i :class="['bi', tab.icon]" aria-hidden="true"></i>
+              {{ tab.label }}
+            </button>
+          </li>
+        </ul>
+        <span
+          class="scroll-fade__mask scroll-fade__mask--start"
+          :class="{ 'is-visible': canScrollStart }"
+          aria-hidden="true"
+        ></span>
+        <span
+          class="scroll-fade__mask scroll-fade__mask--end"
+          :class="{ 'is-visible': canScrollEnd }"
+          aria-hidden="true"
+        ></span>
       </div>
 
       <template v-for="(group, index) in appGroups" :key="index">
@@ -427,26 +430,25 @@ onActivated(() => {
           </div>
         </div>
 
-        <aside v-if="index === 0 && (appCollectionsLoading || appCollections.length)" class="home-aside" aria-labelledby="home-collections-title">
-          <h2 id="home-collections-title" class="h5 fw-semibold mb-2">
+        <aside v-if="index === 0 && showCollections" class="home-aside" aria-labelledby="home-collections-title">
+          <h2 id="home-collections-title" class="home-aside__title h5 fw-semibold">
             <router-link to="/collections" class="home-aside__title-link fp-focus">
               应用集 <i class="bi bi-chevron-right small" aria-hidden="true"></i>
             </router-link>
           </h2>
+          <p class="home-aside__intro">按使用场景整理的应用清单。</p>
           <div class="home-aside__list">
             <template v-if="appCollectionsLoading">
-              <div v-for="n in 4" :key="n" class="card fp-panel appset-skel" aria-hidden="true">
-                <div class="card-body d-flex align-items-center gap-2">
-                  <span class="app-skeleton appset-skel__icon flex-shrink-0"></span>
-                  <div class="flex-grow-1">
-                    <div class="app-skeleton appset-skel__line" style="width: 55%"></div>
-                    <div class="app-skeleton appset-skel__sub mt-1" style="width: 40%"></div>
-                  </div>
-                </div>
-              </div>
+              <AppSetCard v-for="n in 4" :key="n" featured />
               <span class="visually-hidden" role="status">正在加载应用集</span>
             </template>
-            <AppSetCard v-else v-for="collection in appCollections" :key="collection.id" :collection="collection" />
+            <AppSetCard
+              v-else
+              v-for="collection in appCollections"
+              :key="collection.id"
+              :collection="collection"
+              featured
+            />
           </div>
         </aside>
       </template>
@@ -534,11 +536,12 @@ onActivated(() => {
   display: grid;
   align-items: start;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
+  gap: 0.75rem 1rem;
   margin-top: 0.25rem;
 }
 
-.browse-results-header {
+.browse-results-title,
+.browse-results-tabs {
   grid-column: 1;
   min-width: 0;
 }
@@ -564,7 +567,18 @@ onActivated(() => {
 }
 
 .home-aside {
+  --appset-card-min-height: 3.75rem;
   min-width: 0;
+}
+
+.home-aside__title {
+  margin: 0 0 0.375rem;
+}
+
+.home-aside__intro {
+  margin: 0 0 0.75rem;
+  color: var(--fp-muted);
+  font-size: 0.875rem;
 }
 
 .home-aside__title-link {
@@ -585,24 +599,6 @@ onActivated(() => {
   gap: 0.5rem;
 }
 
-.appset-skel .card-body {
-  padding: 0.5rem 0.625rem;
-}
-
-.appset-skel__icon {
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: var(--fp-control-radius);
-}
-
-.appset-skel__line {
-  height: 0.9rem;
-}
-
-.appset-skel__sub {
-  height: 0.75rem;
-}
-
 .empty-state {
   color: var(--fp-muted);
 }
@@ -613,23 +609,48 @@ onActivated(() => {
 }
 
 @media (max-width: 991.98px) {
-  .home-aside__list > :nth-child(n + 3) {
+  .home-aside__list > :deep(.appset-card:nth-child(n + 3)) {
     display: none;
   }
 }
 
 @media (min-width: 992px) {
-  .home-results {
+  .home-results--with-collections {
+    --home-card-height: 7.5rem;
     grid-template-columns: minmax(0, 1fr) minmax(12rem, 22%);
   }
 
   .home-aside {
+    --appset-cover-size: clamp(2.875rem, 4vw, 3.75rem);
+    --appset-card-min-height: var(--home-card-height);
+    display: grid;
     grid-column: 2;
-    grid-row: 1 / span 4;
+    grid-row: 1 / span 5;
+    grid-template-rows: subgrid;
+    align-self: stretch;
+  }
+
+  .home-aside__title {
+    grid-row: 1;
+    margin: 0;
+  }
+
+  .home-aside__intro {
+    grid-row: 2;
+    align-self: center;
+    margin: 0;
   }
 
   .home-aside__list {
+    grid-row: 3 / -1;
+    align-self: start;
     grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: minmax(var(--home-card-height), auto);
+    gap: 1rem;
+  }
+
+  .home-results--with-collections .home-result-group :deep(.row .card) {
+    min-height: var(--home-card-height);
   }
 }
 

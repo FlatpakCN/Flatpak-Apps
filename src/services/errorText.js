@@ -3,6 +3,10 @@
  * 将运行时 API / flatpak 后端抛出的原始错误，转换为用户可读、可理解的中文提示
  */
 
+export const RUNTIME_CREDENTIALS_LINK_TEXT = '设置 → 访问凭证';
+export const RUNTIME_CREDENTIALS_ERROR =
+  `缺少访问凭证或凭证无效，请在「${RUNTIME_CREDENTIALS_LINK_TEXT}」中填写 FlatpakCN 服务凭证`;
+
 /**
  * 检测浏览器是否已拒绝「本地网络访问」权限（Chrome LNA 限制）。
  * 公网站点访问本机服务（127.0.0.1 等）需用户明确授权，被拒后所有本地请求直接失败，
@@ -46,7 +50,7 @@ export function friendlyErrorMessage(e, fallback = '操作失败') {
   }
 
   // —— 按状态码 ——
-  if (code === 401) return '缺少访问凭证或凭证无效，请在「设置 → 访问凭证」中填写 FlatpakCN 服务凭证';
+  if (code === 401) return RUNTIME_CREDENTIALS_ERROR;
   if (code === 403) return '没有执行此操作的权限';
   if (code === 404) return `${fallback}：未找到对应的应用或仓库`;
   if (code === 409) return `${fallback}：存在冲突，请先处理相关应用`;

@@ -1,6 +1,7 @@
 <script setup>
 /** 全局轻提示容器：渲染 services/toast.js 中的消息队列 */
 import { useToasts, dismissToast, pauseToast, resumeToast } from '../services/toast.js';
+import RuntimeErrorMessage from './RuntimeErrorMessage.vue';
 
 const toasts = useToasts();
 </script>
@@ -11,23 +12,23 @@ const toasts = useToasts();
       <div
         v-for="toast in toasts.items"
         :key="toast.id"
-        class="toast show align-items-center border-0"
-        :class="`text-bg-${toast.variant}`"
+        class="alert alert-dismissible shadow-sm mb-0"
+        :class="`alert-${toast.variant}`"
         role="alert"
         aria-live="assertive"
         aria-atomic="true"
         @mouseenter="pauseToast(toast.id)"
-        @mouseleave="resumeToast(toast.id)"
+        @mouseleave="!$event.currentTarget.matches(':focus-within') && resumeToast(toast.id)"
+        @focusin="pauseToast(toast.id)"
+        @focusout="!$event.currentTarget.contains($event.relatedTarget) && !$event.currentTarget.matches(':hover') && resumeToast(toast.id)"
       >
-        <div class="d-flex">
-          <div class="toast-body">{{ toast.message }}</div>
-          <button
-            type="button"
-            class="btn-close btn-close-white me-2 m-auto"
-            aria-label="关闭"
-            @click="dismissToast(toast.id)"
-          ></button>
-        </div>
+        <RuntimeErrorMessage :message="toast.message" @navigate="dismissToast(toast.id)" />
+        <button
+          type="button"
+          class="btn-close"
+          aria-label="关闭"
+          @click="dismissToast(toast.id)"
+        ></button>
       </div>
     </TransitionGroup>
   </div>

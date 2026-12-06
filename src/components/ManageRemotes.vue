@@ -360,22 +360,22 @@ async function doEdit() {
     <!-- 操作栏 -->
     <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
       <h2 class="h5 mb-0">远程仓库 ({{ remotes.length }})</h2>
-      <div class="btn-group">
-        <button type="button" class="btn btn-success" @click="loadRemotes">
-          <i class="bi bi-arrow-clockwise me-1" :class="{ spinning: loading }" aria-hidden="true"></i>
+      <div class="manage-toolbar" role="group" aria-label="远程仓库操作">
+        <button type="button" class="btn btn-sm btn-outline-secondary fp-focus" @click="loadRemotes">
+          <i class="bi bi-arrow-clockwise" :class="{ spinning: loading }" aria-hidden="true"></i>
           刷新
         </button>
         <button
           type="button"
-          class="btn btn-primary"
+          class="btn btn-sm btn-outline-secondary fp-focus"
           :disabled="speedTesting"
           @click="doSpeedTest"
         >
-          <i class="bi bi-speedometer2 me-1" :class="{ spinning: speedTesting }" aria-hidden="true"></i>
+          <i class="bi bi-speedometer2" :class="{ spinning: speedTesting }" aria-hidden="true"></i>
           {{ speedTesting ? '测速中…' : '测速' }}
         </button>
-        <button type="button" class="btn btn-primary" @click="openAddDialog">
-          <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>
+        <button type="button" class="btn btn-sm btn-primary fp-focus" @click="openAddDialog">
+          <i class="bi bi-plus-lg" aria-hidden="true"></i>
           添加仓库
         </button>
       </div>
@@ -786,13 +786,8 @@ async function doEdit() {
   cursor: default;
 }
 
-/* 移动端：头部按钮组等宽铺满，卡片按钮组换行到卡片底部居中，文字信息保持同一行 */
+/* 移动端：卡片按钮组换行到卡片底部居中，文字信息保持同一行。 */
 @media (max-width: 767.98px) {
-  /* 头部：标题独占一行，刷新按钮组落到第二行 */
-  .app-page > .d-flex.justify-content-between > .btn-group {
-    width: 100%;
-  }
-
   /* 卡片：只有按钮组换行，名称/地址等文本区留在首行收缩 */
   .app-remote-list .card .card-body {
     flex-wrap: wrap;

@@ -3,6 +3,7 @@ import { createRouter, createWebHistory } from 'vue-router';
 import BrowsePage from '../components/BrowsePage.vue';
 import { LOGTO_CALLBACK_PATH, refreshAuth } from '../services/logto.js';
 import { saveScrollPosition } from '../services/scrollMemory.js';
+import { RUNTIME_CREDENTIALS_ID, RUNTIME_CREDENTIALS_ROUTE } from '../services/runtimeAuth.js';
 
 const FilterPage = () => import('../components/FilterPage.vue');
 const ManagePage = () => import('../components/ManagePage.vue');
@@ -96,6 +97,12 @@ const routes = [
 const router = createRouter({
   history: createWebHistory(),
   routes,
+  scrollBehavior(to) {
+    if (to.path + to.hash !== RUNTIME_CREDENTIALS_ROUTE) return;
+    const credentials = document.getElementById(RUNTIME_CREDENTIALS_ID);
+    credentials?.scrollIntoView({ block: 'start' });
+    credentials?.focus({ preventScroll: true });
+  },
 });
 
 // 关于页已合并至主站（flatpak.cn/about），旧链接无缝外跳，避免 404

@@ -1,6 +1,6 @@
 <script setup>
 /**
- * 应用集列表页（/app-sets）：展示全部非空应用集
+ * 应用集列表页（/collections）：展示全部非空应用集
  *
  * 排序：「最热」（按累计访问量）/「最新」（按更新时间），状态同步到 URL（?sort=hot）；
  * 入口：首页侧边栏「应用集」标题链接。
@@ -83,15 +83,7 @@ function goBack() {
     <!-- 加载骨架：与应用集卡片同构 -->
     <div v-else-if="loading" class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3" aria-busy="true">
       <div v-for="n in 9" :key="n" class="col">
-        <div class="card appset-skel h-100" aria-hidden="true">
-          <div class="card-body d-flex align-items-center gap-3">
-            <div class="app-skeleton appset-skel__icon flex-shrink-0"></div>
-            <div class="flex-grow-1">
-              <div class="app-skeleton appset-skel__line" style="width: 55%"></div>
-              <div class="app-skeleton appset-skel__sub mt-1" style="width: 40%"></div>
-            </div>
-          </div>
-        </div>
+        <AppSetCard featured class="h-100" />
       </div>
       <span class="visually-hidden">加载中...</span>
     </div>
@@ -106,7 +98,7 @@ function goBack() {
     <!-- 应用集网格 -->
     <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
       <div v-for="collection in collections" :key="collection.id" class="col">
-        <AppSetCard :collection="collection" />
+        <AppSetCard :collection="collection" featured class="h-100" />
       </div>
     </div>
   </div>
@@ -154,26 +146,5 @@ function goBack() {
 .back-btn:active {
   background-color: var(--bs-border-color);
   color: var(--bs-body-color);
-}
-
-/* 应用集加载骨架：与 AppSetCard 同款质感 */
-.appset-skel {
-  border: 0;
-  border-radius: var(--app-radius);
-  box-shadow: var(--app-shadow);
-}
-
-.appset-skel__icon {
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: 0.5rem;
-}
-
-.appset-skel__line {
-  height: 0.9rem;
-}
-
-.appset-skel__sub {
-  height: 0.75rem;
 }
 </style>

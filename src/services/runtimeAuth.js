@@ -9,6 +9,8 @@ import { reactive } from 'vue';
 import { DEFAULT_RUNTIME_API_BASE } from './config.js';
 
 const TOKEN_KEY = 'runtime_token';
+export const RUNTIME_CREDENTIALS_ID = 'runtime-credentials';
+export const RUNTIME_CREDENTIALS_ROUTE = `/manage/settings#${RUNTIME_CREDENTIALS_ID}`;
 
 /** 全局凭证状态：unknown（未检测）/ ok / missing（未配置）/ invalid（已配置但无效） */
 export const authState = reactive({

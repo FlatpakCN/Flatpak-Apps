@@ -3,11 +3,12 @@
  *
  * 用法保持与原 snackbar 一致：
  *   snackbar({ message: '已复制', placement: 'bottom' })
- * 由 <ToastHost /> 统一渲染为 Bootstrap Toast。
+ * 由 <ToastHost /> 按消息类型应用 Bootstrap Alert 样式。
  *
  * 鼠标悬浮在提示上时会暂停自动关闭，移开后按剩余时间继续倒计时。
  */
 import { reactive } from 'vue';
+import { RUNTIME_CREDENTIALS_ERROR } from './errorText.js';
 
 const state = reactive({ items: [] });
 
@@ -43,6 +44,7 @@ export function snackbar(options = {}) {
   const variant =
     opts.variant ||
     VARIANT_BY_PLACEMENT[opts.placement] ||
+    (message === RUNTIME_CREDENTIALS_ERROR ? 'warning' : '') ||
     (ERROR_TEXT.test(message) ? 'danger' : 'primary');
 
   const id = ++seq;

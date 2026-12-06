@@ -2,6 +2,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { snackbar } from '../services/toast.js';
 import AppModal from './AppModal.vue';
+import RuntimeErrorMessage from './RuntimeErrorMessage.vue';
 import AppListSkeleton from './AppListSkeleton.vue';
 import PermissionPanel from './PermissionPanel.vue';
 import {
@@ -613,41 +614,43 @@ async function doImport() {
           <template v-else>({{ pageMode === 'apps' ? installedApps.length : runtimes.length }})</template>
         </h2>
       </div>
-      <div class="btn-group flex-wrap">
+      <div class="manage-toolbar" role="group" aria-label="应用管理操作">
         <template v-if="pageMode === 'apps'">
           <button
             type="button"
-            class="btn btn-primary"
+            class="btn btn-sm btn-primary fp-focus"
             :disabled="batchMode || checkingUpdates || updating"
             @click="checkUpdates()"
           >
             <i
-              class="bi bi-arrow-down-up-circle me-1"
+              class="bi bi-arrow-down-up-circle"
               :class="{ spinning: checkingUpdates }"
               aria-hidden="true"
             ></i>
             {{ checkingUpdates ? '检查中…' : '检查更新' }}
           </button>
-          <button
-            type="button"
-            class="btn btn-secondary"
-            title="导出已安装应用列表（JSON）"
-            :disabled="batchMode || installedApps.length === 0"
-            @click="exportApps"
-          >
-            <i class="bi bi-box-arrow-up" aria-hidden="true"></i>
-            导出
-          </button>
-          <button
-            type="button"
-            class="btn btn-secondary"
-            title="从 JSON 文件导入并安装应用"
-            :disabled="batchMode"
-            @click="triggerImport"
-          >
-            <i class="bi bi-box-arrow-in-down" aria-hidden="true"></i>
-            导入
-          </button>
+          <div class="btn-group" role="group" aria-label="应用列表迁移">
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-secondary fp-focus"
+              title="导出已安装应用列表（JSON）"
+              :disabled="batchMode || installedApps.length === 0"
+              @click="exportApps"
+            >
+              <i class="bi bi-box-arrow-up" aria-hidden="true"></i>
+              导出
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-secondary fp-focus"
+              title="从 JSON 文件导入并安装应用"
+              :disabled="batchMode"
+              @click="triggerImport"
+            >
+              <i class="bi bi-box-arrow-in-down" aria-hidden="true"></i>
+              导入
+            </button>
+          </div>
           <input
             ref="importInputRef"
             type="file"
@@ -657,17 +660,19 @@ async function doImport() {
           />
           <button
             type="button"
-            class="btn btn-warning"
+            class="btn btn-sm btn-outline-secondary fp-focus"
+            :class="{ active: batchMode }"
+            :aria-pressed="batchMode"
             title="批量勾选后一键卸载"
             @click="toggleBatchMode"
           >
-            <i class="bi bi-check2-square me-1" aria-hidden="true"></i>
+            <i class="bi bi-check2-square" aria-hidden="true"></i>
             批量
           </button>
         </template>
-        <button type="button" class="btn btn-success" :disabled="batchMode" @click="loadApps">
+        <button type="button" class="btn btn-sm btn-outline-secondary fp-focus" :disabled="batchMode" @click="loadApps">
           <i
-            class="bi bi-arrow-clockwise me-1"
+            class="bi bi-arrow-clockwise"
             :class="{ spinning: loading }"
             aria-hidden="true"
           ></i>
@@ -1184,7 +1189,10 @@ async function doImport() {
                 </li>
               </ul>
             </template>
-            <pre v-else-if="infoData" class="info-pre settings-info-pre font-monospace">{{ infoData.raw_info || JSON.stringify(infoData, null, 2) }}</pre>
+            <pre v-else-if="infoData" class="info-pre settings-info-pre font-monospace"><RuntimeErrorMessage
+              :message="infoData.raw_info || JSON.stringify(infoData, null, 2)"
+              @navigate="settingsDialog = false"
+            /></pre>
           </div>
 
           <!-- 权限 -->
