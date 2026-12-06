@@ -108,18 +108,13 @@ router.beforeEach((to) => {
 
 // 每次切换路由（含同页面内的分类 / 翻页 / 搜索词变化）都把内容区滚回顶部。
 // 滚动容器是 .main-content 而不是 window，所以在这里手动处理。
-// 例外：首页「加载更多」是追加内容（同标签下页码 +1），不打断浏览位置。
+// 例外：首页内的导航（切换热门/飙升等标签、加载更多、前进后退）不回顶——
+// 切标签有等高骨架屏过渡，把用户拉回顶部反而打断浏览位置。
 // 列表页（首页/筛选/搜索）重置前先把位置按路径记入 scrollMemory，
 // 这些页面被 keep-alive 缓存，返回时由 onActivated 恢复。
 router.afterEach((to, from) => {
-  const toPage = Number(to.query.page) || 1;
-  const fromPage = Number(from.query.page) || 1;
-  const isLoadMore =
-    to.path === from.path &&
-    to.path === '/' &&
-    (to.query.tab || '') === (from.query.tab || '') &&
-    toPage === fromPage + 1;
-  if (!isLoadMore) {
+  const isHomeInnerNavigation = to.path === from.path && to.path === '/';
+  if (!isHomeInnerNavigation) {
     const el = document.querySelector('.main-content');
     if (el) {
       saveScrollPosition(from.path, el.scrollTop);

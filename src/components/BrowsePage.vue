@@ -151,6 +151,19 @@ function switchTab(tab) {
   router.push({ query: tab === 'hot' ? {} : { tab } });
 }
 
+/**
+ * 把选中标签横向滚动到标签条可视区中央（移动端标签溢出时用）。
+ * 桌面端标签不溢出时 scrollIntoView 是无操作；block: 'nearest' 保证纵向位置不动。
+ */
+function centerActiveTab(behavior = 'smooth') {
+  const active = tabsEl.value?.querySelector('.nav-link.active');
+  active?.scrollIntoView({ behavior, inline: 'center', block: 'nearest' });
+}
+
+// 标签变化后（点击切换、带 ?tab 直达、前进后退）把选中标签滚到中间；
+// flush: 'post' 等 DOM 高亮更新完成后再定位
+watch(activeTab, () => centerActiveTab(), { flush: 'post' });
+
 function loadMore() {
   if (loading.value || loadingMore.value || !hasMore()) return;
   router.push({ query: { ...route.query, page: currentPage.value + 1 } });

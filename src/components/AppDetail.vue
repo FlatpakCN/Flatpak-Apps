@@ -769,6 +769,12 @@ async function onRunClick() {
                 <div class="app-skeleton sk-badge"></div>
                 <div class="app-skeleton sk-badge"></div>
               </div>
+              <!-- 标签行占位：与真实标签行同位置，避免加载完成后内容整体下移 -->
+              <div class="d-flex flex-wrap gap-2" aria-hidden="true">
+                <div class="app-skeleton sk-badge" style="width: 4.5rem"></div>
+                <div class="app-skeleton sk-badge" style="width: 5.5rem"></div>
+                <div class="app-skeleton sk-badge" style="width: 3.5rem"></div>
+              </div>
             </div>
           </div>
 
@@ -1557,9 +1563,9 @@ async function onRunClick() {
   border-radius: 1rem;
 }
 
-/* 名称 + 摘要 + 标签，与真实文本块等高（约 84px），避免卡片高度突变 */
+/* 名称 + 摘要 + 徽标 + 标签行，与带标签的真实文本块等高（约 113px），避免卡片高度突变 */
 .sk-info {
-  min-height: 5.25rem;
+  min-height: 7.125rem;
 }
 
 .sk-name {
