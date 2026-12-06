@@ -159,6 +159,8 @@ async function copyCode() {
   color: var(--bs-body-color);
   overflow-x: auto;
   cursor: text;
+  /* 与原生输入框/选择框一致的聚焦过渡（Bootstrap form-control 同款时序） */
+  transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
 }
 
 .code-text {
@@ -169,7 +171,8 @@ async function copyCode() {
   white-space: pre;
 }
 
-.code-input:focus-visible {
+/* 输入框式聚焦描边：<pre> 非原生输入控件，鼠标点击不触发 :focus-visible，须用 :focus */
+.code-input:focus {
   outline: none;
   box-shadow: 0 0 0 0.2rem rgba(var(--app-primary-rgb), 0.15);
   border-color: var(--app-primary);
