@@ -37,6 +37,7 @@ import { friendlyErrorMessage } from './services/errorText.js';
 import ToastHost from './components/ToastHost.vue';
 import DialogHost from './components/DialogHost.vue';
 import GlobalSearch from './components/GlobalSearch.vue';
+import SiteNotice from './components/SiteNotice.vue';
 import { checkRuntimeVersion, runtimeVersionState, MIN_RUNTIME_VERSION } from './services/runtimeVersion.js';
 
 /** 版本过旧横幅的会话内关闭（不持久化：下次启动仍提醒） */
@@ -656,6 +657,8 @@ onUnmounted(() => {
     </nav>
 
     <main class="main-content flex-grow-1 overflow-auto">
+      <!-- 站点公告横幅（后端维护告知等，内容见 services/notice.js） -->
+      <SiteNotice />
       <!-- 运行时版本过旧：全局提示更新（不阻断使用，旧版功能照常） -->
       <div
         v-if="showVersionWarning"

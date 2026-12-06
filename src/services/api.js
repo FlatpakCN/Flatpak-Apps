@@ -12,6 +12,7 @@
 
 import config from './config.js';
 import { getAccessToken } from './logto.js';
+import { withNoticeHint } from './notice.js';
 
 // ---------------------------------------------------------------------------
 // 底层请求工具
@@ -34,13 +35,18 @@ async function apiFetch(path, options = {}) {
   if (token) headers.Authorization = `Bearer ${token}`;
   // 跨站（apps.flatpak.cn → api.flatpak.cn）默认不携带 Cookie；带上父域会话 Cookie，
   // 与 Bearer 二选一生效，避免"头部显示已登录但收藏/应用集全部 401"
-  const res = await fetch(url, { ...rest, headers, credentials: 'include' });
-  if (!res.ok) {
-    const err = new Error(`API ${res.status}: ${res.statusText}`);
-    err.status = res.status;
-    throw err;
+  try {
+    const res = await fetch(url, { ...rest, headers, credentials: 'include' });
+    if (!res.ok) {
+      const err = new Error(`API ${res.status}: ${res.statusText}`);
+      err.status = res.status;
+      throw err;
+    }
+    return await res.json();
+  } catch (err) {
+    // 公告生效期间，网络错误 / 服务端错误的提示换成维护说明；其余错误原样抛出
+    throw withNoticeHint(err);
   }
-  return res.json();
 }
 
 /**
@@ -293,7 +299,12 @@ async function userCollectionFetch(path, options = {}) {
   if (token) headers.Authorization = `Bearer ${token}`;
   // 跨站部署下默认不携带 Cookie：本地无 Logto 会话但父域 Cookie 有效时，
   // 不带 credentials 的请求会全部 401（Comments.vue 的提交早已是 include，此处对齐）
-  const res = await fetch(`${base}${prefix}${path}`, { ...options, headers, credentials: 'include' });
+  let res;
+  try {
+    res = await fetch(`${base}${prefix}${path}`, { ...options, headers, credentials: 'include' });
+  } catch (err) {
+    throw withNoticeHint(err);
+  }
   let body = null;
   try {
     body = await res.json();
@@ -303,7 +314,7 @@ async function userCollectionFetch(path, options = {}) {
   if (!res.ok || !body || body.code !== 0) {
     const err = new Error(body?.message || `API ${res.status}: ${res.statusText}`);
     err.status = res.status;
-    throw err;
+    throw withNoticeHint(err);
   }
   return body.data ?? body;
 }
