@@ -144,10 +144,9 @@ function onToggleFavorite() {
   /* 渲染成 <a> 时去掉下划线与链接色，观感与原来的 div 一致 */
   text-decoration: none;
   color: inherit;
-  border: 0;
-  border-radius: var(--app-radius);
-  /* 常驻阴影，与首页轮播统一（--app-shadow），卡片不靠 hover 位移体现层次 */
-  box-shadow: var(--app-shadow);
+  background-color: var(--fp-surface);
+  border: 1px solid var(--fp-border);
+  border-radius: var(--fp-panel-radius);
   /* 收藏角标的定位基准 */
   position: relative;
   /* 悬浮/按下的底色变化带过渡（与 Bootstrap 的 .list-group-item-action 一致） */
@@ -161,7 +160,8 @@ function onToggleFavorite() {
 /* 悬浮 / 按下：沿用 Bootstrap 列表组链接的底色
    （--bs-tertiary-bg → --bs-secondary-bg，明暗主题自动适配，不再用主色淡底） */
 .app-card--clickable:hover {
-  background-color: var(--bs-tertiary-bg);
+  background-color: var(--fp-tint);
+  border-color: var(--fp-accent);
 }
 
 .app-card--clickable:active {

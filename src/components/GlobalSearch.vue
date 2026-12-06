@@ -116,7 +116,11 @@ watch(open, (v) => {
   if (el) el.style.overflow = v ? 'hidden' : '';
 });
 
+let searchTrigger;
+
 async function show() {
+  if (open.value) return;
+  searchTrigger = document.activeElement;
   open.value = true;
   query.value = '';
   results.value = [];
@@ -129,7 +133,12 @@ async function show() {
 
 function close() {
   open.value = false;
+  const trigger = searchTrigger;
+  searchTrigger = null;
+  if (trigger?.isConnected) trigger.focus({ preventScroll: true });
 }
+
+defineExpose({ show });
 
 function refreshInstalled() {
   if (!runtimeStatus.value.ok || installedApps.value.length > 0) return;
@@ -297,6 +306,7 @@ onBeforeUnmount(() => {
               type="text"
               class="gs-input"
               placeholder="搜索应用、跳转页面…"
+              aria-label="搜索应用或页面"
               autocomplete="off"
               spellcheck="false"
             />

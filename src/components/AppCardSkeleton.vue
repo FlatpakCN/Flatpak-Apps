@@ -29,12 +29,6 @@ defineProps({
 </template>
 
 <style scoped>
-/* 与 AppCard 同款阴影与边框处理，加载前后观感一致 */
-.card {
-  border: 0;
-  box-shadow: var(--app-shadow);
-}
-
 .skeleton-icon {
   width: 3rem;
   height: 3rem;

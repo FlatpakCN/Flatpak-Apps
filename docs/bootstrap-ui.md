@@ -18,8 +18,8 @@
   `style.css` 已把 `.btn-primary`、`.form-control:focus`、`.nav-pills`、`.progress`、`.text-primary`
   等组件重定向到该变量，因此**不要直接写死 `btn-primary` 的颜色**。
 - 局部着色：`applyPrimaryColor(color, el)` 可只作用于某个元素（如轮播单张幻灯片）。
-- 导航栏（顶部 + 移动端底部）统一使用 `--app-primary` 底色 + 白色文字，
-  选中项：桌面端为白色文字加 2px 白色下划线，移动端为白色文字加顶部白色指示条。
+- 导航栏使用 `flatpak-theme.css` 的 `--fp-surface`、`--fp-border` 和 `--fp-accent`，选中项用淡色背景。
+  首页与官网共用这组样式变量，两个仓库各自构建。调整变量时同步两个仓库的 `src/flatpak-theme.css`。
 
 ## 常用颜色 / 表面变量对照
 
@@ -142,8 +142,8 @@
 | --- | --- | --- |
 | 卡片悬浮/按下 | `.app-card` | 0.18s 背景/边框/阴影 |
 | 轻提示出现消失 | `.toast-enter-active` / `.toast-leave-active` / `.toast-move` | 0.22s 淡入上浮 |
-| 首页轮播平移切换 | `.carousel-track` | 0.5s translateX |
-| 详情页截图轮播切换 | `.screenshot-track` | 0.5s translateX |
+| 首页精选淡入淡出 | `.banner-fade-enter-active` / `.banner-fade-leave-active` | 0.22s opacity |
+| 详情页截图轮播切换 | `.carousel-track` | 0.5s translateX |
 
 轮播的"跨多张直接跳转"通过临时挂 `--no-transition` 类关掉过渡实现；
 该类与其基础类同优先级，靠**源码顺序**（写在后面）生效，不要随意调整顺序。

@@ -2,11 +2,6 @@
 import { ref, computed, watch, onMounted, onUnmounted, onActivated, onDeactivated, onBeforeMount } from 'vue';
 import { fetchAppOfTheWeek } from '../services/api.js';
 import { resolveUrl } from '../services/config.js';
-import { getIconColor } from '../services/iconColorCache.js';
-import { lighten, mixColor, readableTextColor } from '../services/theme.js';
-import { useDarkMode } from '../composables/useDarkMode.js';
-
-const { isDark } = useDarkMode();
 
 const props = defineProps({
   /**
@@ -20,7 +15,7 @@ const props = defineProps({
     default: 'banner',
     validator: (v) => ['banner', 'gallery'].includes(v),
   },
-  /** banner 模式为兜底幻灯片（title/desc/color），gallery 模式为 appstream screenshots 数组 */
+  /** banner 模式为兜底幻灯片（title/desc），gallery 模式为 appstream screenshots 数组 */
   slides: {
     type: Array,
     default: () => [],
@@ -75,39 +70,24 @@ function pickIcon(app) {
   return app?.icon || '';
 }
 
-async function buildSlide(app) {
-  const slide = {
+function buildSlide(app) {
+  const shot = pickAppScreenshot(app);
+  return {
     title: app.name || app.app_id,
     desc: app.summary || '',
-    icon: resolveUrl(app.icon),
-    screenshot: '',
+    icon: resolveUrl(pickIcon(app)),
+    screenshot: shot ? resolveUrl(shot.src) : '',
+    shotWidth: shot?.width,
+    shotHeight: shot?.height,
     app_id: app.app_id,
-    color: '',
-    gradient: '',
   };
-  // 直接使用每周精选返回的完整数据（已含 screenshots/icons）
-  const screenshot = pickAppScreenshot(app);
-  if (screenshot) {
-    slide.screenshot = resolveUrl(screenshot.src);
-    slide.shotWidth = screenshot.width || 0;
-    slide.shotHeight = screenshot.height || 0;
-  }
-  const icon = pickIcon(app);
-  if (icon) slide.icon = resolveUrl(icon);
-  // 从图标提取主色调（带本地缓存）
-  if (slide.icon) {
-    slide.color = (await getIconColor(slide.icon)) || '';
-  }
-  return slide;
 }
 
 async function loadAppOfTheWeek() {
   try {
     const apps = await fetchAppOfTheWeek();
     if (apps && apps.length > 0) {
-      bannerSlides.value = await Promise.all(
-        apps.map(app => buildSlide(app))
-      );
+      bannerSlides.value = apps.map(buildSlide);
     } else {
       bannerSlides.value = fallbackSlides.value;
     }
@@ -152,21 +132,15 @@ function markImageFailed(src) {
   failedImages.value = next;
 }
 
-/** banner 幻灯片右侧展示的图片：优先截图，退化为图标 */
-function slideImage(slide) {
-  return slide.screenshot || slide.icon || '';
-}
-
-// 用于渲染的列表：[克隆最后一张, ...真实列表, 克隆第一张]。
-// 单张时也保持这个结构（[s, s, s]），current=1 恒指向第一张真实幻灯片。
-const displaySlides = computed(() => {
-  const slides = carouselSlides.value;
+// 详情图库的首尾克隆项用于循环平移。
+const galleryTrackSlides = computed(() => {
+  const slides = gallerySlides.value;
   if (slides.length === 0) return slides;
   return [slides[slides.length - 1], ...slides, slides[0]];
 });
 
 // ===== 轮播核心（循环、自动播放、触摸滑动） =====
-// 当前索引（包含克隆项，0 = 最后一张的克隆，1 = 第一张真实项）
+// 第一张真实幻灯片的索引为 1，详情图库另有首尾克隆项。
 const current = ref(1);
 const animating = ref(true);
 let timer = null;
@@ -202,6 +176,10 @@ function jumpTo(index) {
 
 function next() {
   if (realCount.value <= 1) return;
+  if (isBanner.value) {
+    current.value = current.value % realCount.value + 1;
+    return;
+  }
   current.value++;
   // 如果滑到克隆的第一张（末尾位置），动画结束后跳回真实第一张
   if (current.value > realCount.value) {
@@ -211,6 +189,10 @@ function next() {
 
 function prev() {
   if (realCount.value <= 1) return;
+  if (isBanner.value) {
+    current.value = current.value === 1 ? realCount.value : current.value - 1;
+    return;
+  }
   current.value--;
   // 如果滑到克隆的最后一张（位置0），动画结束后跳回真实最后一张
   if (current.value < 1) {
@@ -219,7 +201,7 @@ function prev() {
 }
 
 function goTo(index) {
-  current.value = index + 1; // +1 因为前面有克隆项
+  current.value = index + 1;
 }
 
 // 用户操作后暂停自动轮播，延迟后恢复
@@ -317,8 +299,8 @@ function onTouchMove(e) {
 
   e.preventDefault();
   touchDeltaX = deltaX;
-  // 实时跟手偏移
-  dragOffset.value = deltaX;
+  // 详情图库跟手移动，首页精选只在松手时切换。
+  if (!isBanner.value) dragOffset.value = deltaX;
 }
 
 function onTouchEnd() {
@@ -346,67 +328,80 @@ const activeDot = computed(() => {
   return current.value - 1;
 });
 
-/**
- * banner 单张幻灯片的背景与文字色。
- *
- * 背景统一叠一层浅色薄纱（白色半透明层），并把主色整体提亮成柔和的浅色调，
- * 避免整块颜色过深；文字色按叠纱后的最亮处自适应，保证对比度。
- */
-function slideStyle(slide) {
-  const VEIL_ALPHA = 0.25;
+const currentBanner = computed(() => bannerSlides.value[activeDot.value]);
 
-  // 兼容直接传入 CSS 渐变的外部用法
-  if (!slide.color && slide.gradient) {
-    const veil = isDark.value
-      ? 'linear-gradient(rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.35))'
-      : `linear-gradient(rgba(255, 255, 255, ${VEIL_ALPHA}), rgba(255, 255, 255, ${VEIL_ALPHA}))`;
-    return {
-      background: `${veil}, ${slide.gradient}`,
-      color: isDark.value ? '#ffffff' : '#1a1a1a',
-      '--slide-text-shadow': isDark.value ? '0 1px 3px rgba(0, 0, 0, 0.28)' : 'none',
-    };
-  }
-
-  if (slide.color) {
-    if (isDark.value) {
-      // 暗色模式：把主色压暗，避免大片高亮色块
-      const start = mixColor(slide.color, '#000000', 0.55);
-      const end = mixColor(slide.color, '#000000', 0.72);
-      const color = readableTextColor(start);
-      return {
-        background: `linear-gradient(135deg, ${start} 0%, ${end} 100%)`,
-        color,
-        '--slide-text-shadow': color === '#ffffff' ? '0 1px 3px rgba(0, 0, 0, 0.28)' : 'none',
-      };
-    }
-
-    // 浅色模式：两端都做提亮，整体呈浅色渐变（不再压暗）
-    const start = lighten(slide.color, 0.55);
-    const end = lighten(slide.color, 0.15);
-    const veil = `linear-gradient(rgba(255, 255, 255, ${VEIL_ALPHA}), rgba(255, 255, 255, ${VEIL_ALPHA}))`;
-    // 按叠了薄纱后最亮的位置判断文字色
-    const color = readableTextColor(mixColor(start, '#ffffff', VEIL_ALPHA));
-    return {
-      background: `${veil}, linear-gradient(135deg, ${start} 0%, ${end} 100%)`,
-      color,
-      '--slide-text-shadow': color === '#ffffff' ? '0 1px 3px rgba(0, 0, 0, 0.28)' : 'none',
-    };
-  }
-
-  return { background: 'var(--bs-secondary-bg)', color: 'var(--bs-body-color)' };
+function disableLeavingBanner(el) {
+  el.inert = true;
 }
 </script>
 
 <template>
   <div class="carousel" :class="`carousel--${mode}`">
+    <h2 v-if="isBanner" class="slide-label">本周精选</h2>
     <div v-if="isBanner && carouselLoading" class="carousel-loading">
-      <div class="spinner-border text-primary" role="status">
-        <span class="visually-hidden">加载中...</span>
+      <div class="slide-content" role="status">
+        <div class="d-flex align-items-center gap-3">
+          <span class="app-skeleton slide-icon" aria-hidden="true"></span>
+          <span class="app-skeleton slide-placeholder" aria-hidden="true"></span>
+        </div>
+        <span class="visually-hidden">正在加载本周精选</span>
       </div>
     </div>
 
     <template v-else>
       <div
+        v-if="isBanner"
+        class="banner-stage"
+        @touchstart.passive="onTouchStart"
+        @touchmove="onTouchMove"
+        @touchend.passive="onTouchEnd"
+        @touchcancel.passive="onTouchEnd"
+      >
+        <Transition name="banner-fade" @before-leave="disableLeavingBanner">
+          <component
+            :is="currentBanner.app_id ? 'router-link' : 'div'"
+            v-if="currentBanner"
+            :key="activeDot"
+            :to="currentBanner.app_id ? { name: 'app-detail', params: { appId: currentBanner.app_id } } : undefined"
+            class="carousel-slide"
+            :class="{ 'carousel-slide--clickable': currentBanner.app_id }"
+          >
+            <div class="slide-content">
+              <div class="d-flex align-items-center gap-3">
+                <img
+                  v-if="currentBanner.icon && !failedImages.has(currentBanner.icon)"
+                  :src="currentBanner.icon"
+                  alt=""
+                  class="slide-icon"
+                  @error="markImageFailed($event.currentTarget.getAttribute('src'))"
+                />
+                <i v-else class="slide-icon slide-icon--fallback bi bi-box-seam" aria-hidden="true"></i>
+                <div class="min-w-0">
+                  <h3 class="line-clamp-1">{{ currentBanner.title }}</h3>
+                  <p v-if="currentBanner.desc" class="line-clamp-2">{{ currentBanner.desc }}</p>
+                </div>
+              </div>
+              <span v-if="currentBanner.app_id" class="slide-cta d-none d-md-inline">
+                查看应用 <i class="bi bi-arrow-right ms-1" aria-hidden="true"></i>
+              </span>
+            </div>
+            <div v-if="currentBanner.screenshot && !failedImages.has(currentBanner.screenshot)" class="slide-image">
+              <img
+                :src="currentBanner.screenshot"
+                alt=""
+                :width="currentBanner.shotWidth"
+                :height="currentBanner.shotHeight"
+                :fetchpriority="activeDot === 0 ? 'high' : undefined"
+                decoding="async"
+                @error="markImageFailed($event.currentTarget.getAttribute('src'))"
+              />
+            </div>
+          </component>
+        </Transition>
+      </div>
+
+      <div
+        v-else
         class="carousel-track"
         :class="{ 'carousel-track--no-transition': !animating }"
         :style="trackStyle"
@@ -415,74 +410,23 @@ function slideStyle(slide) {
         @touchend.passive="onTouchEnd"
         @touchcancel.passive="onTouchEnd"
       >
-        <!-- 带 app_id 的幻灯片是站内真实链接（<a>）：爬虫可抓取，中键/Ctrl 新标签打开 -->
-        <component
-          :is="slide.app_id ? 'router-link' : 'div'"
-          :to="slide.app_id ? { name: 'app-detail', params: { appId: slide.app_id } } : undefined"
-          v-for="(slide, i) in displaySlides"
-          :key="i"
-          class="carousel-slide"
-          :class="{ 'carousel-slide--clickable': slide.app_id }"
-          :style="isBanner ? slideStyle(slide) : undefined"
-        >
-          <!-- banner 模式：左侧应用信息，右侧截图（移动端只显示信息） -->
-          <template v-if="isBanner">
-            <div class="slide-content">
-              <img
-                v-if="slide.icon && !failedImages.has(slide.icon)"
-                :src="slide.icon"
-                :alt="slide.title"
-                class="slide-icon"
-                @error="markImageFailed(slide.icon)"
-              />
-              <i
-                v-else-if="slide.icon"
-                class="slide-icon slide-icon--fallback bi bi-box-seam"
-                aria-hidden="true"
-              ></i>
-              <h3>{{ slide.title }}</h3>
-              <p v-if="slide.desc">{{ slide.desc }}</p>
-            </div>
-            <div class="slide-image" v-if="slideImage(slide)">
-              <!-- 首屏可见的第一张真实幻灯片（displaySlides[1]）高优加载，
-                   其余（含首尾克隆页）懒加载，避免一次拉全量截图 -->
-              <img
-                v-if="!failedImages.has(slideImage(slide))"
-                :src="slideImage(slide)"
-                :alt="slide.title"
-                :width="slide.shotWidth || undefined"
-                :height="slide.shotHeight || undefined"
-                :loading="i === 1 ? 'eager' : 'lazy'"
-                :fetchpriority="i === 1 ? 'high' : undefined"
-                decoding="async"
-                @error="markImageFailed(slideImage(slide))"
-              />
-              <div v-else class="img-placeholder">
-                <i class="bi bi-image" aria-hidden="true"></i>
-                <span>{{ slide.title }}</span>
-              </div>
-            </div>
-          </template>
-
-          <!-- gallery 模式：单张大图居中 -->
-          <template v-else>
-            <img
-              v-if="!failedImages.has(slide.src)"
-              :src="slide.src"
-              :alt="slide.caption"
-              class="slide-shot"
-              :width="slide.shotWidth || undefined"
-              :height="slide.shotHeight || undefined"
-              loading="lazy"
-              decoding="async"
-              @error="markImageFailed(slide.src)"
-            />
-            <div v-else class="img-placeholder">
-              <i class="bi bi-image" aria-hidden="true"></i>
-              <span>{{ slide.caption || '截图加载失败' }}</span>
-            </div>
-          </template>
-        </component>
+        <div v-for="(slide, index) in galleryTrackSlides" :key="index" class="carousel-slide">
+          <img
+            v-if="!failedImages.has(slide.src)"
+            :src="slide.src"
+            :alt="slide.caption"
+            class="slide-shot"
+            :width="slide.shotWidth || undefined"
+            :height="slide.shotHeight || undefined"
+            loading="lazy"
+            decoding="async"
+            @error="markImageFailed(slide.src)"
+          />
+          <div v-else class="img-placeholder">
+            <i class="bi bi-image" aria-hidden="true"></i>
+            <span>{{ slide.caption || '截图加载失败' }}</span>
+          </div>
+        </div>
       </div>
 
       <!-- 指示器 -->
@@ -494,6 +438,7 @@ function slideStyle(slide) {
           class="carousel-dot"
           :class="{ 'carousel-dot--active': i === activeDot }"
           :aria-label="`第 ${i + 1} 张${itemLabel}`"
+          :aria-current="i === activeDot ? 'true' : undefined"
           @click="onUserGoTo(i)"
         ></button>
       </div>
@@ -590,114 +535,246 @@ function slideStyle(slide) {
   max-width: 90%;
 }
 
-/* ===== banner 模式（首页横幅） ===== */
+/* 首页精选叠放新旧内容，切换时只过渡透明度。 */
+.banner-stage {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  height: 100%;
+}
+
+.banner-stage .carousel-slide {
+  grid-area: 1 / 1;
+}
+
+.banner-fade-enter-active,
+.banner-fade-leave-active {
+  transition: opacity 0.22s ease;
+}
+
+.banner-fade-enter-from,
+.banner-fade-leave-to {
+  opacity: 0;
+}
+
+.banner-fade-leave-active {
+  pointer-events: none;
+}
+
 .carousel--banner {
-  height: 200px;
+  height: 8.75rem;
+  color: var(--fp-ink);
+  background: var(--fp-tint);
+  border: 1px solid var(--fp-border);
+  border-radius: var(--fp-panel-radius);
+  box-shadow: none;
 }
 
-.carousel--banner .carousel-slide {
-  flex-direction: column;
-}
-
-/* 移动端：只显示 LOGO + 名称 + 说明，不显示截图 */
-.carousel--banner .slide-image {
-  display: none;
+.carousel--banner .carousel-slide--clickable:focus-visible {
+  outline: 2px solid var(--fp-accent);
+  outline-offset: -4px;
 }
 
 .carousel--banner .slide-content {
   flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  padding: 1.5rem;
-  text-align: center;
+  min-width: 0;
+  padding: 2rem 0.875rem 2.75rem;
+  display: grid;
+  align-content: center;
+  gap: 0.5rem;
+}
+
+.slide-label {
+  position: absolute;
+  inset: 0.75rem auto auto 0.875rem;
+  margin: 0;
+  pointer-events: none;
+  color: var(--fp-accent);
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 
 .carousel--banner .slide-content h3 {
-  margin: 0 0 0.5rem;
-  font-size: 1.1rem;
-  font-weight: 500;
-  text-shadow: var(--slide-text-shadow, none);
-}
-
-.carousel--banner .slide-icon {
-  width: 56px;
-  height: 56px;
-  object-fit: contain;
-  margin-bottom: 0.75rem;
-}
-
-/* 图标加载失败时的占位：只画一个图标，不加底色和圆角（与正常图标观感一致） */
-.carousel--banner .slide-icon--fallback {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.75rem;
-  color: inherit;
-  opacity: 0.75;
+  margin: 0 0 0.125rem;
+  font-size: 1rem;
+  font-weight: 600;
 }
 
 .carousel--banner .slide-content p {
   margin: 0;
-  opacity: 0.9;
+  color: var(--fp-muted);
   font-size: 0.875rem;
-  text-shadow: var(--slide-text-shadow, none);
+  line-height: 1.35;
 }
 
-/* PC端：左侧APP信息，右侧截图 */
+.carousel--banner .slide-icon {
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  object-fit: contain;
+  flex: none;
+}
+
+.carousel--banner .slide-icon--fallback {
+  display: grid;
+  place-items: center;
+  color: var(--fp-accent);
+  font-size: 1.5rem;
+}
+
+.slide-cta {
+  color: var(--fp-accent);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.carousel-slide--clickable:hover .slide-cta {
+  text-decoration: underline;
+  text-underline-offset: 0.17em;
+}
+
+.slide-placeholder {
+  inline-size: min(65%, 10rem);
+  block-size: 0.875rem;
+}
+
+.carousel--banner .slide-image {
+  display: none;
+}
+
+.carousel--banner .carousel-nav {
+  top: auto;
+  bottom: 0.375rem;
+  transform: none;
+  width: 2rem;
+  height: 2rem;
+  color: var(--fp-accent);
+  background: var(--fp-surface);
+  border-color: var(--fp-border);
+  box-shadow: none;
+}
+
+.carousel--banner .carousel-nav:hover {
+  background: var(--fp-tint);
+  border-color: var(--fp-accent);
+}
+
+.carousel--banner .carousel-nav--prev {
+  left: auto;
+  right: 2.875rem;
+}
+
+.carousel--banner .carousel-nav--next {
+  right: 0.5rem;
+}
+
+.carousel--banner .carousel-dots {
+  left: 0.75rem;
+  bottom: 0.625rem;
+  gap: 0;
+  max-width: calc(100% - 6.75rem);
+  overflow-x: auto;
+  padding-inline: 0.25rem;
+  background: var(--fp-surface);
+  border: 1px solid var(--fp-border);
+  transform: none;
+  backdrop-filter: none;
+}
+
+.carousel--banner .carousel-dot {
+  flex: 0 0 1.125rem;
+}
+
+.carousel--banner .carousel-dot::before {
+  background: var(--fp-muted);
+  opacity: 0.6;
+}
+
+.carousel--banner .carousel-dot--active::before,
+.carousel--banner .carousel-dot:hover::before {
+  background: var(--fp-accent);
+  opacity: 1;
+}
+
+.carousel--banner .carousel-dot:focus-visible::before {
+  box-shadow: 0 0 0 2px var(--fp-accent);
+}
+
 @media (min-width: 768px) {
   .carousel--banner {
-    height: 320px;
-  }
-
-  .carousel--banner .carousel-slide {
-    flex-direction: row;
+    --featured-image-width: 52%;
+    height: clamp(12rem, 17.25vw, 15.5rem);
   }
 
   .carousel--banner .slide-content {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    padding: 1.5rem 2.5rem 1.5rem 2rem;
-    text-align: center;
-    order: 1;
+    padding: 2.125rem 0.75rem 3.25rem 1.125rem;
+  }
+
+  .carousel--banner .slide-label {
+    inset: 1rem auto auto 1.125rem;
   }
 
   .carousel--banner .slide-content h3 {
-    font-size: 1.5rem;
-    margin-bottom: 0.75rem;
+    font-size: clamp(1.125rem, 1.55vw, 1.5rem);
   }
 
   .carousel--banner .slide-icon {
-    width: 64px;
-    height: 64px;
-    margin-bottom: 0.75rem;
-  }
-
-  .carousel--banner .slide-content p {
-    font-size: 1rem;
-    line-height: 1.6;
+    inline-size: clamp(2.75rem, 4vw, 3.625rem);
+    block-size: clamp(2.75rem, 4vw, 3.625rem);
   }
 
   .carousel--banner .slide-image {
-    display: flex;
-    width: 50%;
-    flex: none;
-    order: 2;
-    align-items: center;
-    justify-content: center;
-    padding: 1.25rem;
-    background: rgba(0, 0, 0, 0.08);
+    display: grid;
+    flex: 0 0 var(--featured-image-width);
+    min-width: 0;
+    min-height: 0;
+    place-items: center;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    margin: 0.75rem 0.75rem 0.75rem 0;
+    padding: 1px;
+    overflow: hidden;
   }
 
   .carousel--banner .slide-image img {
+    display: block;
+    width: auto;
+    height: auto;
     max-width: 100%;
     max-height: 100%;
     object-fit: contain;
-    border-radius: 0.5rem;
+    border-radius: var(--fp-panel-radius);
+    outline: 1px solid var(--fp-border);
+  }
+
+  .carousel--banner .carousel-nav {
+    bottom: 0.75rem;
+  }
+
+  .carousel--banner .carousel-nav--prev {
+    right: calc(var(--featured-image-width) + 3.125rem);
+  }
+
+  .carousel--banner .carousel-nav--next {
+    right: calc(var(--featured-image-width) + 0.75rem);
+  }
+
+  .carousel--banner .carousel-dots {
+    left: 1rem;
+    bottom: 0.9375rem;
+    max-width: calc(100% - var(--featured-image-width) - 6.375rem);
+  }
+}
+
+@media (min-width: 992px) {
+  .carousel--banner {
+    --featured-image-width: 56%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .banner-fade-enter-active,
+  .banner-fade-leave-active,
+  .carousel--banner .app-skeleton {
+    animation: none;
+    transition: none;
   }
 }
 

@@ -207,6 +207,12 @@ const navItems = [
   { value: 'manage', label: '管理', icon: 'bi-gear', to: '/manage/apps' },
 ];
 
+const globalSearch = ref(null);
+
+function openGlobalSearch() {
+  globalSearch.value?.show();
+}
+
 const activeNav = computed(() => {
   if (route.path.startsWith('/filter')) return 'filter';
   if (route.path.startsWith('/search')) return 'search';
@@ -269,9 +275,9 @@ const authIssue = computed(
     (runtimeAuthState.status === 'missing' || runtimeAuthState.status === 'invalid'),
 );
 
-/** 顶部导航栏内的状态按钮配色（蓝底上用浅色描边；版本过旧/需凭证用橙黄，未连接用红色） */
+/** 顶栏服务状态配色：版本过旧/需凭证用橙黄，未连接用红色。 */
 const statusButtonClass = computed(() => {
-  if (connectionStatus.value.checking) return 'btn-outline-light';
+  if (connectionStatus.value.checking) return 'btn-outline-secondary';
   if (authIssue.value) return 'btn-warning';
   if (runtimeVersionState.value.status === 'outdated') return 'btn-warning';
   return connectionStatus.value.ok ? 'btn-success' : 'btn-danger';
@@ -606,20 +612,20 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="app-layout d-flex flex-column vh-100">
+  <div class="app-layout d-flex flex-column">
     <!-- 桌面端顶部导航 -->
-    <nav class="navbar app-navbar d-none d-md-flex">
+    <nav class="navbar fp-navbar app-navbar d-none d-md-flex" aria-label="应用商店导航">
       <div class="container-xl flex-nowrap">
-        <router-link class="app-navbar__brand d-flex align-items-center gap-2 me-4" to="/">
-          <img src="/logo-white.svg" alt="" width="32" height="32" />
+        <router-link class="navbar-brand fp-focus d-flex align-items-center gap-2 fw-bold me-2 me-lg-4" to="/">
+          <span class="fp-brand-mark" aria-hidden="true"></span>
           Flatpak Apps
         </router-link>
 
         <!-- 菜单居右：左侧为品牌，右侧依次为菜单与服务状态按钮 -->
-        <ul class="navbar-nav flex-row ms-auto">
+        <ul class="navbar-nav flex-row gap-1 gap-lg-2 ms-auto">
           <li v-for="item in navItems" :key="item.value" class="nav-item">
             <router-link
-              class="app-navbar__link nav-link d-flex align-items-center gap-2"
+              class="app-navbar__link nav-link fp-focus d-flex align-items-center gap-2"
               :class="{ active: activeNav === item.value }"
               :to="item.to"
             >
@@ -629,11 +635,20 @@ onUnmounted(() => {
           </li>
         </ul>
 
+        <a
+          class="nav-link fp-focus d-none d-lg-inline-flex align-items-center gap-2 px-2 py-2 ms-2 text-nowrap"
+          href="https://flatpak.cn"
+          target="_blank"
+          rel="noopener"
+        >
+          Flatpak 官网 <i class="bi bi-box-arrow-up-right small" aria-hidden="true"></i>
+        </a>
+
         <!-- 通知铃铛（已登录显示） -->
         <div v-if="authState.authenticated && authState.user" ref="notifWrap" class="position-relative ms-3">
           <button
             type="button"
-            class="btn btn-sm btn-outline-light app-navbar__bell d-flex align-items-center justify-content-center position-relative"
+            class="btn btn-sm fp-focus app-navbar__bell d-flex align-items-center justify-content-center position-relative"
             aria-label="通知"
             @click="toggleNotif"
           >
@@ -645,7 +660,7 @@ onUnmounted(() => {
 
         <button
           type="button"
-          class="btn btn-sm ms-3 d-flex align-items-center gap-2 app-navbar__status"
+          class="btn btn-sm ms-2 d-flex align-items-center gap-2 text-nowrap fp-focus"
           :class="statusButtonClass"
           :title="statusText"
           @click="openStatusDialog"
@@ -689,7 +704,7 @@ onUnmounted(() => {
              保留列表数据与滚动位置，不必重新加载；按组件名匹配 -->
         <router-view v-slot="{ Component }">
           <keep-alive :include="['BrowsePage', 'FilterPage']">
-            <component :is="Component" />
+            <component :is="Component" v-on="route.name === 'browse' ? { openSearch: openGlobalSearch } : {}" />
           </keep-alive>
         </router-view>
       </div>
@@ -697,12 +712,12 @@ onUnmounted(() => {
     </main>
 
     <!-- 移动端底部导航（与顶部导航同一套配色） -->
-    <nav class="navbar app-navbar fixed-bottom app-bottom-nav d-md-none p-0">
-      <div class="d-flex w-100 h-100">
+    <nav class="navbar fp-navbar app-bottom-nav fixed-bottom d-md-none p-0" aria-label="应用商店导航">
+      <div class="d-flex w-100 h-100 gap-1 px-1">
         <router-link
           v-for="item in navItems"
           :key="item.value"
-          class="app-bottom-nav__item d-flex flex-column align-items-center justify-content-center flex-fill text-decoration-none gap-1"
+          class="app-bottom-nav__item d-flex flex-column align-items-center justify-content-center flex-fill text-decoration-none gap-1 fp-focus"
           :class="{ active: activeNav === item.value }"
           :to="item.to"
         >
@@ -1034,7 +1049,7 @@ onUnmounted(() => {
     <ToastHost />
     <DialogHost />
     <!-- 全局搜索浮层（Ctrl/⌘+K 或 / 唤起） -->
-    <GlobalSearch />
+    <GlobalSearch ref="globalSearch" />
 
     <!-- 页面切换加载遮罩（无过渡动画，直接出现/消失） -->
     <div v-if="showLoading" class="loading-overlay">
@@ -1056,88 +1071,36 @@ onUnmounted(() => {
   min-height: 100%;
 }
 
-/* ===== 导航栏：顶部与移动端底部共用一套品牌蓝配色 ===== */
-.app-navbar {
-  /* 固定高度，避免被内容多的页面挤扁（flex 子项默认 flex-shrink: 1） */
-  flex-shrink: 0;
-  height: var(--app-navbar-height);
-  background-color: var(--app-primary);
-  color: #fff;
+.app-layout {
+  height: 100vh;
+  height: 100dvh;
+  --fp-logo: url('/logo-white.svg');
 }
 
-/* 顶栏底边阴影：比卡片阴影更明显一档，突出顶栏与内容的层次
-   （底部导航固定在屏幕底端，不参与） */
-.app-navbar:not(.app-bottom-nav) {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
-}
-
-.app-navbar__brand {
-  font-weight: 700;
-  font-size: 1.5rem;
-  color: #fff;
-  text-decoration: none;
-  line-height: 1;
-  /* 品牌字号比菜单大，flex 居中对齐时基线会比菜单文字低，这里往上补偿对齐 */
-  position: relative;
-  top: -2px;
-}
-
-.app-navbar__brand:hover {
-  color: #fff;
+.app-navbar .nav-link {
+  white-space: nowrap;
 }
 
 .app-navbar__link {
-  color: rgba(255, 255, 255, 0.85);
-  font-size: 1rem;
   padding: 0.5rem 0.625rem;
-  margin: 0 0.25rem;
-  border-radius: 0.5rem;
-  border-bottom: 2px solid transparent;
-}
-
-/* 提高优先级，避免被 Bootstrap 的 .navbar-nav .nav-link 覆盖 */
-.app-navbar .app-navbar__link {
-  color: rgba(255, 255, 255, 0.85);
-}
-
-/* 参考 app-navbar__bell：悬浮圆角半透明白底 */
-.app-navbar .app-navbar__link:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.12);
-  border-bottom-color: transparent;
 }
 
 .app-navbar .app-navbar__link.active {
-  color: #fff;
   font-weight: 600;
-  background: rgba(255, 255, 255, 0.12);
-  border-bottom-color: transparent;
 }
 
-.app-navbar__status.btn-outline-light {
-  --bs-btn-color: #fff;
-  --bs-btn-border-color: rgba(255, 255, 255, 0.75);
-  --bs-btn-hover-bg: #fff;
-  --bs-btn-hover-border-color: #fff;
-  --bs-btn-hover-color: var(--app-primary);
-  --bs-btn-active-bg: rgba(255, 255, 255, 0.9);
-  --bs-btn-active-border-color: #fff;
-  --bs-btn-focus-shadow-rgb: 255, 255, 255;
-}
-
-/* ===== 通知铃铛（PC 端无描边，与顶栏融合） ===== */
 .app-navbar__bell {
   width: 2.25rem;
   height: 2.25rem;
   padding: 0;
-  font-size: 1.05rem;
-  border-radius: 0.5rem;
-  border: none;
-  color: #fff;
+  border: 0;
+  border-radius: var(--fp-control-radius);
+  color: var(--fp-muted);
 }
+
 .app-navbar__bell:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.12);
+  color: var(--fp-accent);
+  background-color: var(--fp-tint);
 }
 
 .notif-badge {
@@ -1165,46 +1128,39 @@ onUnmounted(() => {
   max-height: none;
 }
 
-/* 移动端底部导航：与顶栏共用品牌蓝配色，但高度用自己的变量
-   （多带一个类提升优先级，避免依赖样式书写顺序） */
 .app-bottom-nav {
+  min-height: 0;
   height: var(--app-bottom-nav-height);
-}
-
-.app-navbar.app-bottom-nav {
-  height: var(--app-bottom-nav-height);
+  border-top: 1px solid var(--fp-border);
+  border-bottom: 0;
 }
 
 .app-bottom-nav__item {
   position: relative;
-  color: rgba(255, 255, 255, 0.75);
-  /* 悬浮 / 按下 / 选中统一使用同一个背景色，交互反馈保持一致 */
-  --app-nav-item-bg: rgba(255, 255, 255, 0.12);
-  background-color: transparent;
+  color: var(--fp-muted);
 }
 
 .app-bottom-nav__item:hover,
 .app-bottom-nav__item:active,
 .app-bottom-nav__item.active {
-  color: #fff;
-  background-color: var(--app-nav-item-bg);
+  color: var(--fp-accent);
+  background: var(--fp-tint);
 }
 
 .app-bottom-nav__item.active {
   font-weight: 600;
 }
 
-/* 选中指示条：放在底部，与顶栏的下划线位置呼应 */
 .app-bottom-nav__item.active::before {
   content: '';
   position: absolute;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 2.5rem;
-  height: 3px;
-  border-radius: 3px 3px 0 0;
-  background: #fff;
+  inset: 0 calc(50% - 1rem) auto;
+  height: 2px;
+  background: var(--fp-accent);
+}
+
+.app-bottom-nav__item:focus-visible {
+  outline-offset: -2px;
 }
 
 .app-bottom-nav__label {

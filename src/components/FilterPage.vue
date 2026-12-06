@@ -849,7 +849,7 @@ function pageTo(p) {
 .search-input .input-group {
   /* input-group 自身默认没有圆角，直接加阴影会露出直角，这里补上 */
   border-radius: var(--bs-border-radius);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.06);
+  box-shadow: var(--app-shadow);
 }
 
 /* 加高：输入框与两侧的图标、清除按钮一起抬 */

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch, onMounted, onActivated } from 'vue';
+import { computed, ref, watch, onMounted, onActivated } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import Carousel from './Carousel.vue';
 import AppCard from './AppCard.vue';
@@ -13,6 +13,7 @@ import { saveScrollPosition, getScrollPosition, getMainContentEl } from '../serv
 
 // keep-alive 按组件名缓存（App.vue 的 router-view include），从详情页返回时保留列表与滚动位置
 defineOptions({ name: 'BrowsePage' });
+const emit = defineEmits(['openSearch']);
 
 const route = useRoute();
 const router = useRouter();
@@ -47,9 +48,11 @@ const TAB_VALUES = new Set(TABS.map((t) => t.value));
 const NO_PAGINATION_TABS = new Set(['hot']);
 
 const PAGE_SIZE = 12; // 3 列 × 4 行
+const FIRST_BATCH = 6; // 在两列和三列的布局里都能排满
 
 const activeTab = ref('hot');
 const apps = ref([]);
+const appGroups = computed(() => [apps.value.slice(0, FIRST_BATCH), apps.value.slice(FIRST_BATCH)]);
 const currentPage = ref(1);
 const loading = ref(true);
 const loadingMore = ref(false);
@@ -97,7 +100,7 @@ async function loadApps(page, append = false) {
   } else {
     loadingMore.value = true;
   }
-  if (page === 1) loadError.value = '';
+  loadError.value = '';
   try {
     let list;
     // 热门：用本站访问统计排行（第 1 页），接口无数据时回退收藏集；
@@ -213,6 +216,7 @@ function syncFromRoute(force = false) {
  */
 async function loadRange(start, end) {
   const current = ++loadSeq;
+  loadError.value = '';
   if (apps.value.length === 0) loading.value = true;
   else loadingMore.value = true;
   try {
@@ -262,22 +266,19 @@ watch(() => route.fullPath, () => {
   syncFromRoute();
 });
 
-// 轮播图幻灯片（接口不可用时的兜底数据，颜色会由组件统一提亮为浅色调）
+// 每周精选接口不可用时的轮播内容
 const carouselSlides = [
   {
     title: '浏览已安装的应用',
     desc: '查看系统中所有 Flatpak 应用',
-    color: '#667eea',
   },
   {
     title: '发现新应用',
     desc: '从 Flathub 探索成千上万的 Flatpak 应用',
-    color: '#f5576c',
   },
   {
     title: '一键管理',
     desc: '安装、更新、卸载，轻松搞定',
-    color: '#4facfe',
   },
 ];
 
@@ -329,244 +330,269 @@ onActivated(() => {
 
 <template>
   <div class="browse-page app-page">
-    <!-- 轮播 + 每日应用（桌面端并排，窄屏上下排列） -->
-    <div class="home-hero">
-      <div class="home-hero__main">
-        <Carousel :slides="carouselSlides" />
+    <div class="browse-mobile-brand d-flex d-lg-none align-items-center justify-content-between gap-2">
+      <span class="d-inline-flex d-md-none align-items-center gap-1 fw-bold">
+        <span class="fp-brand-mark" aria-hidden="true"></span>
+        Flatpak Apps
+      </span>
+      <a href="https://flatpak.cn" target="_blank" rel="noopener" class="ms-auto small fp-focus">
+        Flatpak 官网 <i class="bi bi-box-arrow-up-right ms-1" aria-hidden="true"></i>
+      </a>
+    </div>
+
+    <section aria-labelledby="browse-title" class="browse-intro">
+      <h1 id="browse-title">发现 Linux 应用</h1>
+      <button type="button" class="btn fp-focus browse-search" aria-haspopup="dialog" @click="emit('openSearch')">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <span>搜索应用</span>
+        <kbd class="browse-key ms-auto d-none d-sm-inline-block">Ctrl / ⌘ K</kbd>
+      </button>
+    </section>
+
+    <div class="row g-2 g-md-3">
+      <div class="col-12" :class="{ 'col-sm-8 col-lg-9': dailyLoading || dailyPick }">
+        <Carousel :slides="carouselSlides" :autoplay="false" item-label="精选应用" />
       </div>
-      <div v-if="dailyLoading || dailyPick" class="home-hero__aside">
-        <DailyPickCard
-          :pick="dailyPick"
-          :loading="dailyLoading"
-        />
+      <div v-if="dailyLoading || dailyPick" class="col-12 col-sm-4 col-lg-3">
+        <DailyPickCard :pick="dailyPick" :loading="dailyLoading" />
       </div>
     </div>
 
-    <!-- 左列：tabs + 应用列表（宽屏时与应用集专区并排） -->
-    <div class="home-body">
-      <div class="home-list">
-      <!-- 横向滚动标签：被遮挡时两侧渐隐（虚化） -->
-      <div class="scroll-fade">
-      <ul
-        ref="tabsEl"
-        class="nav nav-pills flex-nowrap overflow-auto browse-tabs"
-        @scroll.passive="updateScrollHint"
-      >
-        <li v-for="tab in TABS" :key="tab.value" class="nav-item">
-          <button
-            type="button"
-            class="nav-link text-nowrap d-flex align-items-center gap-2"
-            :class="{ active: activeTab === tab.value }"
-            @click="switchTab(tab.value)"
+    <section class="home-results" aria-labelledby="browse-results-title">
+      <div class="browse-results-header">
+        <h2 id="browse-results-title" class="h5 fw-semibold mb-2">浏览应用</h2>
+
+        <div class="scroll-fade">
+          <ul
+            ref="tabsEl"
+            class="nav nav-pills flex-nowrap overflow-auto browse-tabs"
+            aria-label="应用列表"
+            @scroll.passive="updateScrollHint"
           >
-            <i :class="['bi', tab.icon]" aria-hidden="true"></i>
-            {{ tab.label }}
-          </button>
-        </li>
-      </ul>
-      <span
-        class="scroll-fade__mask scroll-fade__mask--start"
-        :class="{ 'is-visible': canScrollStart }"
-        aria-hidden="true"
-      ></span>
-      <span
-        class="scroll-fade__mask scroll-fade__mask--end"
-        :class="{ 'is-visible': canScrollEnd }"
-        aria-hidden="true"
-      ></span>
-    </div>
-
-    <!-- 加载中用骨架屏占位，保持与加载完成后一致的高度，避免切换标签时页面跳动 -->
-    <AppCardSkeleton v-if="loading" :count="PAGE_SIZE" />
-
-    <template v-else>
-      <!-- 加载失败：区别于「暂无应用」，并提供重试 -->
-      <div v-if="loadError && apps.length === 0" class="empty-state text-center py-5">
-        <i class="bi bi-exclamation-triangle empty-icon d-block mb-2" aria-hidden="true"></i>
-        <p class="mb-1">加载失败，请稍后重试</p>
-        <p class="small mb-3">{{ loadError }}</p>
-        <button type="button" class="btn btn-outline-primary btn-sm" @click="loadApps(1)">
-          重试
-        </button>
-      </div>
-
-      <div v-else-if="apps.length === 0" class="empty-state text-center py-5">
-        <i class="bi bi-grid-3x3-gap empty-icon d-block mb-2" aria-hidden="true"></i>
-        <p class="mb-0">该分类下暂无应用</p>
-      </div>
-
-      <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-3 g-3">
-        <div
-          v-for="app in apps"
-          :key="app.app_id || app.id"
-          class="col"
-        >
-          <AppCard
-            :icon="app.icon || ''"
-            :title="app.name"
-            :desc="app.summary"
-            :app-id="app.app_id || app.id"
-            :recommended="!!app.is_recommended"
-            :developer="app.developer_name || ''"
-            :category="firstCategoryLabel(app)"
-          />
+            <li v-for="tab in TABS" :key="tab.value" class="nav-item">
+              <button
+                type="button"
+                class="nav-link text-nowrap d-flex align-items-center gap-2 fp-focus"
+                :class="{ active: activeTab === tab.value }"
+                :aria-pressed="activeTab === tab.value"
+                @click="switchTab(tab.value)"
+              >
+                <i :class="['bi', tab.icon]" aria-hidden="true"></i>
+                {{ tab.label }}
+              </button>
+            </li>
+          </ul>
+          <span
+            class="scroll-fade__mask scroll-fade__mask--start"
+            :class="{ 'is-visible': canScrollStart }"
+            aria-hidden="true"
+          ></span>
+          <span
+            class="scroll-fade__mask scroll-fade__mask--end"
+            :class="{ 'is-visible': canScrollEnd }"
+            aria-hidden="true"
+          ></span>
         </div>
       </div>
 
-      <!-- 加载更多：用骨架卡片占位，高度与真实卡片一致 -->
-      <AppCardSkeleton v-if="loadingMore" :count="PAGE_SIZE" />
+      <template v-for="(group, index) in appGroups" :key="index">
+        <div v-if="loading || group.length || index === 0" class="home-result-group">
+          <AppCardSkeleton v-if="loading" :count="FIRST_BATCH" />
 
-      <div v-else-if="hasMore()" class="d-flex justify-content-center py-3">
-        <button type="button" class="btn btn-outline-primary" @click="loadMore">
-          加载更多
-        </button>
-      </div>
-    </template>
-      </div>
+          <div v-else-if="group.length" class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
+            <div v-for="app in group" :key="app.app_id || app.id" class="col">
+              <AppCard
+                :icon="app.icon || ''"
+                :title="app.name"
+                :desc="app.summary"
+                :app-id="app.app_id || app.id"
+                :recommended="!!app.is_recommended"
+                :developer="app.developer_name || ''"
+                :category="firstCategoryLabel(app)"
+              />
+            </div>
+          </div>
 
-      <!-- 应用集专区：宽屏在应用列表右侧纵向排列（与应用详情右侧栏布局一致），窄屏掉到列表下方 -->
-      <aside v-if="appCollectionsLoading || appCollections.length > 0" class="home-aside">
-        <!-- 标题整行是指向应用集列表页的链接，右箭头引导 -->
-        <router-link to="/collections" class="home-aside__title-link">
-          <h2 class="h6 fw-semibold home-aside__title mb-0">应用集</h2>
-          <i class="bi bi-chevron-right home-aside__title-arrow" aria-hidden="true"></i>
-        </router-link>
-        <div class="home-aside__list">
-          <!-- 加载骨架：与应用集卡片同构（2×2 封面位 + 名称 + 元信息） -->
-          <template v-if="appCollectionsLoading">
-            <div v-for="n in 4" :key="n" class="card appset-skel" aria-hidden="true">
-              <div class="card-body d-flex align-items-center gap-3">
-                <div class="app-skeleton appset-skel__icon flex-shrink-0"></div>
-                <div class="flex-grow-1">
-                  <div class="app-skeleton appset-skel__line" style="width: 55%"></div>
-                  <div class="app-skeleton appset-skel__sub mt-1" style="width: 40%"></div>
+          <div v-else-if="loadError" class="card fp-panel empty-state text-center p-4" role="status">
+            <i class="bi bi-exclamation-triangle empty-icon" aria-hidden="true"></i>
+            <p class="mb-1">加载失败，请稍后重试</p>
+            <p class="small mb-3">{{ loadError }}</p>
+            <button type="button" class="btn btn-outline-primary fp-focus align-self-center" @click="loadApps(1)">
+              重试
+            </button>
+          </div>
+          <div v-else class="card fp-panel empty-state text-center p-4" role="status">
+            <i class="bi bi-grid-3x3-gap empty-icon" aria-hidden="true"></i>
+            <p class="mb-0">该分类下暂无应用</p>
+          </div>
+        </div>
+
+        <aside v-if="index === 0 && (appCollectionsLoading || appCollections.length)" class="home-aside" aria-labelledby="home-collections-title">
+          <h2 id="home-collections-title" class="h5 fw-semibold mb-2">
+            <router-link to="/collections" class="home-aside__title-link fp-focus">
+              应用集 <i class="bi bi-chevron-right small" aria-hidden="true"></i>
+            </router-link>
+          </h2>
+          <div class="home-aside__list">
+            <template v-if="appCollectionsLoading">
+              <div v-for="n in 4" :key="n" class="card fp-panel appset-skel" aria-hidden="true">
+                <div class="card-body d-flex align-items-center gap-2">
+                  <span class="app-skeleton appset-skel__icon flex-shrink-0"></span>
+                  <div class="flex-grow-1">
+                    <div class="app-skeleton appset-skel__line" style="width: 55%"></div>
+                    <div class="app-skeleton appset-skel__sub mt-1" style="width: 40%"></div>
+                  </div>
                 </div>
               </div>
-            </div>
-            <span class="visually-hidden">加载中...</span>
-          </template>
-          <AppSetCard v-else v-for="collection in appCollections" :key="collection.id" :collection="collection" />
+              <span class="visually-hidden" role="status">正在加载应用集</span>
+            </template>
+            <AppSetCard v-else v-for="collection in appCollections" :key="collection.id" :collection="collection" />
+          </div>
+        </aside>
+      </template>
+
+      <div v-if="loadingMore || (!loading && apps.length && (hasMore() || loadError))" class="home-result-group">
+        <AppCardSkeleton v-if="loadingMore" :count="PAGE_SIZE" />
+
+        <div v-else class="d-flex flex-column align-items-center py-2">
+          <p v-if="loadError" class="mb-2 small text-body-secondary" role="status">{{ loadError }}</p>
+          <button
+            v-if="loadError"
+            type="button"
+            class="btn btn-outline-primary fp-focus"
+            @click="loadApps(currentPage + 1, true)"
+          >重试</button>
+          <button v-else type="button" class="btn btn-outline-primary fp-focus" @click="loadMore">
+            加载更多
+          </button>
         </div>
-      </aside>
-    </div>
+      </div>
+    </section>
   </div>
 </template>
 
 <style scoped>
-/* 首页首屏：左轮播 + 右每日应用 */
-.home-hero {
-  display: flex;
-  align-items: stretch;
+.browse-page {
+  color: var(--fp-ink);
   gap: 1rem;
 }
 
-.home-hero__main {
-  flex: 1;
-  min-width: 0;
+.browse-mobile-brand {
+  min-height: 1.875rem;
 }
 
-.home-hero__aside {
-  flex: 0 0 18rem;
+.browse-mobile-brand .fp-brand-mark {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+}
+
+.browse-mobile-brand a {
+  color: var(--fp-accent);
+  text-decoration: none;
+}
+
+.browse-mobile-brand a:hover {
+  text-decoration: underline;
+}
+
+.browse-intro h1 {
+  margin-bottom: 0.625rem;
+  font-size: var(--fp-heading-size);
+  font-weight: 700;
+}
+
+.browse-search {
   display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: min(100%, 42rem);
+  min-height: 2.875rem;
+  padding-inline: 0.875rem;
+  text-align: left;
+  color: var(--fp-muted);
+  background: var(--fp-surface);
+  border: 1px solid var(--fp-border);
+  border-radius: var(--fp-control-radius);
 }
 
-/* 平板：保持同一行，每日应用收窄一些，给轮播留出宽度 */
-@media (max-width: 991.98px) {
-  .home-hero__aside {
-    flex-basis: 15rem;
-  }
+.browse-search:hover,
+.browse-search:active {
+  color: var(--fp-accent);
+  background: var(--fp-surface);
+  border-color: var(--fp-accent);
 }
 
-/* 手机：仍然并排，每日应用占 45% */
-@media (max-width: 767.98px) {
-  .home-hero {
-    gap: 0.75rem;
-  }
-
-  .home-hero__aside {
-    flex: 0 0 45%;
-  }
+.browse-key {
+  padding: 0.125rem 0.375rem;
+  color: var(--fp-muted);
+  background: var(--fp-canvas);
+  border: 1px solid var(--fp-border);
+  border-radius: 0.25rem;
 }
 
-/* 窄屏（<540px）：改为上下两栏，每日应用放到轮播下方并占满宽度 */
-@media (max-width: 539.98px) {
-  .home-hero {
-    flex-direction: column;
-  }
+.home-results {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  margin-top: 0.25rem;
+}
 
-  .home-hero__aside {
-    flex: none;
-  }
+.browse-results-header {
+  grid-column: 1;
+  min-width: 0;
 }
 
 .browse-tabs {
-  gap: 0.5rem;
+  gap: 0.25rem;
+  padding: 0.125rem;
 }
 
-/* 应用集专区容器：窄屏专区排在列表下方；宽屏与列表并排（与应用详情右栏布局一致）。
-   注意专区只包「列表 + 专区」两栏，hero 不参与 row 布局——否则轮播内容的
-   最小宽度会把整页撑出横向滚动条 */
-.home-body {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
+.browse-tabs .nav-link {
+  border-radius: var(--fp-control-radius);
+  padding: 0.4375rem 0.6875rem;
+  font-size: 0.875rem;
 }
 
-/* 左列：tabs + 应用列表（沿用 .app-page 的纵向 1rem 间距） */
-.home-list {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  flex: 1 1 auto;
+.browse-tabs .nav-link:focus-visible {
+  outline-offset: -2px;
+}
+
+.home-result-group {
+  grid-column: 1;
   min-width: 0;
 }
-/* 专区标题链接：整行（文字 + 右箭头）可点，进应用集列表页。
-   行高与 tabs 的 nav-link（.5rem×2 padding + 1.5rem 行高）一致，
-   margin 与左侧列表的 .home-list 间距（1rem）一致——首张应用集卡片与左侧首张应用卡片顶边齐平 */
+
+.home-aside {
+  min-width: 0;
+}
+
 .home-aside__title-link {
   display: flex;
-  align-items: center;
   justify-content: space-between;
-  line-height: 2.5rem;
-  margin-bottom: 1rem;
-  text-decoration: none;
+  align-items: center;
   color: inherit;
+  text-decoration: none;
 }
 
-.home-aside__title {
-  margin-bottom: 0;
+.home-aside__title-link:hover {
+  color: var(--fp-accent);
 }
 
-.home-aside__title-arrow {
-  color: var(--bs-secondary-color);
-  font-size: 1rem;
-  transition: color 0.15s ease-in-out, transform 0.15s ease-in-out;
-}
-
-.home-aside__title-link:hover .home-aside__title-arrow {
-  color: var(--app-primary);
-  transform: translateX(0.125rem);
-}
-
-/* 专区列表：侧栏 18rem 内单列；窄屏专区掉到列表下方后按最小列宽自动多列 */
 .home-aside__list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.5rem;
 }
 
-/* 应用集卡片：与 AppCard 同款质感 */
-/* 应用集加载骨架：与 AppSetCard 同款质感 */
-.appset-skel {
-  border: 0;
-  border-radius: var(--app-radius);
-  box-shadow: var(--app-shadow);
+.appset-skel .card-body {
+  padding: 0.5rem 0.625rem;
 }
 
 .appset-skel__icon {
   width: 2.5rem;
   height: 2.5rem;
-  border-radius: 0.5rem;
+  border-radius: var(--fp-control-radius);
 }
 
 .appset-skel__line {
@@ -577,24 +603,39 @@ onActivated(() => {
   height: 0.75rem;
 }
 
-/* 宽屏：应用列表与应用集专区并排，布局与应用详情右侧栏一致 */
-@media (min-width: 992px) {
-  .home-body {
-    flex-direction: row;
-    align-items: flex-start;
-  }
-
-  .home-aside {
-    flex: 0 0 18rem;
-  }
-}
-
 .empty-state {
-  color: var(--bs-secondary-color);
+  color: var(--fp-muted);
 }
 
 .empty-icon {
-  font-size: 3rem;
-  opacity: 0.4;
+  font-size: 1.5rem;
+  color: var(--fp-accent);
+}
+
+@media (max-width: 991.98px) {
+  .home-aside__list > :nth-child(n + 3) {
+    display: none;
+  }
+}
+
+@media (min-width: 992px) {
+  .home-results {
+    grid-template-columns: minmax(0, 1fr) minmax(12rem, 22%);
+  }
+
+  .home-aside {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+  }
+
+  .home-aside__list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .browse-page :deep(.app-skeleton) {
+    animation: none;
+  }
 }
 </style>

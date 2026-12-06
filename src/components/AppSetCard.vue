@@ -36,16 +36,17 @@ defineProps({
   align-items: center;
   gap: 0.625rem;
   padding: 0.5rem 0.625rem;
-  background: var(--bs-body-bg);
-  border-radius: var(--app-radius);
-  box-shadow: var(--app-shadow);
+  background: var(--fp-surface);
+  border: 1px solid var(--fp-border);
+  border-radius: var(--fp-panel-radius);
   text-decoration: none;
   color: inherit;
   transition: background-color 0.15s ease-in-out;
 }
 
 .appset-card:hover {
-  background-color: var(--bs-tertiary-bg);
+  background-color: var(--fp-tint);
+  border-color: var(--fp-accent);
 }
 
 /* 按下：与 AppCard 一致，加深一档底色 */
