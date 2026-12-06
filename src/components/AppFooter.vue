@@ -1,4 +1,7 @@
 <script setup>
+// 页脚链接分组与主站（Flatpak-Website）Footer.vue 保持一致：
+// 导航 = 站内入口（各站不同）；相关链接 = 两站互为镜像（本站指主站，主站指本站应用商店）；
+// 协议与声明 = 统一四项，法律页面在主站，用绝对地址外跳；友情链接 = 两站同款
 const groups = [
   {
     title: '导航',
@@ -17,8 +20,17 @@ const groups = [
       { label: 'FlatpakCN 官网', href: 'https://flatpak.cn', external: true },
       { label: 'Flatpak 项目官网', href: 'https://flatpak.org/', external: true },
       { label: 'Flathub', href: 'https://flathub.org/', external: true },
+      { label: '网站地图', href: '/sitemap.xml' },
       { label: '云原生构建（CNB）', href: 'https://cnb.cool/FlatpakCN/Flatpak-Apps', external: true },
+    ],
+  },
+  {
+    title: '协议与声明',
+    links: [
       { label: '隐私政策', href: 'https://flatpak.cn/privacy', external: true },
+      { label: '用户协议', href: 'https://flatpak.cn/terms', external: true },
+      { label: '版权声明', href: 'https://flatpak.cn/copyright', external: true },
+      { label: '侵权投诉', href: 'https://flatpak.cn/infringement', external: true },
     ],
   },
   {
@@ -48,7 +60,7 @@ const beian = {
         </div>
         <nav class="col-lg-9" aria-label="页脚导航">
           <div class="row g-4">
-            <div v-for="group in groups" :key="group.title" class="col-6 col-sm-4">
+            <div v-for="group in groups" :key="group.title" class="col-6 col-sm-3">
               <p class="fw-semibold mb-2">{{ group.title }}</p>
               <ul class="list-unstyled mb-0">
                 <li v-for="link in group.links" :key="link.to || link.href">
