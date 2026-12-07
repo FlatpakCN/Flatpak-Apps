@@ -3,7 +3,7 @@
  * 鉴权复用跨站会话 Cookie；未登录时静默返回空数据，不报错。
  */
 import { ref, watch } from 'vue';
-import { authState } from './logto.js';
+import { authState } from './jumbotron.js';
 import config from './config.js';
 
 /** 后端 API 地址 */

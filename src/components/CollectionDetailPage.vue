@@ -12,7 +12,7 @@ import AppCard from './AppCard.vue';
 import AppCardSkeleton from './AppCardSkeleton.vue';
 import Comments from './Comments.vue';
 import AppModal from './AppModal.vue';
-import { authState, signIn } from '../services/logto.js';
+import { authState, signIn } from '../services/jumbotron.js';
 import { snackbar } from '../services/toast.js';
 import { confirm as confirmDialog } from '../services/dialog.js';
 import QRCode from 'qrcode';

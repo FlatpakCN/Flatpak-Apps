@@ -9,7 +9,7 @@ import DailyPickCard from './DailyPickCard.vue';
 import { fetchCollection, fetchDailyPick, fetchAppCollections, fetchRankedApps } from '../services/api.js';
 import { useHorizontalScrollHint } from '../composables/useHorizontalScrollHint.js';
 import { firstCategoryLabel } from '../services/categories.js';
-import { saveScrollPosition, getScrollPosition, getMainContentEl } from '../services/scrollMemory.js';
+import { getScrollPosition, getMainContentEl } from '../services/scrollMemory.js';
 
 // keep-alive 按组件名缓存（App.vue 的 router-view include），从详情页返回时保留列表与滚动位置
 defineOptions({ name: 'BrowsePage' });
@@ -44,102 +44,57 @@ const TABS = [
 /** 全部合法 tab 值 */
 const TAB_VALUES = new Set(TABS.map((t) => t.value));
 
-/** 无分页数据的 tab：访问统计排行（hot）一次性返回 */
-const NO_PAGINATION_TABS = new Set(['hot']);
-
 const PAGE_SIZE = 12; // 3 列 × 4 行
 const FIRST_BATCH = 6; // 在两列和三列的布局里都能排满
 
 const activeTab = ref('hot');
 const apps = ref([]);
 const appGroups = computed(() => [apps.value.slice(0, FIRST_BATCH), apps.value.slice(FIRST_BATCH)]);
-const currentPage = ref(1);
+const currentPage = ref(0);
+const hasMore = ref(false);
 const loading = ref(true);
 const loadingMore = ref(false);
-/** 收藏集加载失败时的提示（与「暂无应用」区分开，避免误导排查方向） */
 const loadError = ref('');
 
-function hasMore() {
-  // 无分页数据的 tab（访问统计排行、自建应用列表）：只有恰好填满整数页时才显示"加载更多"，
-  // 且加载后不会再有新数据（无分页分支直接返回），避免无意义的按钮闪现
-  if (NO_PAGINATION_TABS.has(activeTab.value)) {
-    return false;
-  }
-  return apps.value.length % PAGE_SIZE === 0 && apps.value.length > 0;
-}
-
-/** 预加载图标图片，确保图片下载完再展示 */
-function preloadIcons(list) {
-  const urls = list
-    .map((app) => app.icon)
-    .filter((icon) => icon && (icon.startsWith('http://') || icon.startsWith('https://')));
-
-  if (urls.length === 0) return;
-
-  return Promise.allSettled(
-    urls.map(
-      (url) =>
-        new Promise((resolve) => {
-          const img = new Image();
-          img.onload = resolve;
-          img.onerror = resolve; // 加载失败也不阻塞
-          img.src = url;
-        }),
-    ),
-  );
-}
-
-// 请求序号守卫：快速切 tab 时两个加载并发，旧 tab 的响应晚到会覆盖新 tab 的列表
-// （标签高亮与内容不一致），写入前校验序号
+let requestedPage = 0;
 let loadSeq = 0;
 
-async function loadApps(page, append = false) {
-  const current = ++loadSeq;
-  if (page === 1) {
-    loading.value = true;
-  } else {
-    loadingMore.value = true;
+async function fetchTabPage(tab, page) {
+  // 站内热门排行为空或失败时，用公共热门列表兜底。
+  if (tab === 'hot') {
+    try {
+      const ranked = await fetchRankedApps('hot', 24);
+      if (ranked.list?.length) return ranked.list;
+    } catch (e) {
+      console.warn('访问统计排行不可用，回退公共热门列表', e?.message);
+    }
   }
+  return fetchCollection(TYPE_MAP[tab], page, PAGE_SIZE);
+}
+
+async function loadApps() {
+  const current = ++loadSeq;
+  const tab = activeTab.value;
+  const targetPage = requestedPage;
+  loading.value = currentPage.value === 0;
+  loadingMore.value = !loading.value;
   loadError.value = '';
+
   try {
-    let list;
-    // 热门：用本站访问统计排行（第 1 页），接口无数据时回退收藏集；
-    // 飙升：直接用原收藏集接口（/collection/trending）
-    if (activeTab.value === 'hot') {
-      if (append) {
-        // 排行无分页，无更多数据
-        currentPage.value = page;
-        return;
-      }
-      try {
-        const ranked = await fetchRankedApps('hot', 24);
-        list = (ranked.list || []).map((a) => ({ ...a, app_id: a.app_id || a.id }));
-      } catch (e) {
-        console.warn('访问统计排行不可用，回退收藏集', e?.message);
-        list = null;
-      }
-    }
-    if (!list) {
-      list = await fetchCollection(TYPE_MAP[activeTab.value], page, PAGE_SIZE);
-    }
+    for (let page = currentPage.value + 1; page <= targetPage; page++) {
+      const list = await fetchTabPage(tab, page);
+      if (current !== loadSeq) return;
 
-    // 等待新加载的图标全部下载完再渲染
-    if (list.length > 0) {
-      await preloadIcons(list);
-    }
-
-    if (current !== loadSeq) return; // 已切到其它 tab，丢弃本次结果
-    if (append) {
+      // 列表返回后立即展示，图标由每张卡片单独加载。
       apps.value = [...apps.value, ...list];
-    } else {
-      apps.value = list;
+      currentPage.value = page;
+      hasMore.value = tab !== 'hot' && list.length === PAGE_SIZE;
+      if (!hasMore.value) break;
     }
-    currentPage.value = page;
   } catch (e) {
-    console.error('获取收藏集失败', e);
     if (current !== loadSeq) return;
+    console.error('获取收藏集失败', e);
     loadError.value = e?.message || '请求失败';
-    if (!append) apps.value = [];
   } finally {
     if (current === loadSeq) {
       loading.value = false;
@@ -168,102 +123,40 @@ function centerActiveTab(behavior = 'smooth') {
 watch(activeTab, () => centerActiveTab(), { flush: 'post' });
 
 function loadMore() {
-  if (loading.value || loadingMore.value || !hasMore()) return;
+  if (loading.value || loadingMore.value || !hasMore.value) return;
   router.push({ query: { ...route.query, page: currentPage.value + 1 } });
 }
 
-/**
- * 从 URL 同步状态并加载数据（与 FilterPage 相同的模式：操作只改路由，这里统一消费）。
- * 支持：切换标签、加载更多、浏览器前进/后退、直接打开带 ?tab/?page 的链接。
- * @param {boolean} [force] 首次挂载时为 true，即使页码与当前一致也要加载
- */
-function syncFromRoute(force = false) {
-  const qTab = TAB_VALUES.has(route.query.tab) ? route.query.tab : 'hot';
-  const qPage = Math.max(1, parseInt(route.query.page, 10) || 1);
+// URL 同步涵盖标签切换、分页和浏览器历史记录。
+function syncFromRoute() {
+  const tab = TAB_VALUES.has(route.query.tab) ? route.query.tab : 'hot';
+  const queryPage = Number(route.query.page);
+  const page = tab !== 'hot' && Number.isSafeInteger(queryPage) && queryPage > 0 ? queryPage : 1;
+  const tabChanged = tab !== activeTab.value;
+  if (!tabChanged && page === requestedPage) return;
+  requestedPage = page;
 
-  // 换了标签：一律重置列表，再按目标页加载
-  if (qTab !== activeTab.value) {
-    activeTab.value = qTab;
+  if (tabChanged || page < currentPage.value) {
+    activeTab.value = tab;
     apps.value = [];
-    currentPage.value = 1;
-    if (qPage > 1) loadRange(1, qPage);
-    else loadApps(1);
+    currentPage.value = 0;
+    hasMore.value = false;
+  }
+
+  // 后退到已加载的页时，保留列表并失效仍在途中的下一页请求。
+  if (page === currentPage.value) {
+    ++loadSeq;
+    loading.value = false;
+    loadingMore.value = false;
+    loadError.value = '';
     return;
   }
 
-  // 页码一致且非首次挂载：无需处理
-  if (!force && qPage === currentPage.value) return;
-  if (force && qPage === currentPage.value && apps.value.length > 0) return;
-
-  if (qPage < currentPage.value) {
-    // 后退到更早的页：清空后从第 1 页重建到目标页
-    apps.value = [];
-    currentPage.value = 1;
-    if (qPage > 1) loadRange(1, qPage);
-    else loadApps(1);
-  } else if (qPage === currentPage.value + 1 && apps.value.length > 0) {
-    // 前进一页：走加载更多（追加）
-    loadApps(qPage, true);
-  } else {
-    // 首次挂载直接带 page、或跨页前进：从第 1 页顺序补齐到目标页，保证列表连续
-    loadRange(1, qPage);
-  }
+  loadApps();
 }
 
-/**
- * 顺序加载 [start, end] 区间的页并追加（跨页补齐用）。
- * 列表为空时显示整屏骨架，否则显示加载更多骨架；某页不满一页则提前结束。
- */
-async function loadRange(start, end) {
-  const current = ++loadSeq;
-  loadError.value = '';
-  if (apps.value.length === 0) loading.value = true;
-  else loadingMore.value = true;
-  try {
-    // 无分页数据的 tab（热门访问统计排行）：只加载第 1 页
-    if (NO_PAGINATION_TABS.has(activeTab.value)) {
-      try {
-        const ranked = await fetchRankedApps('hot', 24);
-        const list = (ranked.list || []).map((a) => ({ ...a, app_id: a.app_id || a.id }));
-        if (list.length > 0) await preloadIcons(list);
-        if (current !== loadSeq) return;
-        apps.value = list;
-        currentPage.value = 1;
-      } catch (e) {
-        console.warn('访问统计排行不可用，回退收藏集', e?.message);
-        const list = await fetchCollection(TYPE_MAP[activeTab.value], 1, PAGE_SIZE);
-        if (list.length > 0) await preloadIcons(list);
-        if (current !== loadSeq) return;
-        apps.value = list;
-        currentPage.value = 1;
-      }
-      return;
-    }
-    for (let p = start; p <= end; p++) {
-      const list = await fetchCollection(TYPE_MAP[activeTab.value], p, PAGE_SIZE);
-      if (list.length > 0) await preloadIcons(list);
-      if (current !== loadSeq) return;
-      apps.value = [...apps.value, ...list];
-      currentPage.value = p;
-      if (list.length < PAGE_SIZE) break;
-    }
-  } catch (e) {
-    console.error('获取收藏集失败', e);
-    if (current !== loadSeq) return;
-    loadError.value = e?.message || '请求失败';
-  } finally {
-    if (current === loadSeq) {
-      loading.value = false;
-      loadingMore.value = false;
-    }
-  }
-}
-
-// 路由变化统一驱动数据加载（标签切换 / 加载更多 / 前进后退都走这里）；
-// 离开首页的导航不处理（组件即将卸载，别再发请求）
 watch(() => route.fullPath, () => {
-  if (route.path !== '/') return;
-  syncFromRoute();
+  if (route.path === '/') syncFromRoute();
 });
 
 // 每周精选接口不可用时的轮播内容
@@ -315,7 +208,7 @@ async function loadAppCollections() {
 }
 
 onMounted(() => {
-  syncFromRoute(true);
+  syncFromRoute();
   loadDailyPick();
   loadAppCollections();
 });
@@ -420,7 +313,7 @@ onActivated(() => {
             <i class="bi bi-exclamation-triangle empty-icon" aria-hidden="true"></i>
             <p class="mb-1">加载失败，请稍后重试</p>
             <p class="small mb-3">{{ loadError }}</p>
-            <button type="button" class="btn btn-outline-primary fp-focus align-self-center" @click="loadApps(1)">
+            <button type="button" class="btn btn-outline-primary fp-focus align-self-center" @click="loadApps">
               重试
             </button>
           </div>
@@ -453,7 +346,7 @@ onActivated(() => {
         </aside>
       </template>
 
-      <div v-if="loadingMore || (!loading && apps.length && (hasMore() || loadError))" class="home-result-group">
+      <div v-if="loadingMore || (!loading && apps.length && (hasMore || loadError))" class="home-result-group">
         <AppCardSkeleton v-if="loadingMore" :count="PAGE_SIZE" />
 
         <div v-else class="d-flex flex-column align-items-center py-2">
@@ -462,7 +355,7 @@ onActivated(() => {
             v-if="loadError"
             type="button"
             class="btn btn-outline-primary fp-focus"
-            @click="loadApps(currentPage + 1, true)"
+            @click="loadApps"
           >重试</button>
           <button v-else type="button" class="btn btn-outline-primary fp-focus" @click="loadMore">
             加载更多

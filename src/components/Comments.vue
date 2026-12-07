@@ -190,7 +190,7 @@ import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { snackbar } from '../services/toast.js';
 import config from '../services/config.js';
 import { resolveUrl } from '../services/config.js';
-import { authState, signIn, ensureBackendSession } from '../services/logto.js';
+import { authState, signIn, ensureBackendSession } from '../services/jumbotron.js';
 import { renderMarkdown } from '../utils/markdown.js';
 
 // ===== 头像展示 =====

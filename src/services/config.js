@@ -21,7 +21,7 @@ function readColorScheme() {
 }
 
 /** 默认的 Flathub API 地址（恢复默认设置时也用它，避免多处写死不一致） */
-export const DEFAULT_API_BASE = 'https://api.flatpak.cn';
+export const DEFAULT_API_BASE = (import.meta.env.VITE_API_BASE_URL ?? 'https://api.flatpak.cn').replace(/\/+$/, '');
 
 /** 默认的运行时 API 地址 */
 export const DEFAULT_RUNTIME_API_BASE = 'http://127.0.0.1:52013';

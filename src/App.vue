@@ -6,7 +6,7 @@ import AppModal from './components/AppModal.vue';
 import AppFooter from './components/AppFooter.vue';
 import CodeInput from './components/CodeInput.vue';
 import TermView from './components/TermView.vue';
-import { authState } from './services/logto.js';
+import { authState } from './services/jumbotron.js';
 import NotifPanel from './components/NotifPanel.vue';
 import NotifList from './components/NotifList.vue';
 import {

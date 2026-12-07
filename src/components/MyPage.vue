@@ -7,13 +7,13 @@
  * - 我的评论：我在全站（应用 / 应用集 / 发行版 / 文档）发过的评论，可跳回原处。
  * 状态同步到 URL（?tab= / ?type=），刷新与前进后退可用。
  */
-import { ref, computed, watch, nextTick } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppCard from './AppCard.vue';
 import AppSetIcon from './AppSetIcon.vue';
 import AppCardSkeleton from './AppCardSkeleton.vue';
 import AppModal from './AppModal.vue';
-import { authState, signIn, signOut, updateAccountProfile, uploadAvatarData } from '../services/logto.js';
+import { authState, signIn, signOut, accountCenter } from '../services/jumbotron.js';
 import { snackbar } from '../services/toast.js';
 import {
   fetchUserFavorites,
@@ -30,6 +30,7 @@ const router = useRouter();
 const user = computed(() => authState.value.user);
 const displayName = computed(() => user.value?.name || user.value?.username || '用户');
 const isLoggedIn = computed(() => authState.value.ready && authState.value.authenticated);
+const userId = computed(() => isLoggedIn.value ? user.value?.id : null);
 
 // ===== Tabs（同步到 URL）=====
 const TAB_VALUES = ['favorites', 'collections', 'comments'];
@@ -69,19 +70,6 @@ async function loadFavorites() {
     favLoading.value = false;
   }
 }
-
-// 登录态就绪后加载当前 tab 的数据；tab 切换 / URL 直达（含登录未就绪时）也各自触发
-watch(
-  () => [authState.value.ready, authState.value.authenticated],
-  ([ready, authenticated]) => {
-    if (ready && authenticated) {
-      loadFavorites();
-      if (tab.value === 'collections') loadCollections();
-      if (tab.value === 'comments') loadMyComments(true);
-    }
-  },
-  { immediate: true },
-);
 
 /** 取消收藏应用（从列表移除） */
 async function onUnfavApp(app) {
@@ -127,12 +115,6 @@ async function loadCollections() {
   }
 }
 
-// 进入页面时 tab 已经是 collections 也要加载（URL 直达场景）
-watch(tab, (value) => {
-  if (value === 'collections') loadCollections();
-  if (value === 'comments') loadMyComments(true);
-}, { immediate: true });
-
 // ===== 我的评论 =====
 const myComments = ref([]);
 const commentsTotal = ref(0);
@@ -166,6 +148,16 @@ async function loadMyComments(reset = false) {
 }
 
 const hasMoreComments = computed(() => myComments.value.length < commentsTotal.value);
+
+watch(userId, (id) => {
+  if (id != null) loadFavorites();
+}, { immediate: true });
+
+watch([userId, tab], ([id, activeTab]) => {
+  if (id == null) return;
+  if (activeTab === 'collections') loadCollections();
+  if (activeTab === 'comments') loadMyComments(true);
+}, { immediate: true });
 
 const COMMENT_TARGET_LABELS = { distro: '发行版配置', docs: '文档', app: '应用', collection: '应用集' };
 
@@ -235,7 +227,6 @@ function onLogin() {
 }
 
 // ===== 账号管理（自设置页迁入：退出 / 头像 / 昵称 / 账号安全）=====
-// 退出有两段网络等待（清后端会话 + Logto 结束会话跳转），用 loading 态覆盖空窗
 const signOutBusy = ref(false);
 
 async function onSignOut() {
@@ -250,106 +241,13 @@ async function onSignOut() {
   }
 }
 
-const nameInput = ref('');
-const nameBusy = ref(false);
-const avatarBusy = ref(false);
-const avatarInput = ref(null);
-
-// 昵称原位编辑：点击昵称旁的铅笔图标后，昵称变输入框 + 确认/取消
-const editNameOpen = ref(false);
-const nameInputRef = ref(null);
-
-function startEditName() {
-  nameInput.value = authState.value.user?.name || '';
-  editNameOpen.value = true;
-  nextTick(() => {
-    nameInputRef.value?.focus();
-    nameInputRef.value?.select();
-  });
-}
-
-function cancelEditName() {
-  editNameOpen.value = false;
-  nameInput.value = authState.value.user?.name || '';
-}
-
-// 与 Jumbotron 账号资料对比，未改动时禁用保存按钮
-const nameDirty = computed(
-  () => (nameInput.value || '').trim() !== (authState.value.user?.name || '')
-);
-
-// 用户资料变化（含重新登录）时同步输入框
-watch(() => authState.value.user?.name, (val) => { nameInput.value = val || ''; }, { immediate: true });
-
-// 把接口返回的资料写回全局登录态（用户卡/评论区立即生效）
-function applyProfile(profile) {
-  if (!profile) return;
-  const user = authState.value.user;
-  if (!user) return;
-  if (profile.displayName != null) user.name = profile.displayName;
-  if (profile.avatar != null) {
-    user.avatar = profile.avatar;
-    user.picture = profile.avatar;
-  }
-}
-
-function pickAvatar() {
-  avatarInput.value?.click();
-}
-
-function onAvatarChange(e) {
-  const file = e.target.files?.[0];
-  e.target.value = '';
-  if (!file) return;
-  if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
-    snackbar({ message: '仅支持 PNG / JPG / WebP / GIF 图片', placement: 'bottom' });
-    return;
-  }
-  if (file.size > 2 * 1024 * 1024) {
-    snackbar({ message: '图片不能超过 2MB', placement: 'bottom' });
-    return;
-  }
-  const reader = new FileReader();
-  reader.onload = async () => {
-    avatarBusy.value = true;
-    try {
-      // 先把图片转存到 COS，再写入 Jumbotron 账号资料
-      const url = await uploadAvatarData(String(reader.result));
-      applyProfile(await updateAccountProfile({ avatar: url }));
-      snackbar({ message: '头像已更新', placement: 'bottom' });
-    } catch (err) {
-      snackbar({ message: err?.message || '头像上传失败', placement: 'bottom' });
-    } finally {
-      avatarBusy.value = false;
-    }
-  };
-  reader.onerror = () => snackbar({ message: '读取图片失败', placement: 'bottom' });
-  reader.readAsDataURL(file);
-}
-
-async function saveNickname() {
-  const name = nameInput.value.trim();
-  if (nameBusy.value || name === (authState.value.user?.name || '')) return;
-  nameBusy.value = true;
-  try {
-    applyProfile(await updateAccountProfile({ displayName: name }));
-    editNameOpen.value = false;
-    snackbar({ message: '昵称已保存', placement: 'bottom' });
-  } catch (err) {
-    snackbar({ message: err?.message || '保存失败', placement: 'bottom' });
-  } finally {
-    nameBusy.value = false;
-  }
-}
-
-/**
- * 前往 Jumbotron 账户中心（默认账户管理页）
- * 携带 redirect 参数：操作成功后自动返回本页（整页加载会重新拉取登录态）
- */
-function openAccountCenter(path = '/account') {
-  const back = window.location.origin + window.location.pathname;
-  window.open(`https://auth.jumbotron.cn${path}?redirect=${encodeURIComponent(back)}`, '_blank', 'noopener');
-}
+onMounted(() => {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('auth_error')) return;
+  url.searchParams.delete('auth_error');
+  window.history.replaceState(window.history.state, '', url.href);
+  snackbar({ message: '登录未完成，请重新从 FlatpakCN 发起登录', placement: 'bottom' });
+});
 
 function goCollection(id) {
   router.push({ name: 'user-collection', params: { id } });
@@ -362,88 +260,14 @@ function goCollection(id) {
     <div class="card my-user-card mb-3">
       <div class="card-body">
         <div class="d-flex align-items-center gap-3">
-          <!-- 已登录：头像（点击更换） + 资料 + 退出登录 -->
+          <!-- 已登录：头像、昵称和退出登录 -->
           <template v-if="authState.ready && authState.authenticated">
-            <button
-              type="button"
-              class="avatar-edit-btn flex-shrink-0"
-              :disabled="avatarBusy"
-              aria-label="更换头像"
-              title="更换头像"
-              @click="pickAvatar"
-            >
-              <img v-if="user?.avatar" :src="user.avatar" alt="" class="account-avatar" />
+            <span class="my-avatar flex-shrink-0">
+              <img v-if="user?.avatar" :src="user.avatar" alt="" class="account-avatar" referrerpolicy="no-referrer" />
               <i v-else class="bi bi-person-circle account-avatar-placeholder" aria-hidden="true"></i>
-              <span class="avatar-cam" aria-hidden="true">
-                <span v-if="avatarBusy" class="spinner-border spinner-border-sm"></span>
-                <i v-else class="bi bi-camera-fill"></i>
-              </span>
-            </button>
-            <input
-              ref="avatarInput"
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
-              class="d-none"
-              @change="onAvatarChange"
-            />
+            </span>
             <div class="flex-grow-1 min-w-0">
-              <!-- 昵称：默认展示，点铅笔图标原位编辑 -->
-              <template v-if="!editNameOpen">
-                <h1 class="h5 mb-1 d-flex align-items-center gap-2">
-                  <span class="text-truncate">{{ displayName }}</span>
-                  <button
-                    type="button"
-                    class="btn btn-link p-0 text-body-secondary name-edit-btn flex-shrink-0"
-                    title="修改昵称"
-                    aria-label="修改昵称"
-                    @click="startEditName"
-                  >
-                    <i class="bi bi-pencil-square" aria-hidden="true"></i>
-                  </button>
-                </h1>
-                <p class="text-body-secondary small mb-0 text-truncate">
-                  {{ user?.email || `登录账号：${user?.username || user?.sub || '—'}` }}
-                </p>
-              </template>
-              <!-- 编辑中：昵称原位变输入框 + 确认 / 取消 -->
-              <template v-else>
-                <div class="d-flex align-items-center gap-2 mb-1">
-                  <input
-                    ref="nameInputRef"
-                    v-model="nameInput"
-                    type="text"
-                    class="form-control form-control-sm name-edit-input"
-                    maxlength="40"
-                    placeholder="输入新昵称"
-                    aria-label="新昵称"
-                    @keyup.enter="saveNickname"
-                    @keyup.esc="cancelEditName"
-                  />
-                  <button
-                    type="button"
-                    class="btn btn-sm btn-primary flex-shrink-0"
-                    :disabled="nameBusy || !nameDirty"
-                    :title="nameDirty ? '确认修改' : '昵称未改动'"
-                    aria-label="确认修改昵称"
-                    @click="saveNickname"
-                  >
-                    <span v-if="nameBusy" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
-                    <i v-else class="bi bi-check-lg" aria-hidden="true"></i>
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn-sm btn-outline-secondary flex-shrink-0"
-                    title="取消"
-                    aria-label="取消修改昵称"
-                    @click="cancelEditName"
-                  >
-                    <i class="bi bi-x-lg" aria-hidden="true"></i>
-                  </button>
-                </div>
-                <p class="text-body-secondary small mb-0 text-truncate">
-                  {{ user?.email || `登录账号：${user?.username || user?.sub || '—'}` }}
-                </p>
-              </template>
+              <h1 class="h5 mb-1 text-truncate">{{ displayName }}</h1>
             </div>
             <button
               type="button"
@@ -478,15 +302,11 @@ function goCollection(id) {
         <!-- 账户管理（登录后显示）：密码等安全设置由 Jumbotron 账户中心托管 -->
         <div v-if="authState.ready && authState.authenticated" class="mt-3 pt-3 border-top d-flex flex-wrap align-items-center gap-2">
           <div class="flex-grow-1 text-body-secondary small">
-            昵称与头像保存到 Jumbotron 账号，密码等安全设置在账户中心统一管理。
+            在 Jumbotron 账号中心修改昵称、头像和密码。资料在下次登录时同步。
           </div>
-          <button
-            type="button"
-            class="btn btn-sm btn-outline-secondary flex-shrink-0"
-            @click="openAccountCenter('/account')"
-          >
+          <a :href="accountCenter" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-secondary flex-shrink-0">
             <i class="bi bi-person-gear me-1" aria-hidden="true"></i>账户管理
-          </button>
+          </a>
         </div>
       </div>
     </div>
@@ -856,54 +676,7 @@ function goCollection(id) {
 }
 
 /* 头像编辑按钮（相机角标提示可更换） */
-.avatar-edit-btn {
-  position: relative;
-  padding: 0;
-  border: 0;
-  background: none;
-  width: 3.25rem;
-  height: 3.25rem;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.avatar-edit-btn:disabled {
-  cursor: default;
-}
-.avatar-cam {
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--bs-primary);
-  color: #fff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 10px;
-  box-shadow: 0 0 0 2px var(--bs-body-bg);
-}
 
-/* 昵称原位编辑：铅笔图标默认低调显示，悬浮/聚焦时提亮；输入框窄宽不挤占头部 */
-.name-edit-btn {
-  font-size: 0.875rem;
-  line-height: 1;
-  opacity: 0.55;
-  transition: opacity 0.15s ease-in-out, color 0.15s ease-in-out;
-}
-
-.name-edit-btn:hover,
-.name-edit-btn:focus-visible {
-  opacity: 1;
-  color: var(--app-primary);
-}
-
-.name-edit-input {
-  max-width: 12rem;
-}
 
 .min-w-0 {
   min-width: 0;

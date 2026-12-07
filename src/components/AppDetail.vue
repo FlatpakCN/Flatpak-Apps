@@ -9,7 +9,7 @@ import { fetchHealth, fetchInstalledList, fetchRemotes, fetchVersion, runApp, ve
 import { fetchCollection, fetchSearch, fetchAppCollectionsForApp, fetchRankedApps } from '../services/api.js';
 import { isAppFavorite, toggleAppFavorite } from '../services/userFavorites.js';
 import QRCode from 'qrcode';
-import { authState, signIn } from '../services/logto.js';
+import { authState, signIn } from '../services/jumbotron.js';
 import {
   fetchUserCollections,
   createUserCollection,

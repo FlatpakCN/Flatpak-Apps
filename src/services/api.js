@@ -11,7 +11,6 @@
  */
 
 import config from './config.js';
-import { getAccessToken } from './logto.js';
 import { withNoticeHint } from './notice.js';
 
 // ---------------------------------------------------------------------------
@@ -20,7 +19,7 @@ import { withNoticeHint } from './notice.js';
 
 /**
  * 基础 fetch 封装，自动拼接 /api/v2 前缀
- * 已登录 Logto 时自动附加 Authorization: Bearer 头（未登录则匿名请求）
+ * 浏览器会话通过 API 域名上的 HttpOnly Cookie 发送。
  * @param {string} path  - 以 / 开头的路径（如 /appstream）
  * @param {object} [options] - fetch 选项
  * @returns {Promise<any>}  JSON 响应 body
@@ -31,10 +30,6 @@ async function apiFetch(path, options = {}) {
   const url = `${base}${prefix}${path}`;
   const { headers: extraHeaders, ...rest } = options;
   const headers = { 'Content-Type': 'application/json', ...extraHeaders };
-  const token = await getAccessToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
-  // 跨站（apps.flatpak.cn → api.flatpak.cn）默认不携带 Cookie；带上父域会话 Cookie，
-  // 与 Bearer 二选一生效，避免"头部显示已登录但收藏/应用集全部 401"
   try {
     const res = await fetch(url, { ...rest, headers, credentials: 'include' });
     if (!res.ok) {
@@ -214,7 +209,7 @@ export async function fetchCategoryApps(category, page = 1, hitsPerPage = 24) {
  * 获取缓存的 Flathub 应用集数据（自动注入本地化信息）
  *
  * 支持的 type：
- *   popular / trending / recently-added / recently-updated / mobile
+ *   popular / trending / recently-added / recently-updated / mobile / domestic
  *
  * 响应格式不固定，可能为数组或 { hits: [...] } 或 { apps: [...] }
  * 根据文档，此函数统一返回数组
@@ -228,12 +223,12 @@ export async function fetchCollection(type, page = 1, pageSize = 24) {
   const qs = new URLSearchParams();
   qs.set('page', String(page));
   qs.set('pageSize', String(pageSize));
-  const data = await apiFetch(`/collection/${encodeURIComponent(type)}?${qs}`);
-  const raw = unwrap(data, null, null);
-  if (!raw) return [];
+  const body = await apiFetch(`/collection/${encodeURIComponent(type)}?${qs}`);
+  if (body?.code !== 0) throw new Error(body?.message || '获取收藏集失败');
+  const raw = body.data;
   if (Array.isArray(raw)) return raw;
-  if (raw.hits) return raw.hits;
-  if (raw.apps) return raw.apps;
+  if (Array.isArray(raw?.hits)) return raw.hits;
+  if (Array.isArray(raw?.apps)) return raw.apps;
   return [];
 }
 
@@ -295,10 +290,6 @@ async function userCollectionFetch(path, options = {}) {
   const base = config.apiBase.replace(/\/+$/, '');
   const prefix = base.endsWith('/api/v2') ? '' : '/api/v2';
   const headers = { 'Content-Type': 'application/json', ...options.headers };
-  const token = await getAccessToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
-  // 跨站部署下默认不携带 Cookie：本地无 Logto 会话但父域 Cookie 有效时，
-  // 不带 credentials 的请求会全部 401（Comments.vue 的提交早已是 include，此处对齐）
   let res;
   try {
     res = await fetch(`${base}${prefix}${path}`, { ...options, headers, credentials: 'include' });

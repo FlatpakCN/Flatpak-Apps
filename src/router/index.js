@@ -1,14 +1,13 @@
 import { createRouter, createWebHistory } from 'vue-router';
 // 首页保持同步加载（落地页要最快出内容），其余页面按需分包
 import BrowsePage from '../components/BrowsePage.vue';
-import { LOGTO_CALLBACK_PATH, refreshAuth } from '../services/logto.js';
+import { refreshAuth } from '../services/jumbotron.js';
 import { saveScrollPosition } from '../services/scrollMemory.js';
 import { RUNTIME_CREDENTIALS_ID, RUNTIME_CREDENTIALS_ROUTE } from '../services/runtimeAuth.js';
 
 const FilterPage = () => import('../components/FilterPage.vue');
 const ManagePage = () => import('../components/ManagePage.vue');
 const AppDetail = () => import('../components/AppDetail.vue');
-const AuthCallback = () => import('../components/AuthCallback.vue');
 const NotFoundPage = () => import('../components/NotFoundPage.vue');
 
 const routes = [
@@ -17,13 +16,6 @@ const routes = [
     name: 'browse',
     component: BrowsePage,
     meta: { title: '浏览' },
-  },
-  {
-    // Logto 登录回调（路径由 services/logto.js 统一定义）
-    path: LOGTO_CALLBACK_PATH,
-    name: 'auth-callback',
-    component: AuthCallback,
-    meta: { title: '登录' },
   },
   {
     path: '/filter',
@@ -138,7 +130,7 @@ router.afterEach((to) => {
 
 // 切换页面时静默刷新登录态（在账户中心修改昵称/密码后切页即可同步，失败不闪断）
 router.afterEach((to, from) => {
-  if (to.path !== from.path) refreshAuth(true);
+  if (to.path !== from.path) refreshAuth();
 });
 
 export default router;

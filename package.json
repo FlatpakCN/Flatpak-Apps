@@ -10,7 +10,6 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@logto/browser": "^3.0.14",
     "@tauri-apps/api": "^2.11.0",
     "bootstrap": "^5.3.8",
     "bootstrap-icons": "^1.13.1",

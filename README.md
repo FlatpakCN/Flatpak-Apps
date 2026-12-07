@@ -78,6 +78,12 @@ sudo cat /var/lib/flatpakcn/token
 - **公共 API**：应用数据来自 `https://api.flatpak.cn`（`/api/v2`），接口约定详见 [公共API文档.md](./公共API文档.md)
 - **运行时 API**：本机管理接口 `http://127.0.0.1:52013`（健康检查、任务队列、终端日志 WebSocket），除健康检查与版本外均需 `Authorization: Bearer <token>`
 
+## Jumbotron 账号登录
+
+「我的」页面和社区登录入口通过 FlatpakCN 业务 API 发起 OIDC 登录。业务 API 接收回调并建立 Flatpak Apps 会话，供收藏、评论、应用集和通知使用。退出 Flatpak Apps 后，Jumbotron 账号中心的会话仍有效。
+
+网页端使用 `VITE_API_BASE_URL` 选择业务 API，使用 `VITE_JUMBOTRON_ACCOUNT_URL` 跳转账号管理。生产默认值分别为 `https://api.flatpak.cn` 和 `https://auth.jumbotron.cn/`。本地联调时，业务 API 的 `JUMBOTRON_WEB_ORIGIN` 需与网页地址一致，`JUMBOTRON_CALLBACK_URL` 需与账号中心登记的回调一致。OIDC 客户端密钥只配置在服务端。
+
 ## 部署
 
 由 CNB 流水线（`.cnb.yml`）自动构建并部署到腾讯云 EdgeOne Pages（`flathub-website`），SPA 路由回退与静态资源缓存由 `edgeone.json` 配置。

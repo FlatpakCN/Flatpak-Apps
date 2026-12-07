@@ -6,7 +6,7 @@
  * 应用内所有心形按钮与「我的」页面共用这一份状态。
  */
 import { ref, computed, watch } from 'vue';
-import { authState } from './logto.js';
+import { authState } from './jumbotron.js';
 import { fetchUserFavorites, addUserFavorite, removeUserFavorite } from './api.js';
 import { snackbar } from './toast.js';
 
