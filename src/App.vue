@@ -6,7 +6,7 @@ import AppModal from './components/AppModal.vue';
 import AppFooter from './components/AppFooter.vue';
 import CodeInput from './components/CodeInput.vue';
 import TermView from './components/TermView.vue';
-import { authState } from './services/jumbotron.js';
+import { authState, refreshAuth } from './services/jumbotron.js';
 import NotifPanel from './components/NotifPanel.vue';
 import NotifList from './components/NotifList.vue';
 import {
@@ -159,9 +159,19 @@ watch(
   { immediate: true }
 );
 
-onMounted(() => document.addEventListener('click', onDocClick));
+function syncVisibleSession() {
+  if (document.visibilityState === 'visible') refreshAuth();
+}
+
+onMounted(() => {
+  document.addEventListener('click', onDocClick);
+  document.addEventListener('visibilitychange', syncVisibleSession);
+  window.addEventListener('focus', syncVisibleSession);
+});
 onUnmounted(() => {
   document.removeEventListener('click', onDocClick);
+  document.removeEventListener('visibilitychange', syncVisibleSession);
+  window.removeEventListener('focus', syncVisibleSession);
   stopNotifPolling();
 });
 
