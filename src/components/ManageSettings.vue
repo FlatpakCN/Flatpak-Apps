@@ -8,9 +8,11 @@ import { setRuntimeBase } from '../services/runtimeApi.js';
 import {
   checkRuntimeVersion,
   runtimeVersionState,
+  runtimeUpdateAvailable,
+  LATEST_RUNTIME_VERSION,
   MIN_RUNTIME_VERSION,
 } from '../services/runtimeVersion.js';
-import { checkRuntime } from '../services/runtimeStatus.js';
+import { checkRuntime, RUNTIME_RELEASES_URL } from '../services/runtimeStatus.js';
 import {
   authState as runtimeAuthState,
   RUNTIME_CREDENTIALS_ID,
@@ -328,12 +330,17 @@ function resetAll() {
             rel="noopener"
           >获取新版 FlatpakCN 服务</a>
         </p>
-        <p v-else-if="runtimeVersionState.status === 'ok'" class="small text-body-secondary mb-0">
-          <i class="bi bi-check-circle-fill text-success me-1" aria-hidden="true"></i>
-          版本兼容，全部功能可用<span v-if="runtimeVersionState.flatpakVersion">（Flatpak {{ runtimeVersionState.flatpakVersion }}）</span>。
-        </p>
         <p v-else-if="runtimeVersionState.status === 'checking'" class="small text-body-secondary mb-0">
           正在检测…
+        </p>
+        <p v-else-if="runtimeUpdateAvailable" class="small text-info-emphasis mb-1">
+          <i class="bi bi-arrow-up-circle-fill me-1" aria-hidden="true"></i>
+          有新版本 v{{ LATEST_RUNTIME_VERSION }} 可用，建议更新。
+          <a :href="RUNTIME_RELEASES_URL" target="_blank" rel="noopener">查看更新</a>
+        </p>
+        <p v-else-if="runtimeVersionState.status === 'ok'" class="small text-body-secondary mb-0">
+          <i class="bi bi-check-circle-fill text-success me-1" aria-hidden="true"></i>
+          已是最新版本，全部功能可用<span v-if="runtimeVersionState.flatpakVersion">（Flatpak {{ runtimeVersionState.flatpakVersion }}）</span>。
         </p>
         <p v-else class="small text-body-secondary mb-0">
           <i class="bi bi-question-circle me-1" aria-hidden="true"></i>

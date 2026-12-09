@@ -20,7 +20,9 @@ main:
 
         - name: 构建 Vite 项目
           script:
-            - npm run build
+            # 从服务仓库最新的 v* 标签取「最新版本」注入前端，用于提示“服务有新版本”。
+            # 获取失败时留空，前端回退到 runtimeVersion.js 中的默认版本，不阻断构建。
+            - LATEST=$(git ls-remote --tags --refs https://cnb.cool/FlatpakCN/Flatpakcn-service | sed -n 's#.*refs/tags/v##p' | grep -E '^[0-9]+(\.[0-9]+)+$' | sort -V | tail -n1); echo "FlatpakCN 服务最新版本: ${LATEST:-未获取，使用默认值}"; VITE_LATEST_RUNTIME_VERSION="${LATEST:-}" npm run build
             - cp edgeone.json ./dist
             #列出./dist目录下的文件
             - ls  -l ./dist

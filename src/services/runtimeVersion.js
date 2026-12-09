@@ -15,6 +15,11 @@ export const MIN_RUNTIME_VERSION = '0.2.0';
 /** 一键安装所需的最低运行时版本：低于它隐藏详情页一键安装按钮，回退手动安装 */
 export const MIN_INSTALL_VERSION = '0.3.0';
 
+/** 最新已发布的服务版本：构建时由 CI 从 CNB 最新 v* 标签注入；
+ *  本地开发未注入时回退到当前发布版本。用于提示「服务有新版本」。 */
+export const LATEST_RUNTIME_VERSION =
+  (import.meta.env.VITE_LATEST_RUNTIME_VERSION || '0.3.2612091').replace(/^v/i, '').trim();
+
 /** 解析 "v0.2.1-beta.1" → [0, 2, 1]（忽略前缀与预发布段；解析失败返回 null） */
 export function parseVersion(v) {
   if (!v || typeof v !== 'string') return null;
@@ -47,6 +52,12 @@ export const runtimeVersionState = computed(() => detected.value);
 
 /** 运行时是否低于最低兼容版本（true 时全局横幅提示更新） */
 export const runtimeOutdated = computed(() => detected.value.status === 'outdated');
+
+/** 是否落后于最新发布版本（可用于提示「有新版本」）。
+ *  版本未知/无法解析时不提示，避免误报。 */
+export const runtimeUpdateAvailable = computed(
+  () => versionGte(detected.value.version, LATEST_RUNTIME_VERSION) === false,
+);
 
 /** 一键安装是否可用（运行时 ≥ MIN_INSTALL_VERSION）。
  *  版本未知/无法解析时不限制——检测失败不应误伤可用功能，未连接场景由连接状态另行处理 */

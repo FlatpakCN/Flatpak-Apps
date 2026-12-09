@@ -18,6 +18,7 @@ import {
 import {
   RUNTIME_INSTALL_COMMAND,
   RUNTIME_REPO_URL,
+  RUNTIME_RELEASES_URL,
   checkRuntime,
   startRuntimePolling,
   stopRuntimePolling,
@@ -39,7 +40,13 @@ import ToastHost from './components/ToastHost.vue';
 import DialogHost from './components/DialogHost.vue';
 import GlobalSearch from './components/GlobalSearch.vue';
 import SiteNotice from './components/SiteNotice.vue';
-import { checkRuntimeVersion, runtimeVersionState, MIN_RUNTIME_VERSION } from './services/runtimeVersion.js';
+import {
+  checkRuntimeVersion,
+  runtimeVersionState,
+  runtimeUpdateAvailable,
+  LATEST_RUNTIME_VERSION,
+  MIN_RUNTIME_VERSION,
+} from './services/runtimeVersion.js';
 
 /** 版本过旧横幅的会话内关闭（不持久化：下次启动仍提醒） */
 const versionWarningDismissed = ref(false);
@@ -314,6 +321,9 @@ const statusText = computed(() => {
     connectionStatus.value.ok
   ) {
     return `FlatpakCN 服务版本过旧（${runtimeVersionState.value.version}，需要 ≥ ${MIN_RUNTIME_VERSION}），点击查看详情`;
+  }
+  if (connectionStatus.value.ok && runtimeUpdateAvailable.value) {
+    return `FlatpakCN 服务有新版本（v${LATEST_RUNTIME_VERSION}），点击查看详情`;
   }
   return connectionStatus.value.ok ? 'FlatpakCN 服务已连接' : 'FlatpakCN 服务未连接，点击查看安装方式';
 });
@@ -824,6 +834,16 @@ onUnmounted(() => {
           <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>
           刷新
         </button>
+      </div>
+
+      <!-- 服务有新版本：非阻断提示，附 Release 页面入口 -->
+      <div
+        v-if="connectionStatus.ok && runtimeUpdateAvailable"
+        class="mt-3 px-1 small text-body-secondary"
+      >
+        <i class="bi bi-arrow-up-circle me-1 text-info" aria-hidden="true"></i>
+        服务有新版本 <strong>v{{ LATEST_RUNTIME_VERSION }}</strong> 可用，
+        <a :href="RUNTIME_RELEASES_URL" target="_blank" rel="noopener">查看更新</a>
       </div>
 
       <!-- 未安装运行时的一键安装提示；被浏览器拦截本地网络时改为授权引导 -->

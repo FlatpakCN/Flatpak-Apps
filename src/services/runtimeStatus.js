@@ -12,6 +12,9 @@ import { markAuthUnknown, probeRuntimeAuth } from './runtimeAuth.js';
 /** 运行时项目仓库地址 */
 export const RUNTIME_REPO_URL = 'https://cnb.cool/FlatpakCN/Flatpakcn-service';
 
+/** 运行时 Releases 页面（「有新版本」提示的跳转目标） */
+export const RUNTIME_RELEASES_URL = 'https://cnb.cool/FlatpakCN/Flatpakcn-service/-/releases';
+
 /** 一键安装运行时的命令 */
 export const RUNTIME_INSTALL_COMMAND =
   'curl -fsSL https://cnb.cool/FlatpakCN/Flatpakcn-service/-/git/raw/master/scripts/install.sh | sudo sh';
