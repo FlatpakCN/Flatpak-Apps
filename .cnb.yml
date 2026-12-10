@@ -22,17 +22,20 @@ main:
           script:
             # 从服务仓库最新的 v* 标签取「最新版本」注入前端，用于提示“服务有新版本”。
             # 获取失败时留空，前端回退到 runtimeVersion.js 中的默认版本，不阻断构建。
-            - LATEST=$(git ls-remote --tags --refs https://cnb.cool/FlatpakCN/Flatpakcn-service | sed -n 's#.*refs/tags/v##p' | grep -E '^[0-9]+(\.[0-9]+)+$' | sort -V | tail -n1); echo "FlatpakCN 服务最新版本: ${LATEST:-未获取，使用默认值}"; VITE_LATEST_RUNTIME_VERSION="${LATEST:-}" npm run build
+            - >-
+              LATEST=$(git ls-remote --tags --refs https://cnb.cool/FlatpakCN/Flatpakcn-service |
+              sed -n 's#.*refs/tags/v##p' | grep -E '^[0-9]+(\.[0-9]+)+$' | sort -V | tail -n1);
+              printf 'FlatpakCN 服务最新版本: %s\n' "${LATEST:-未获取，使用默认值}";
+              VITE_LATEST_RUNTIME_VERSION="${LATEST:-}" npm run build
             - cp edgeone.json ./dist
-            #列出./dist目录下的文件
-            - ls  -l ./dist
+            - ls -l ./dist
         - name: 部署到 EdgeOne Pages
           imports:
             - https://cnb.cool/FlatpakCN/EO-Token/-/blob/6fa73ce3924dde580c0c671643d6e4830fcb0b37/Flathub-Website.yml
           image: tencentcom/deploy-eopages:latest
           script:
-            - echo "EO_SECRET 导入状态：${EO_SECRET:0:10}***"
-            - edgeone pages deploy ./dist -n flathub-website -t $EO_SECRET
+            - ': "${EO_SECRET:?未导入 EO_SECRET}"'
+            - 'edgeone pages deploy ./dist -n flathub-website -t "$EO_SECRET"'
           retry: 1
           allowFailure: false
 
