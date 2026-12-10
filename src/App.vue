@@ -91,11 +91,13 @@ const notifWrap = ref(null);
 const fabMenuOpen = ref(false);
 const notifDrawerOpen = ref(false);
 const fabWrap = ref(null);
+const NOTIF_POLL_INTERVAL_MS = 3 * 60 * 1000;
 let notifTimer = null;
+let lastNotifRefresh = 0;
 
 function toggleNotif() {
   notifOpen.value = !notifOpen.value;
-  if (notifOpen.value) fetchNotifications();
+  if (notifOpen.value) refreshNotifPanel();
 }
 
 /** 点击面板外部时关闭（原生监听，配合 ref 判断归属） */
@@ -127,7 +129,7 @@ function openMobileTask() {
 function openMobileNotif() {
   fabMenuOpen.value = false;
   notifDrawerOpen.value = true;
-  fetchNotifications();
+  refreshNotifPanel();
 }
 
 function closeNotifDrawer() {
@@ -138,24 +140,34 @@ function markAllRead() {
   markNotificationsRead({ all: true });
 }
 
-function startNotifPolling() {
+function scheduleNotifPolling() {
   stopNotifPolling();
-  if (!authState.value.authenticated) return;
-  fetchUnreadCount();
-  notifTimer = setInterval(fetchUnreadCount, 60 * 1000);
+  if (!authState.value.authenticated || document.visibilityState !== 'visible') return;
+  const delay = lastNotifRefresh ? Math.max(0, lastNotifRefresh + NOTIF_POLL_INTERVAL_MS - Date.now()) : 0;
+  notifTimer = setTimeout(() => {
+    if (document.visibilityState !== 'visible' || !authState.value.authenticated) return;
+    lastNotifRefresh = Date.now();
+    fetchUnreadCount();
+    scheduleNotifPolling();
+  }, delay);
 }
 
 function stopNotifPolling() {
-  if (notifTimer) {
-    clearInterval(notifTimer);
-    notifTimer = null;
-  }
+  clearTimeout(notifTimer);
+  notifTimer = null;
+}
+
+function refreshNotifPanel() {
+  lastNotifRefresh = Date.now();
+  scheduleNotifPolling();
+  fetchNotifications();
 }
 
 watch(
-  () => authState.value.authenticated,
-  (authed) => {
-    if (authed) startNotifPolling();
+  () => authState.value.authenticated ? authState.value.user?.id : null,
+  (userId) => {
+    lastNotifRefresh = 0;
+    if (userId != null) scheduleNotifPolling();
     else {
       stopNotifPolling();
       notifOpen.value = false;
@@ -170,14 +182,19 @@ function syncVisibleSession() {
   if (document.visibilityState === 'visible') refreshAuth();
 }
 
+function syncVisibility() {
+  syncVisibleSession();
+  scheduleNotifPolling();
+}
+
 onMounted(() => {
   document.addEventListener('click', onDocClick);
-  document.addEventListener('visibilitychange', syncVisibleSession);
+  document.addEventListener('visibilitychange', syncVisibility);
   window.addEventListener('focus', syncVisibleSession);
 });
 onUnmounted(() => {
   document.removeEventListener('click', onDocClick);
-  document.removeEventListener('visibilitychange', syncVisibleSession);
+  document.removeEventListener('visibilitychange', syncVisibility);
   window.removeEventListener('focus', syncVisibleSession);
   stopNotifPolling();
 });

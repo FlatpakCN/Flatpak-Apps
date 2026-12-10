@@ -19,6 +19,7 @@ export const notifications = ref([]);
 
 /** 是否已成功拉取过列表（区分空态与未加载） */
 export const notificationsLoaded = ref(false);
+let unreadRevision = 0;
 
 /** 拉取未读数（未登录置 0，静默失败） */
 export async function fetchUnreadCount() {
@@ -26,12 +27,13 @@ export async function fetchUnreadCount() {
     unreadCount.value = 0;
     return;
   }
+  const revision = ++unreadRevision;
   try {
     const res = await fetch(`${apiBase()}/api/v2/notifications/unread-count`, {
       credentials: 'include',
     });
     const json = await res.json();
-    if (json?.code === 0) {
+    if (json?.code === 0 && revision === unreadRevision) {
       unreadCount.value = json.data?.unreadCount || 0;
     }
   } catch {
@@ -46,12 +48,13 @@ export async function fetchNotifications() {
     unreadCount.value = 0;
     return;
   }
+  const revision = ++unreadRevision;
   try {
     const res = await fetch(`${apiBase()}/api/v2/notifications?page=1&pageSize=10`, {
       credentials: 'include',
     });
     const json = await res.json();
-    if (json?.code === 0) {
+    if (json?.code === 0 && revision === unreadRevision) {
       notifications.value = json.data?.list || [];
       unreadCount.value = json.data?.unreadCount || 0;
       notificationsLoaded.value = true;
@@ -66,6 +69,7 @@ export async function fetchNotifications() {
  * 成功后本地同步状态（避免再拉一次列表）
  */
 export async function markNotificationsRead({ ids = null, all = false } = {}) {
+  const userId = authState.value.user?.id;
   try {
     const res = await fetch(`${apiBase()}/api/v2/notifications/read`, {
       method: 'POST',
@@ -74,7 +78,8 @@ export async function markNotificationsRead({ ids = null, all = false } = {}) {
       body: JSON.stringify(all ? { all: true } : { ids }),
     });
     const json = await res.json();
-    if (json?.code !== 0) return;
+    if (json?.code !== 0 || userId !== authState.value.user?.id) return;
+    ++unreadRevision;
     if (all) {
       notifications.value = notifications.value.map((n) => ({ ...n, isRead: true }));
       unreadCount.value = 0;
@@ -97,12 +102,11 @@ export async function markNotificationsRead({ ids = null, all = false } = {}) {
 
 // 登出时清空本地通知状态
 watch(
-  () => authState.value.authenticated,
-  (authed) => {
-    if (!authed) {
-      unreadCount.value = 0;
-      notifications.value = [];
-      notificationsLoaded.value = false;
-    }
+  () => authState.value.authenticated ? authState.value.user?.id : null,
+  () => {
+    ++unreadRevision;
+    unreadCount.value = 0;
+    notifications.value = [];
+    notificationsLoaded.value = false;
   }
 );

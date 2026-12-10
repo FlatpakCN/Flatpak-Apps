@@ -7,7 +7,7 @@
  */
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
-import { fetchSearch, fetchAppCollections, fetchAppstream } from '../services/api.js';
+import { fetchSearch, fetchAppCollections, fetchAppSummaries } from '../services/api.js';
 import { fetchInstalledList, runApp } from '../services/runtimeApi.js';
 import { useRuntimeStatus } from '../services/runtimeStatus.js';
 import { resolveUrl } from '../services/config.js';
@@ -141,7 +141,11 @@ function close() {
 defineExpose({ show });
 
 function refreshInstalled() {
-  if (!runtimeStatus.value.ok || installedApps.value.length > 0) return;
+  if (!runtimeStatus.value.ok) return;
+  if (installedApps.value.length) {
+    loadInstalledIcons();
+    return;
+  }
   fetchInstalledList({ app: true })
     .then((data) => {
       installedApps.value = data?.apps ?? [];
@@ -153,27 +157,12 @@ function refreshInstalled() {
 }
 
 // ===== 已装应用图标补全 =====
-// runtime 已装列表不带图标；按 app_id 从镜像站应用详情接口取本地图标（内存缓存，失败静默）
+// runtime 已装列表不带图标；和应用管理页共用公开摘要缓存。
 const installedIcons = ref({}); // appId -> 图标 URL
 
 async function loadInstalledIcons() {
-  const ids = installedApps.value
-    .map((app) => app.app_id)
-    .filter((id) => id && !(id in installedIcons.value));
-  for (const id of ids) {
-    installedIcons.value[id] = ''; // 先占位，避免重复请求
-  }
-  await Promise.allSettled(
-    ids.map(async (id) => {
-      try {
-        const detail = await fetchAppstream(id, 'zh', { countView: false });
-        const icon = detail?.icon || detail?.icons?.[0]?.url || '';
-        installedIcons.value[id] = icon || '';
-      } catch {
-        installedIcons.value[id] = '';
-      }
-    }),
-  );
+  const summaries = await fetchAppSummaries(installedApps.value.map(app => app.app_id));
+  installedIcons.value = Object.fromEntries(summaries.map(app => [app.id, app.icon || '']));
 }
 
 function moveHighlight(delta) {

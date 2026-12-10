@@ -49,23 +49,6 @@ export function useAppList() {
 // ===========================================================================
 
 /**
- * 批量获取应用详情（并行请求）
- * @param {string[]} appIds - 应用 ID 数组
- * @param {string} [locale='zh']
- * @returns {Promise<object[]>} 成功获取到的详情对象数组（过滤掉失败的）
- */
-export async function fetchAppstreamBatch(appIds, locale = 'zh') {
-  // 批量拉取属于程序性调用（如管理页刷新已安装应用详情），
-  // 不计入详情页访问统计
-  const results = await Promise.allSettled(
-    appIds.map(id => api.fetchAppstream(id, locale, { countView: false }))
-  );
-  return results
-    .filter(r => r.status === 'fulfilled' && r.value)
-    .map(r => r.value);
-}
-
-/**
  * @returns {{ data: import('vue').Ref<object|null>, loading: import('vue').Ref<boolean>, error: import('vue').Ref<string|null>, fetchDetail: (appId:string, locale?:string) => Promise<void> }}
  */
 export function useAppstream() {

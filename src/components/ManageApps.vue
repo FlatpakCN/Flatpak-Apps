@@ -18,13 +18,13 @@ import {
   runApp,
   fetchAppInfo,
 } from '../services/runtimeApi.js';
-import { fetchAppstreamBatch } from '../composables/useApi.js';
+import { fetchAppSummaries } from '../services/api.js';
 import { resolveUrl } from '../services/config.js';
 import { friendlyErrorMessage } from '../services/errorText.js';
 
 // 已安装应用列表
 const installedApps = ref([]);
-const appstreamMap = ref({}); // app_id -> appstream 详情（含 icon, summary）
+const appstreamMap = ref({}); // app_id -> 应用摘要
 const userDataMap = ref({}); // app_id -> 用户数据占用字节数
 const loading = ref(false);
 
@@ -171,19 +171,8 @@ async function loadApps() {
     } catch {
       userDataMap.value = {};
     }
-    // 批量获取已安装应用的 appstream 详情（图标、简介等）
-    const appIds = installedApps.value.map(a => a.app_id).filter(Boolean);
-    if (appIds.length > 0) {
-      const batch = await fetchAppstreamBatch(appIds, 'zh');
-      const map = {};
-      batch.forEach(item => {
-        if (item) {
-          const key = item.app_id || item.id;
-          if (key) map[key] = item;
-        }
-      });
-      appstreamMap.value = map;
-    }
+    const summaries = await fetchAppSummaries(installedApps.value.map(app => app.app_id));
+    appstreamMap.value = Object.fromEntries(summaries.map(app => [app.id, app]));
   } catch (e) {
     console.error('加载已安装应用列表失败', e);
     snackbar({ message: friendlyErrorMessage(e, '加载应用列表失败'), placement: 'bottom' });

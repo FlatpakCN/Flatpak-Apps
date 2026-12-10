@@ -17,21 +17,38 @@ import { withNoticeHint } from './notice.js';
 // 底层请求工具
 // ---------------------------------------------------------------------------
 
+let catalogRetryAt = 0;
+
+function publicApiBase(base) {
+  const url = base.replace(/\/+$/, '');
+  return url.endsWith('/api/v2') ? url : `${url}/api/v2`;
+}
+
+async function fetchWithCatalog(api, path, request, catalog) {
+  if (catalog && api === 'https://api.flatpak.cn/api/v2' && Date.now() >= catalogRetryAt) {
+    const response = await fetch(`${api}/catalog?${new URLSearchParams(catalog)}`, request).catch(() => null);
+    if (response && (response.headers.has('X-Catalog-Cache') || ![404, 405, 502].includes(response.status))) {
+      return response;
+    }
+    // Give the edge route time to recover without doubling origin requests on every page visit.
+    catalogRetryAt = Date.now() + 60_000;
+  }
+  return fetch(`${api}${path}`, request);
+}
+
 /**
  * 基础 fetch 封装，自动拼接 /api/v2 前缀
- * 浏览器会话通过 API 域名上的 HttpOnly Cookie 发送。
+ * 公开只读接口不发送会话 Cookie。
  * @param {string} path  - 以 / 开头的路径（如 /appstream）
  * @param {object} [options] - fetch 选项
  * @returns {Promise<any>}  JSON 响应 body
  */
 async function apiFetch(path, options = {}) {
-  const base = config.apiBase.replace(/\/+$/, '');
-  const prefix = base.endsWith('/api/v2') ? '' : '/api/v2';
-  const url = `${base}${prefix}${path}`;
-  const { headers: extraHeaders, ...rest } = options;
-  const headers = { 'Content-Type': 'application/json', ...extraHeaders };
+  const { base = config.apiBase, catalog, ...rest } = options;
+  const api = publicApiBase(base);
+  const request = { ...rest, credentials: 'omit' };
   try {
-    const res = await fetch(url, { ...rest, headers, credentials: 'include' });
+    const res = await fetchWithCatalog(api, path, request, catalog);
     if (!res.ok) {
       const err = new Error(`API ${res.status}: ${res.statusText}`);
       err.status = res.status;
@@ -104,12 +121,12 @@ export async function fetchAppList(params = {}) {
  *                                             程序性批量拉取请传 false，避免污染热门/趋势计数
  * @returns {Promise<object|null>}
  */
-export async function fetchAppstream(appId, locale = 'en', { countView = true } = {}) {
+export async function fetchAppstream(appId, locale = 'en', { countView = true, base } = {}) {
   const qs = new URLSearchParams();
   if (locale) qs.set('locale', locale);
   if (!countView) qs.set('countView', '0');
   const query = qs.toString() ? `?${qs}` : '';
-  const body = await apiFetch(`/appstream/${encodeURIComponent(appId)}${query}`);
+  const body = await apiFetch(`/appstream/${encodeURIComponent(appId)}${query}`, { base });
   // 业务失败（HTTP 200 + code!=0）必须抛错：静默返回 null 会让详情页整页空白且无重试入口
   if (!body || body.code !== 0) {
     const err = new Error(body?.message || `加载应用详情失败（${appId}）`);
@@ -117,6 +134,61 @@ export async function fetchAppstream(appId, locale = 'en', { countView = true } 
     throw err;
   }
   return body.data ?? null;
+}
+
+const SUMMARY_BATCH_SIZE = 25;
+const SUMMARY_TTL_MS = 5 * 60 * 1000;
+let summaryCacheBase;
+let summaryCache = new Map();
+
+async function fetchSummaryBatch(ids, base) {
+  const params = new URLSearchParams();
+  for (const id of ids) params.append('id', id);
+  try {
+    const body = await apiFetch(`/appstream/batch/summary?${params}`, { base });
+    if (body?.code !== 0 || !Array.isArray(body.data)) throw new Error('获取应用摘要失败');
+    return body.data;
+  } catch (error) {
+    if (error.status !== 404 && error.status !== 405) throw error;
+    // 自定义镜像或仍运行旧版后端时，继续兼容原来的详情接口。
+    const details = await Promise.allSettled(ids.map(id => fetchAppstream(id, 'zh', { countView: false, base })));
+    return details.filter(result => result.status === 'fulfilled' && result.value).map(({ value }) => ({
+      id: value.id || value.app_id,
+      name: value.name,
+      summary: value.summary,
+      icon: value.icon || value.icons?.[0]?.url || null,
+    }));
+  }
+}
+
+/** 已安装应用列表和搜索共用的公开摘要，包括并发请求中的结果。 */
+export async function fetchAppSummaries(appIds) {
+  const ids = [...new Set(appIds.filter(id => typeof id === 'string' && id.trim() && id.length <= 255))];
+  const base = publicApiBase(config.apiBase);
+  if (summaryCacheBase !== base) {
+    summaryCacheBase = base;
+    summaryCache = new Map();
+  }
+  const cache = summaryCache;
+  const now = Date.now();
+  for (const [id, entry] of cache) {
+    if (entry.expiresAt <= now) cache.delete(id);
+  }
+
+  const missing = ids.filter(id => !cache.has(id));
+  for (let offset = 0; offset < missing.length; offset += SUMMARY_BATCH_SIZE) {
+    const batch = missing.slice(offset, offset + SUMMARY_BATCH_SIZE);
+    const results = fetchSummaryBatch(batch, base).then(items => new Map(items.map(item => [item.id, item])));
+    for (const id of batch) {
+      const entry = { expiresAt: now + SUMMARY_TTL_MS };
+      entry.result = results.then(items => items.get(id)).catch(() => {
+        if (cache.get(id) === entry) cache.delete(id);
+      });
+      cache.set(id, entry);
+    }
+  }
+  const summaries = await Promise.all(ids.map(id => cache.get(id).result));
+  return summaries.filter(Boolean);
 }
 
 // ---------------------------------------------------------------------------
@@ -165,7 +237,8 @@ export async function fetchSearch(params = {}) {
  * @returns {Promise<{ list: object[], total: number, kind: string }>}
  */
 export async function fetchRankedApps(kind = 'hot', limit = 12) {
-  const data = await apiFetch(`/app-collections/${encodeURIComponent(kind)}?limit=${encodeURIComponent(limit)}`);
+  const catalog = kind === 'hot' || kind === 'trending' ? { section: kind, limit } : undefined;
+  const data = await apiFetch(`/app-collections/${encodeURIComponent(kind)}?limit=${encodeURIComponent(limit)}`, { catalog });
   return unwrap(data, null, { list: [], total: 0, kind });
 }
 
@@ -178,7 +251,7 @@ export async function fetchRankedApps(kind = 'hot', limit = 12) {
  * @returns {Promise<string[]>}
  */
 export async function fetchCategories() {
-  const data = await apiFetch('/collection/category');
+  const data = await apiFetch('/collection/category', { catalog: { section: 'categories' } });
   return unwrap(data, null, []);
 }
 
@@ -245,7 +318,7 @@ export async function fetchDailyPick(date) {
   const path = date
     ? `/app-picks/app-of-the-day/${encodeURIComponent(date)}`
     : '/app-picks/app-of-the-day';
-  const data = await apiFetch(path);
+  const data = await apiFetch(path, { catalog: date ? undefined : { section: 'daily' } });
   return unwrap(data, null, null);
 }
 
@@ -261,7 +334,9 @@ export async function fetchDailyPick(date) {
  */
 export async function fetchAppOfTheWeek(date) {
   const now = date || _thisMondayStr();
-  const data = await apiFetch(`/app-picks/app-of-the-week/${encodeURIComponent(now)}`);
+  const data = await apiFetch(`/app-picks/app-of-the-week/${encodeURIComponent(now)}`, {
+    catalog: date ? undefined : { section: 'weekly' },
+  });
   const raw = unwrap(data, null, null);
   if (!raw) return [];
   return raw.apps ?? [];
@@ -274,7 +349,9 @@ export async function fetchAppOfTheWeek(date) {
  */
 export async function fetchAppsOfTheWeek(date) {
   const now = date || _thisMondayStr();
-  const data = await apiFetch(`/app-picks/apps-of-the-week/${encodeURIComponent(now)}`);
+  const data = await apiFetch(`/app-picks/apps-of-the-week/${encodeURIComponent(now)}`, {
+    catalog: date ? undefined : { section: 'weekly' },
+  });
   return unwrap(data, null, { apps: [] });
 }
 
@@ -287,12 +364,14 @@ export async function fetchAppsOfTheWeek(date) {
  * 返回的 message（如"请先登录""应用集名称需为 1-60 个字符"），并校验业务码
  */
 async function userCollectionFetch(path, options = {}) {
-  const base = config.apiBase.replace(/\/+$/, '');
-  const prefix = base.endsWith('/api/v2') ? '' : '/api/v2';
-  const headers = { 'Content-Type': 'application/json', ...options.headers };
+  const { credentials = 'include', catalog, headers: extraHeaders, ...rest } = options;
+  const headers = new Headers(extraHeaders);
+  if (typeof rest.body === 'string' && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
   let res;
   try {
-    res = await fetch(`${base}${prefix}${path}`, { ...options, headers, credentials: 'include' });
+    res = await fetchWithCatalog(publicApiBase(config.apiBase), path, { ...rest, headers, credentials }, catalog);
   } catch (err) {
     throw withNoticeHint(err);
   }
@@ -319,9 +398,13 @@ async function userCollectionFetch(path, options = {}) {
  */
 export async function fetchAppCollections(limit = 10, keyword = '', sort = 'new') {
   const params = new URLSearchParams({ limit: String(limit) });
-  if (keyword.trim()) params.set('keyword', keyword.trim());
+  const term = keyword.trim();
+  if (term) params.set('keyword', term);
   if (sort === 'hot') params.set('sort', 'hot');
-  return userCollectionFetch(`/app-collections?${params.toString()}`);
+  return userCollectionFetch(`/app-collections?${params}`, {
+    credentials: 'omit',
+    catalog: term ? undefined : { section: 'collections', limit, sort },
+  });
 }
 
 /**
@@ -331,7 +414,7 @@ export async function fetchAppCollections(limit = 10, keyword = '', sort = 'new'
  * @returns {Promise<{ list: Array<{id, name, description, appCount, icons, owner, updatedAt}>, total: number }>}
  */
 export async function fetchAppCollectionsForApp(appId, limit = 6) {
-  return userCollectionFetch(`/app-collections/for-app/${encodeURIComponent(appId)}?limit=${encodeURIComponent(limit)}`);
+  return userCollectionFetch(`/app-collections/for-app/${encodeURIComponent(appId)}?limit=${encodeURIComponent(limit)}`, { credentials: 'omit' });
 }
 
 /**
