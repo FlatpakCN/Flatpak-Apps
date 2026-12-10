@@ -710,8 +710,7 @@ onUnmounted(() => {
     </nav>
 
     <main class="main-content flex-grow-1 overflow-auto">
-      <!-- 站点公告横幅（后端维护告知等，内容见 services/notice.js） -->
-      <SiteNotice />
+      <SiteNotice :defer-popup="systemNoticeDialog" />
       <!-- 运行时版本过旧：全局提示更新（不阻断使用，旧版功能照常） -->
       <div
         v-if="showVersionWarning"

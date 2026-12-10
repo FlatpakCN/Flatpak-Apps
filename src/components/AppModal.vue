@@ -10,7 +10,7 @@
  *   headline —— 自定义标题内容（默认显示 headline 属性）
  *   footer   —— 底部按钮区
  */
-import { watch, onBeforeUnmount, useSlots, useId } from 'vue';
+import { ref, watch, onMounted, onBeforeUnmount, onUnmounted, useSlots, useId } from 'vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -34,6 +34,9 @@ const slots = useSlots();
 
 /** 对话框的可访问名称指向标题（aria-dialog-name 审计项） */
 const titleId = useId();
+const dialog = ref(null);
+let openedDialog;
+let previousFocus;
 
 function close() {
   emit('update:modelValue', false);
@@ -41,37 +44,63 @@ function close() {
 }
 
 function onKeydown(event) {
+  const dialogs = document.querySelectorAll('.app-modal.show:not(.app-modal-leave-active)');
+  if (dialogs[dialogs.length - 1] !== dialog.value) return;
   if (event.key === 'Escape' && props.closeOnEsc) {
     event.stopPropagation();
     close();
   }
+  if (event.key !== 'Tab') return;
+  const focusable = [...dialog.value.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')]
+    .filter(element => !element.matches(':disabled') && element.tabIndex >= 0 && element.getClientRects().length);
+  const index = focusable.indexOf(document.activeElement);
+  if (index < 0 || (event.shiftKey ? index === 0 : index === focusable.length - 1)) {
+    event.preventDefault();
+    (event.shiftKey ? focusable.at(-1) : focusable[0])?.focus();
+  }
 }
 
 function lockBody() {
+  openedDialog = dialog.value;
+  previousFocus = document.activeElement;
   document.body.classList.add('modal-open');
   document.addEventListener('keydown', onKeydown);
+  openedDialog?.focus({ preventScroll: true });
 }
 
-function unlockBody() {
-  document.removeEventListener('keydown', onKeydown);
+function releaseBodyIfIdle() {
   if (!document.querySelector('.app-modal.show')) {
     document.body.classList.remove('modal-open');
   }
 }
 
+function unlockBody() {
+  document.removeEventListener('keydown', onKeydown);
+  const active = document.activeElement;
+  if (openedDialog && (openedDialog.contains(active) || active === document.body) && previousFocus?.isConnected) {
+    previousFocus.focus({ preventScroll: true });
+  }
+  openedDialog = previousFocus = null;
+  releaseBodyIfIdle();
+}
+
 watch(
   () => props.modelValue,
   (open) => (open ? lockBody() : unlockBody()),
+  { flush: 'post' },
 );
 
+onMounted(() => { if (props.modelValue) lockBody(); });
 onBeforeUnmount(unlockBody);
+onUnmounted(releaseBodyIfIdle);
 </script>
 
 <template>
   <Teleport to="body">
-    <Transition name="app-modal">
+    <Transition name="app-modal" @after-leave="releaseBodyIfIdle">
       <div
         v-if="modelValue"
+        ref="dialog"
         class="modal app-modal show d-block"
         tabindex="-1"
         role="dialog"
