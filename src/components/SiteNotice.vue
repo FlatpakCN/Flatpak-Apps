@@ -18,7 +18,7 @@ onMounted(() => {
 
 watch([mounted, siteNoticeActive, () => props.deferPopup], ([ready, active, deferred]) => {
   if (!active) detailsOpen.value = false;
-  else if (ready && !deferred && !dismissed) detailsOpen.value = true;
+  else if (ready && !deferred && !dismissed && siteNotice.popup) detailsOpen.value = true;
 }, { flush: 'post' });
 
 function closeDetails() {
@@ -47,7 +47,6 @@ function closeDetails() {
 
   <AppModal :model-value="detailsOpen" :headline="siteNotice.title" scrollable @close="closeDetails">
     <p>{{ siteNotice.intro }}</p>
-    <p>{{ siteNotice.reason }}</p>
     <ul class="ps-4">
       <li v-for="resource in siteNotice.resources" :key="resource.href" class="mb-1">
         {{ resource.prefix }}<a :href="resource.href" target="_blank" rel="noopener">{{ resource.label }}</a>。

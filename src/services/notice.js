@@ -7,12 +7,13 @@ export const siteNotice = {
   id: 'crawler-api-2026-12-11',
   enabled: true,
   endAt: '2026-12-18T00:00:00+08:00',
+  // false：只保留顶部横幅，用户点「查看详情」才打开弹窗
+  popup: false,
   apiHint: false,
   hintText: '',
   text: '批量采集应用数据，请走 API 通道。',
   title: '🕷️ 爬虫朋友，请走 API 通道',
   intro: '各位写脚本的朋友，如果你是来批量采集应用数据的，麻烦直接走 API，就别挨个刷 Apps 的前端页面啦。',
-  reason: '服务器倒是挺淡定，主要是访问统计有点扛不住。后台一看，今天怎么这么热闹？仔细一瞧，最勤快的访客原来是来自韩国的 cron。',
   resources: [
     { prefix: '想直接拿数据，可以调用', label: '本站 API', href: 'https://api.flatpak.cn/api/v2' },
     { prefix: '想从上游拿数据，可以直接用', label: 'Flathub 官方 API', href: 'https://flathub.org/api/v2' },
