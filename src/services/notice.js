@@ -16,6 +16,7 @@ export const siteNotice = {
   intro: '各位写脚本的朋友，如果你是来批量采集应用数据的，麻烦直接走 API，就别挨个刷 Apps 的前端页面啦。',
   resources: [
     { prefix: '想直接拿数据，可以调用', label: '本站 API', href: 'https://api.flatpak.cn/api/v2/flathub' },
+    { prefix: '接口说明和在线调试见', label: 'API 文档', href: 'https://api.flatpak.cn/api/v2/flathub/docs' },
     { prefix: '想从上游拿数据，可以直接用', label: 'Flathub 官方 API', href: 'https://flathub.org/api/v2/docs' },
     { prefix: '想自己搭一套，项目本身就是开源的，源码都在', label: '开源仓库', href: 'https://cnb.cool/FlatpakCN/' },
   ],
