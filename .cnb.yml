@@ -31,11 +31,11 @@ main:
             - ls -l ./dist
         - name: 部署到 EdgeOne Pages
           imports:
-            - https://cnb.cool/FlatpakCN/EO-Token/-/blob/6fa73ce3924dde580c0c671643d6e4830fcb0b37/Flathub-Website.yml
+            - https://cnb.cool/FlatpakCN/config-vault/-/blob/main/EO-Makers-API-Token.yml
           image: tencentcom/deploy-eopages:latest
           script:
             - ': "${EO_SECRET:?未导入 EO_SECRET}"'
-            - 'edgeone pages deploy ./dist -n flathub-website -t "$EO_SECRET"'
+            - 'edgeone pages deploy ./dist -n flatpak-apps -t "$EO_SECRET"'
           retry: 1
           allowFailure: false
 
