@@ -5,7 +5,7 @@ import { ref } from 'vue'
  */
 export const siteNotice = {
   id: 'crawler-api-2026-12-11',
-  enabled: true,
+  enabled: false,
   endAt: '2026-12-18T00:00:00+08:00',
   // false：只保留顶部横幅，用户点「查看详情」才打开弹窗
   popup: false,
