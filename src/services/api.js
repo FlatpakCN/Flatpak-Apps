@@ -19,20 +19,25 @@ import { withNoticeHint } from './notice.js';
 
 let catalogRetryAt = 0;
 
+// 边缘 catalog 聚合端点存在回源绕路且缓存长期不命中的问题，首屏会被拖慢数秒，
+// 暂时停用；调用方的 catalog 参数保持原样，待端点修复后改回 true 即可恢复。
+const CATALOG_ENABLED = false;
+
 function publicApiBase(base) {
   const url = base.replace(/\/+$/, '');
   return url.endsWith('/api/v2') ? url : `${url}/api/v2`;
 }
 
 async function fetchWithCatalog(api, path, request, catalog) {
-  if (catalog && api === 'https://api.flatpak.cn/api/v2' && Date.now() >= catalogRetryAt) {
-    const response = await fetch(`${api}/catalog?${new URLSearchParams(catalog)}`, request).catch(() => null);
-    if (response && (response.headers.has('X-Catalog-Cache') || ![404, 405, 502].includes(response.status))) {
-      return response;
-    }
-    // Give the edge route time to recover without doubling origin requests on every page visit.
-    catalogRetryAt = Date.now() + 60_000;
+  const usable = CATALOG_ENABLED && catalog && api === 'https://api.flatpak.cn/api/v2' && Date.now() >= catalogRetryAt;
+  if (!usable) return fetch(`${api}${path}`, request);
+
+  const response = await fetch(`${api}/catalog?${new URLSearchParams(catalog)}`, request).catch(() => null);
+  if (response && (response.headers.has('X-Catalog-Cache') || ![404, 405, 502].includes(response.status))) {
+    return response;
   }
+  // Give the edge route time to recover without doubling origin requests on every page visit.
+  catalogRetryAt = Date.now() + 60_000;
   return fetch(`${api}${path}`, request);
 }
 
