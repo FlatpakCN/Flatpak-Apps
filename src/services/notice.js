@@ -15,8 +15,8 @@ export const siteNotice = {
   title: '🕷️ 爬虫朋友，请走 API 通道',
   intro: '各位写脚本的朋友，如果你是来批量采集应用数据的，麻烦直接走 API，就别挨个刷 Apps 的前端页面啦。',
   resources: [
-    { prefix: '想直接拿数据，可以调用', label: '本站 API', href: 'https://api.flatpak.cn/api/v2' },
-    { prefix: '想从上游拿数据，可以直接用', label: 'Flathub 官方 API', href: 'https://flathub.org/api/v2' },
+    { prefix: '想直接拿数据，可以调用', label: '本站 API', href: 'https://api.flatpak.cn/api/v2/flathub' },
+    { prefix: '想从上游拿数据，可以直接用', label: 'Flathub 官方 API', href: 'https://flathub.org/api/v2/docs' },
     { prefix: '想自己搭一套，项目本身就是开源的，源码都在', label: '开源仓库', href: 'https://cnb.cool/FlatpakCN/' },
   ],
   closing: 'API 都开着门，何必趴在窗户上抄菜单呢？祝各位脚本跑得顺，也让我的访问统计数清楚今天到底来了多少人。',
