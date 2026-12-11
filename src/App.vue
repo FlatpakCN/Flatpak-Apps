@@ -60,14 +60,30 @@ function dismissVersionWarning() {
 
 // ===== Cookie 隐私提示（首次访问显示，同意后本地记住不再弹出；政策页在主站） =====
 const COOKIE_NOTICE_KEY = 'cookie_notice_dismissed';
+// 同步写入 .flatpak.cn 父域 Cookie：主站与应用商店共享，站点重建后也不会重新弹出
+const COOKIE_NOTICE_COOKIE = 'flatpak_cookie_notice';
+
+function hasNoticeCookie() {
+  return document.cookie.split('; ').includes(`${COOKIE_NOTICE_COOKIE}=1`);
+}
+
+function persistNoticeDismissed() {
+  const secure = location.protocol === 'https:' ? '; Secure' : '';
+  const domain = /(^|\.)flatpak\.cn$/.test(location.hostname) ? '; Domain=.flatpak.cn' : '';
+  document.cookie = `${COOKIE_NOTICE_COOKIE}=1; Path=/; Max-Age=31536000; SameSite=Lax${domain}${secure}`;
+}
 
 function hasCookieNoticeDismissed() {
   try {
-    return !!localStorage.getItem(COOKIE_NOTICE_KEY);
+    if (localStorage.getItem(COOKIE_NOTICE_KEY)) {
+      // 把旧版本仅存在 localStorage 的确认状态迁移到父域 Cookie
+      persistNoticeDismissed();
+      return true;
+    }
   } catch {
-    // 存储不可用（如隐私模式）时每次会话内提示一次
-    return false;
+    // 存储不可用（如隐私模式）时继续看 Cookie
   }
+  return hasNoticeCookie();
 }
 
 const cookieNoticeDismissed = ref(hasCookieNoticeDismissed());
@@ -78,6 +94,11 @@ function dismissCookieNotice() {
     localStorage.setItem(COOKIE_NOTICE_KEY, '1');
   } catch {
     // 忽略持久化失败，仅本次会话不再提示
+  }
+  try {
+    persistNoticeDismissed();
+  } catch {
+    // 忽略 Cookie 写入失败
   }
 }
 
@@ -1319,6 +1340,14 @@ onUnmounted(() => {
   bottom: 0.75rem;
   z-index: 1035;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.16);
+}
+
+@media (min-width: 768px) {
+  /* 桌面端只占右侧一半宽度 */
+  .cookie-notice {
+    left: auto;
+    width: 50%;
+  }
 }
 
 @media (max-width: 767.98px) {
