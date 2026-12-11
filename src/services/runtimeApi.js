@@ -334,6 +334,19 @@ export async function fetchRemotes(scope) {
 }
 
 /**
+ * 列出系统级 + 桌面用户级的全部远程仓库（scope=all）。
+ * 旧版服务不认识 scope=all 时会回退为默认视图（系统级），这里再兜底一次，
+ * 保证前端不会因服务版本旧而空白或报错。
+ */
+export async function fetchAllRemotes() {
+  try {
+    return await fetchRemotes('all');
+  } catch {
+    return fetchRemotes();
+  }
+}
+
+/**
  * 添加远程仓库
  * @param {object} params
  * @param {string} params.name - 仓库名称

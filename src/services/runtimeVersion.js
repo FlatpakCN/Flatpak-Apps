@@ -15,6 +15,9 @@ export const MIN_RUNTIME_VERSION = '0.2.0';
 /** 一键安装所需的最低运行时版本：低于它隐藏详情页一键安装按钮，回退手动安装 */
 export const MIN_INSTALL_VERSION = '0.3.0';
 
+/** 用户级远程仓库所需的最低服务版本：0.4.0 起支持 scope=all 与以桌面用户身份操作 */
+export const MIN_USER_REMOTES_VERSION = '0.4.0';
+
 /** 最新已发布的服务版本：构建时由 CI 从 CNB 最新 v* 标签注入；
  *  本地开发未注入时回退到当前发布版本。用于提示「服务有新版本」。 */
 export const LATEST_RUNTIME_VERSION =
@@ -65,6 +68,16 @@ export const installSupported = computed(() => {
   const gte = versionGte(detected.value.version, MIN_INSTALL_VERSION);
   return gte === null ? true : gte;
 });
+
+/** 服务端是否支持用户级远程仓库（≥ 0.4.0）。
+ *
+ * 低于 0.4.0 的服务不支持 scope=all，也无法以桌面用户身份读取/修改用户级源；
+ * 前端只能看到系统级源，需要显示兼容性提示，而不是把用户级源当成不存在。
+ * 版本未知/无法解析时按「不支持」处理，避免旧服务被误判。
+ */
+export const userRemotesSupported = computed(
+  () => versionGte(detected.value.version, MIN_USER_REMOTES_VERSION) === true,
+);
 
 /** 用已获取的 /api/version 结果更新检测状态（调用方已请求过版本接口时复用，避免重复请求）
  *  @param {{version?: string, flatpak_version?: string}} info */

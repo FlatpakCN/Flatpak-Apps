@@ -5,7 +5,8 @@ import { snackbar } from '../services/toast.js';
 import { alert } from '../services/dialog.js';
 import { useAppstream } from '../composables/useApi.js';
 import { resolveUrl } from '../services/config.js';
-import { fetchHealth, fetchInstalledList, fetchRemotes, fetchVersion, runApp, verifyElevation } from '../services/runtimeApi.js';
+import { fetchHealth, fetchInstalledList, fetchAllRemotes, fetchVersion, runApp, verifyElevation } from '../services/runtimeApi.js';
+import { rankInstallSources, isFedoraRemote, isFlathubRemote } from '../services/flathubSource.js';
 import { fetchCollection, fetchSearch, fetchAppCollectionsForApp, fetchRankedApps } from '../services/api.js';
 import { isAppFavorite, toggleAppFavorite } from '../services/userFavorites.js';
 import QRCode from 'qrcode';
@@ -18,7 +19,7 @@ import {
 } from '../services/api.js';
 import { useTaskMonitor } from '../composables/useTaskMonitor.js';
 import { RUNTIME_INSTALL_COMMAND, RUNTIME_REPO_URL } from '../services/runtimeStatus.js';
-import { runtimeVersionState, installSupported, applyRuntimeVersion, MIN_INSTALL_VERSION } from '../services/runtimeVersion.js';
+import { runtimeVersionState, installSupported, userRemotesSupported, applyRuntimeVersion, MIN_INSTALL_VERSION, MIN_USER_REMOTES_VERSION } from '../services/runtimeVersion.js';
 import DOMPurify from 'dompurify';
 
 // 应用描述/版本说明是原始 HTML（Flathub 上游 + 后台本地化），v-html 渲染前必须净化（存储型 XSS 面）
@@ -174,36 +175,27 @@ const runtimePrivileged = ref(false);
 /** 选中的源键："名称|范围"——安装范围跟随所选源 */
 const selectedRemoteKey = ref('');
 /** 可选项：同名源可能同时存在于 system 与 user，各自是一个选项 */
-const remoteOptions = computed(() =>
-  remotes.value.map((r) => {
-    const scope = r.options?.includes('system') ? 'system' : 'user';
-    return {
-      key: `${r.name}|${scope}`,
-      name: r.name,
-      scope,
-      label: `${r.name}（${scope === 'system' ? '系统级' : '用户级'}）`,
-    };
-  }),
+const remoteOptions = computed(() => rankInstallSources(remotes.value));
+const selectedRemote = computed(
+  () => remoteOptions.value.find((o) => o.key === selectedRemoteKey.value) ?? null,
 );
 const selectedScope = computed(() => selectedRemoteKey.value.split('|').pop() || 'user');
 /** 所选源的名称（安装命令的 remote 参数） */
 const selectedRemoteName = computed(() => selectedRemoteKey.value.split('|')[0] || '');
+/** 是否存在可用的 flathub 源（没有时不能静默把 fedora 设成默认） */
+const hasFlathubSource = computed(() => remoteOptions.value.some(isFlathubRemote));
+/** 选中的是 Fedora 发行版源：给出“可能装不上”的说明 */
+const selectedIsFedora = computed(() => !!selectedRemote.value && isFedoraRemote(selectedRemote.value.name));
+/** 当前选中的 flathub 源地址（命令旁展示，帮助确认换源已生效） */
+const selectedFlathubUrl = computed(() =>
+  selectedRemote.value?.name === 'flathub' ? selectedRemote.value.url : '',
+);
 
-// 打开安装弹窗时选默认源：优先系统级 flathub，再否则第一项
+// 打开安装弹窗时选默认源：按「源优先、同级用户级优先」排序后的第一项。
+// 没有任何 flathub 源时保持未选中，由弹窗提示先添加源（不静默默认 fedora）。
 function pickDefaultRemote() {
-  if (remoteOptions.value.length === 0) {
-    selectedRemoteKey.value = '';
-    return;
-  }
-  const candidates = ['flathub|system'];
-  for (const key of candidates) {
-    const found = remoteOptions.value.find((o) => o.key === key);
-    if (found) {
-      selectedRemoteKey.value = found.key;
-      return;
-    }
-  }
-  selectedRemoteKey.value = remoteOptions.value[0].key;
+  const firstFlathub = remoteOptions.value.find(isFlathubRemote);
+  selectedRemoteKey.value = firstFlathub ? firstFlathub.key : '';
 }
 /** 安装配置弹窗：step = config（选源与范围）| password（系统级提权密码） */
 const installDialogOpen = ref(false);
@@ -244,6 +236,8 @@ const installLabel = computed(() => {
 
 const installCommand = computed(() => `flatpak install flathub ${appId.value}`);
 const runCommand = computed(() => `flatpak run ${appId.value}`);
+/** 手动安装命令固定使用 remote 名称 flathub，这里展示它当前指向的地址 */
+const primaryFlathubUrl = computed(() => remoteOptions.value.find(isFlathubRemote)?.url || '');
 
 /** 运行时状态是否已确认（首次渲染要等它，避免操作区先渲染成离线态再跳成在线态） */
 const statusChecked = ref(false);
@@ -347,7 +341,7 @@ async function resolveRuntimeStatus() {
   try {
     // fetchRemotes() 已通过 runtimeFetch 解包返回 body.data（即 { remotes, count }），
     // 不要再取 .data?.remotes（会得到 undefined）
-    const remoteData = await fetchRemotes();
+    const remoteData = await fetchAllRemotes();
     remotes.value = remoteData.remotes ?? [];
     // 默认选中源在打开弹窗时按 remoteOptions 决定，这里无需处理
   } catch {
@@ -1132,9 +1126,11 @@ async function onRunClick() {
           <select
             id="install-remote-select"
             v-model="selectedRemoteKey"
-            class="form-select mb-3"
+            class="form-select mb-2"
             :disabled="taskState.running"
           >
+            <!-- 没有 flathub 源时不预选任何来源，避免静默落到 fedora -->
+            <option v-if="!hasFlathubSource" value="" disabled>请选择安装来源</option>
             <!-- 同名源可能同时存在于系统级与用户级，各自是一个选项；安装范围跟随所选源 -->
             <option
               v-for="opt in remoteOptions"
@@ -1142,6 +1138,25 @@ async function onRunClick() {
               :value="opt.key"
             >{{ opt.label }}</option>
           </select>
+
+          <!-- 没有 flathub 源：提示先添加国内镜像，但仍允许手动选择现有源 -->
+          <div v-if="!hasFlathubSource" class="alert alert-warning small py-2" role="alert">
+            <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
+            未找到 flathub 源，相关应用可能无法安装。请先
+            <router-link to="/manage/remotes" class="alert-link" @click="installDialogOpen = false">添加国内镜像</router-link>。
+          </div>
+          <div v-else-if="selectedIsFedora" class="alert alert-warning small py-2" role="alert">
+            <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
+            fedora 源速度可能较慢，且不包含大部分 Flathub 应用。
+          </div>
+
+          <!-- 旧版服务兼容性提示：无法同时读取系统级与用户级源 -->
+          <p v-if="!userRemotesSupported" class="small text-body-secondary mb-0">
+            当前服务{{ runtimeVersionState.version ? `（v${runtimeVersionState.version}）` : '' }}低于
+            {{ MIN_USER_REMOTES_VERSION }}，可能无法同时读取系统级与用户级安装源；
+            升级后可完整识别，并按「国内源优先、同级用户级优先」排序。
+          </p>
+
           <p class="text-body-secondary small mt-2 mb-0">
             <template v-if="selectedScope === 'system'">
               安装到系统（/var/lib/flatpak），所有账户共享{{ runtimePrivileged ? '' : '，提交前需验证本机用户密码（sudo）' }}。
@@ -1149,6 +1164,9 @@ async function onRunClick() {
             <template v-else>
               安装到当前用户（~/.local/share/flatpak），即装即用，无需密码。
             </template>
+          </p>
+          <p v-if="selectedFlathubUrl" class="text-body-secondary small font-monospace text-break mt-1 mb-0">
+            flathub 地址：{{ selectedFlathubUrl }}
           </p>
         </template>
 
@@ -1177,7 +1195,7 @@ async function onRunClick() {
             <button
               type="button"
               class="btn btn-primary"
-              :disabled="taskState.running"
+              :disabled="taskState.running || !selectedRemoteKey"
               @click="onInstallConfirm"
             >
               <span v-if="taskState.loading" class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
@@ -1394,6 +1412,12 @@ async function onRunClick() {
         <div>
           <label class="form-label">安装</label>
           <CodeInput :code="installCommand" label="安装命令" />
+          <p v-if="primaryFlathubUrl" class="small text-body-secondary font-monospace text-break mt-1 mb-0">
+            当前 flathub 源：{{ primaryFlathubUrl }}
+          </p>
+          <p v-else-if="connectionOk" class="small text-body-secondary mt-1 mb-0">
+            未找到 flathub 源，请先在远程仓库中添加。
+          </p>
         </div>
 
         <div>

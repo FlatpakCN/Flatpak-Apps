@@ -2,11 +2,13 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { snackbar } from '../services/toast.js';
 import AppModal from './AppModal.vue';
+import FlathubSourceCard from './FlathubSourceCard.vue';
 import RuntimeErrorMessage from './RuntimeErrorMessage.vue';
 import AppListSkeleton from './AppListSkeleton.vue';
 import PermissionPanel from './PermissionPanel.vue';
 import {
   fetchInstalledList,
+  fetchAllRemotes,
   fetchUserData,
   deleteUserData,
   removeApp,
@@ -21,6 +23,8 @@ import {
 import { fetchAppSummaries } from '../services/api.js';
 import { resolveUrl } from '../services/config.js';
 import { friendlyErrorMessage } from '../services/errorText.js';
+import { rankInstallSources } from '../services/flathubSource.js';
+import { MIN_USER_REMOTES_VERSION, userRemotesSupported } from '../services/runtimeVersion.js';
 
 // 已安装应用列表
 const installedApps = ref([]);
@@ -551,7 +555,7 @@ function onImportFile(event) {
   event.target.value = '';
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = () => {
+  reader.onload = async () => {
     try {
       const parsed = JSON.parse(reader.result);
       const apps = Array.isArray(parsed?.apps)
@@ -561,12 +565,44 @@ function onImportFile(event) {
         snackbar({ message: '导入文件中没有有效的应用列表', placement: 'bottom' });
         return;
       }
-      importDialog.value = { apps };
+      await prepareImport(apps);
     } catch {
       snackbar({ message: '导入文件格式错误', placement: 'bottom' });
     }
   };
   reader.readAsText(file);
+}
+
+/**
+ * 解析本机可用的 flathub 源，确定每个应用的安装范围。
+ *
+ * 导出文件里的范围在本机不存在时改用排序后的首选源（源优先、同级用户级优先），
+ * 完全没有 flathub 源则中止，避免逐个提交注定失败的任务。
+ */
+async function prepareImport(apps) {
+  let remotes = [];
+  try {
+    const data = await fetchAllRemotes();
+    remotes = data.remotes ?? [];
+  } catch {
+    snackbar({ message: '无法读取本机远程仓库，请先确认 FlatpakCN 服务已连接', placement: 'bottom' });
+    return;
+  }
+  const ranked = rankInstallSources(remotes).filter((r) => r.name === 'flathub');
+  if (ranked.length === 0) {
+    snackbar({ message: '未找到 flathub 源，请先在远程仓库页添加国内镜像后再导入', placement: 'bottom' });
+    return;
+  }
+  const scopes = new Set(ranked.map((r) => r.scope));
+  const preferredScope = ranked[0].scope;
+  let changedCount = 0;
+  const resolved = apps.map((app) => {
+    const original = app.installation === 'user' ? 'user' : 'system';
+    const installation = scopes.has(original) ? original : preferredScope;
+    if (installation !== original) changedCount += 1;
+    return { app_id: app.app_id, installation };
+  });
+  importDialog.value = { apps: resolved, preferredScope, changedCount };
 }
 
 /** 确认导入：逐个从 flathub 提交安装任务（后端任务队列并发执行） */
@@ -789,6 +825,9 @@ async function doImport() {
         </div>
       </div>
     </div>
+
+    <!-- flathub 源状态卡：官方源时提示换国内镜像（服务离线时自动隐藏） -->
+    <FlathubSourceCard v-if="pageMode === 'apps'" :apps="installedApps" />
 
     <!-- 更新卡片：检查到可更新应用时显示（仅应用模式） -->
     <div v-if="pageMode === 'apps' && updatesChecked && updates.length > 0" class="card border-primary-subtle">
@@ -1074,8 +1113,16 @@ async function doImport() {
     >
       <template v-if="importDialog">
         <p class="text-body-secondary small">
-          文件包含 {{ importDialog.apps.length }} 个应用，将逐个从 flathub 提交安装任务
-          （保留原安装范围），任务进度可在状态按钮中查看。
+          文件包含 {{ importDialog.apps.length }} 个应用，将逐个从 flathub 提交安装任务，
+          任务进度可在状态按钮中查看。
+        </p>
+        <p v-if="importDialog.changedCount" class="text-body-secondary small">
+          其中 {{ importDialog.changedCount }} 个应用的原安装范围在本机不存在，
+          将改用{{ importDialog.preferredScope === 'user' ? '用户级' : '系统级' }}安装。
+        </p>
+        <p v-if="!userRemotesSupported" class="text-body-secondary small">
+          当前服务版本低于 {{ MIN_USER_REMOTES_VERSION }}，只能按已读取到的安装源导入，
+          可能缺少用户级源；升级服务后可完整识别两个范围。
         </p>
         <div v-if="importing" class="progress" style="height: 6px;">
           <div

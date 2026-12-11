@@ -3,8 +3,23 @@ import { ref, computed, onMounted } from 'vue';
 import { snackbar } from '../services/toast.js';
 import AppModal from './AppModal.vue';
 import AppListSkeleton from './AppListSkeleton.vue';
-import { fetchRemotes, addRemote, deleteRemote, modifyRemote, runSpeedTest, fetchVersion, verifyElevation } from '../services/runtimeApi.js';
+import { fetchAllRemotes, addRemote, deleteRemote, modifyRemote, runSpeedTest, fetchVersion, verifyElevation } from '../services/runtimeApi.js';
 import { friendlyErrorMessage } from '../services/errorText.js';
+import {
+  applyRuntimeVersion,
+  MIN_USER_REMOTES_VERSION,
+  runtimeVersionState,
+  userRemotesSupported,
+} from '../services/runtimeVersion.js';
+import {
+  FLATHUB_MIRRORS,
+  remoteScope,
+  sameFlathubSource,
+  classifyFlathubUrl,
+  sourceShortLabel,
+  scopeLabel,
+  isFlathubRemote,
+} from '../services/flathubSource.js';
 
 const remotes = ref([]);
 const loading = ref(false);
@@ -26,23 +41,78 @@ const adding = ref(false);
  */
 const REMOTE_PRESETS = [
   { name: 'flathub', url: 'https://dl.flathub.org/repo/flathub.flatpakrepo', label: 'Flathub 官方', desc: 'Linux 应用商店事实标准，应用最全' },
-  { name: 'flathub', url: 'https://mirror.sjtu.edu.cn/flathub', label: 'Flathub 上交镜像', desc: '国内直连速度快，内容与官方同步（同名源存在时点添加=切换地址）' },
-  { name: 'flathub', url: 'https://mirrors.ustc.edu.cn/flathub', label: 'Flathub 中科大镜像', desc: '按需缓存镜像，未命中会回源（同名源存在时点添加=切换地址）' },
+  ...FLATHUB_MIRRORS.map((m) => ({
+    name: 'flathub',
+    url: m.url,
+    label: `Flathub ${m.label}`,
+    desc: `${m.note}（同名源存在时点添加=切换地址）`,
+  })),
   { name: 'flathub-beta', url: 'https://dl.flathub.org/beta-repo/flathub-beta.flatpakrepo', label: 'Flathub Beta', desc: 'Flathub 测试通道，抢先体验新版本' },
   { name: 'gnome-nightly', url: 'https://nightly.gnome.org/gnome-nightly.flatpakrepo', label: 'GNOME Nightly', desc: 'GNOME 每日构建，开发调试用' },
   { name: 'kdeapps', url: 'https://distribute.kde.org/kdeapps.flatpakrepo', label: 'KDE Apps', desc: 'KDE 应用测试版' },
   { name: 'fedora', url: 'oci+https://registry.fedoraproject.org', label: 'Fedora', desc: 'Fedora 官方 OCI 源（无需 GPG）' },
 ];
 
-/** 预设是否已被同名仓库添加过（列表里出现同名即视为已添加） */
-function presetAdded(preset) {
-  return remotes.value.some(r => r.name === preset.name);
+/**
+ * 预设状态：
+ * - current：同名且地址为同一源
+ * - switch：同名但地址不同（点击后切换地址）
+ * - new：没有同名仓库
+ */
+function presetState(preset) {
+  const sameName = remotes.value.filter((r) => r.name === preset.name);
+  if (sameName.length === 0) return 'new';
+  // 只有 flathub 需要区分「镜像/官方」的地址；其他预设按名称判断即可
+  if (preset.name !== 'flathub') return 'current';
+  if (sameName.some((r) => sameFlathubSource(r.url, preset.url))) return 'current';
+  return 'switch';
 }
 
-/** 选择预设：填入名称与地址（镜像与官方同名，提示会覆盖判断交给 if-not-exists 语义） */
+/** 预设按钮文案（同时承担状态说明，不只靠颜色区分） */
+function presetActionLabel(preset) {
+  const state = presetState(preset);
+  if (state === 'current') return '当前使用';
+  if (state === 'switch') {
+    // 当前是镜像时，官方预设的语义是「恢复官方源」
+    return classifyFlathubUrl(preset.url) === 'official' ? '恢复官方源' : '切换到此源';
+  }
+  return '添加';
+}
+
+function presetIcon(preset) {
+  const state = presetState(preset);
+  if (state === 'current') return 'bi-check-lg';
+  if (state === 'switch') return 'bi-arrow-left-right';
+  return 'bi-plus-lg';
+}
+
+function presetTitle(preset) {
+  const state = presetState(preset);
+  if (state === 'current') return `${preset.desc}（当前正在使用）`;
+  if (state === 'switch') return `${preset.desc}（同名仓库已存在，点击后切换其地址）`;
+  return preset.desc;
+}
+
+/** 预设按钮样式：当前使用用主题浅色底，可切换用描边，未添加用实心主色 */
+function presetClass(preset) {
+  const state = presetState(preset);
+  if (state === 'current') return 'preset-chip--current';
+  if (state === 'switch') return 'btn-outline-primary';
+  return 'btn-primary';
+}
+
+/** 选择预设：填入名称与地址；同名源已存在时默认作用于它所在的范围 */
 function applyPreset(preset) {
   newName.value = preset.name;
   newUrl.value = preset.url;
+  const sameName = remotes.value.filter((r) => r.name === preset.name);
+  const matched = sameName.find((r) => sameFlathubSource(r.url, preset.url));
+  if (matched) {
+    newScope.value = remoteScope(matched);
+  } else if (sameName.length === 1) {
+    newScope.value = remoteScope(sameName[0]);
+  }
+  // 同名多范围且地址都不匹配时保留当前选择，避免误改到另一个范围
 }
 
 // 删除确认
@@ -53,23 +123,25 @@ const deleting = ref(false);
 const forceConfirm = ref(null);
 const forceDeleting = ref(false);
 
-/** 获取远程仓库的安装范围 */
-function getScope(name) {
-  const target = remotes.value.find(r => r.name === name);
-  return target?.options?.includes('system') ? 'system' : target?.options?.includes('user') ? 'user' : undefined;
+/**
+ * 远程仓库的安装范围：以服务端返回的 installation 为准。
+ * （options 只含仓库自身选项，不包含 system，不能用来推断范围）
+ */
+function getScope(remote) {
+  return remote ? remoteScope(remote) : undefined;
 }
 
-async function doDelete(name) {
+async function doDelete(remote) {
   deleting.value = true;
-  const scope = getScope(name);
+  const scope = getScope(remote);
   try {
-    await deleteRemote(name, scope, false);
+    await deleteRemote(remote.name, scope, false);
     await loadRemotes();
     confirmDelete.value = null;
   } catch (e) {
     // 409：源下有已安装应用，后端要求确认后强制删除 → 弹确认框列出应用
     if (e.code === 409 && e.installedApps?.length) {
-      forceConfirm.value = { name, scope, apps: e.installedApps };
+      forceConfirm.value = { name: remote.name, scope, apps: e.installedApps };
       confirmDelete.value = null;
     } else {
       console.error('删除远程仓库失败', e);
@@ -115,6 +187,8 @@ const switchPwdOpen = ref(false);
 const switchPwd = ref('');
 const switchPwdError = ref('');
 const switchVerifying = ref(false);
+/** 切换地址的目标范围（密码确认后仍要按该范围提交） */
+const switchScope = ref('');
 
 // ============ 源测速（结果持久化 2 小时，重测覆盖） ============
 const SPEEDTEST_KEY = 'remote_speedtest';
@@ -203,9 +277,9 @@ function speedResultFor(url) {
 async function loadRemotes() {
   loading.value = true;
   try {
-    const data = await fetchRemotes();
-    remotes.value = data.remotes ?? [];
-  } catch (e) {
+    // scope=all：合并系统级与桌面用户级仓库；旧版服务会回退为默认视图
+    const data = await fetchAllRemotes();
+    remotes.value = data.remotes ?? [];  } catch (e) {
     console.error('加载远程仓库列表失败', e);
     snackbar({ message: friendlyErrorMessage(e, '加载远程仓库列表失败'), placement: 'bottom' });
     remotes.value = [];
@@ -214,11 +288,22 @@ async function loadRemotes() {
   }
 }
 
+/** 仍在使用官方源的 flathub 仓库（用于提示可切换国内镜像） */
+const officialFlathubRemotes = computed(() =>
+  remotes.value.filter(
+    (r) => isFlathubRemote(r) && classifyFlathubUrl(r.url) === 'official',
+  ),
+);
+
 onMounted(() => {
   loadRemotes();
   loadCachedSpeedTest();
   fetchVersion()
-    .then((v) => { runtimePrivileged.value = !!v?.privileged; })
+    .then((v) => {
+      runtimePrivileged.value = !!v?.privileged;
+      // 同步全局版本状态，用于判断用户级远程仓库等新能力是否可用
+      if (v) applyRuntimeVersion(v);
+    })
     .catch(() => { runtimePrivileged.value = false; });
 });
 
@@ -227,37 +312,47 @@ function openAddDialog() {
   newUrl.value = '';
   noGpgVerify.value = false;
   newScope.value = '';  // 默认
+  switchScope.value = '';
   addDialog.value = true;
 }
 
-/** 同名源已存在时，添加按钮变为「切换地址」（镜像预设场景） */
-const addButtonText = computed(() =>
-  newName.value.trim() && remotes.value.some((r) => r.name === newName.value.trim())
-    ? '切换地址'
-    : '添加',
-);
+/** 同名同范围源已存在时，添加按钮变为「切换地址」（镜像预设场景） */
+const addButtonText = computed(() => {
+  const name = newName.value.trim();
+  if (!name) return '添加';
+  const sameName = remotes.value.filter((r) => r.name === name);
+  if (sameName.length === 0) return '添加';
+  const targetScope = newScope.value || getScope(sameName[0]);
+  return sameName.some((r) => getScope(r) === targetScope) ? '切换地址' : '添加';
+});
 
 async function doAdd() {
   if (!newName.value.trim() || !newUrl.value.trim()) return;
   adding.value = true;
   const name = newName.value.trim();
-  const exists = remotes.value.some((r) => r.name === name);
+  const sameName = remotes.value.filter((r) => r.name === name);
+  // 目标范围：优先用用户选的；默认沿用已存在的第一条（同名源可能同时存在于两个范围）
+  const targetScope = newScope.value || (sameName[0] ? getScope(sameName[0]) : '');
+  const existing = sameName.find((r) => getScope(r) === targetScope);
+  // 只有「同名 + 同范围」才算切换地址；同名但目标范围不存在时按新增处理
+  const isSwitch = !!existing;
   // 系统级源地址切换 + 服务非 root：需要提权密码（与卸载/安装同套流程）
-  if (exists && newScope.value === 'system' && !runtimePrivileged.value) {
+  if (isSwitch && targetScope === 'system' && !runtimePrivileged.value) {
     switchPwd.value = '';
     switchPwdError.value = '';
+    switchScope.value = targetScope;
     switchPwdOpen.value = true;
     adding.value = false;
     return;
   }
   try {
-    if (exists) {
+    if (isSwitch) {
       // 同名源已存在（镜像预设场景）：切换其仓库地址，保留原 GPG/范围配置
       await modifyRemote({
         name,
         url: newUrl.value.trim(),
         no_gpg_verify: noGpgVerify.value,
-        scope: getScope(name) ?? undefined,
+        scope: targetScope || undefined,
       });
       snackbar({ message: `已将 ${name} 的仓库地址切换为 ${newUrl.value.trim()}`, placement: 'bottom' });
     } else {
@@ -272,7 +367,7 @@ async function doAdd() {
     addDialog.value = false;
   } catch (e) {
     console.error('保存远程仓库失败', e);
-    snackbar({ message: friendlyErrorMessage(e, exists ? '切换仓库地址失败' : '添加远程仓库失败'), placement: 'bottom' });
+    snackbar({ message: friendlyErrorMessage(e, isSwitch ? '切换仓库地址失败' : '添加远程仓库失败'), placement: 'bottom' });
   } finally {
     adding.value = false;
   }
@@ -293,7 +388,7 @@ async function confirmSwitch() {
         name: newName.value.trim(),
         url: newUrl.value.trim(),
         no_gpg_verify: noGpgVerify.value,
-        scope: newScope.value || undefined,
+        scope: switchScope.value || newScope.value || undefined,
         password,
       });
       snackbar({ message: `已将 ${newName.value.trim()} 切换为 ${newUrl.value.trim()}`, placement: 'bottom' });
@@ -312,8 +407,8 @@ async function confirmSwitch() {
   }
 }
 
-function promptDelete(name) {
-  confirmDelete.value = name;
+function promptDelete(remote) {
+  confirmDelete.value = remote;
 }
 
 function cancelDelete() {
@@ -325,7 +420,8 @@ function openEditDialog(remote) {
   editName.value = remote.name || '';
   editUrl.value = remote.url || '';
   editNoGpgVerify.value = false;
-  editScope.value = '';  // 默认
+  // 编辑必须作用于该仓库实际所在的范围，否则同名的另一个范围会被误改
+  editScope.value = getScope(remote) || '';
   editDialog.value = true;
 }
 
@@ -381,6 +477,35 @@ async function doEdit() {
       </div>
     </div>
 
+    <!-- 旧版服务兼容性提示：0.4.0 以下不支持系统级 + 用户级合并视图 -->
+    <div
+      v-if="!loading && !userRemotesSupported"
+      class="alert alert-warning small d-flex align-items-start gap-2 mb-0"
+      role="status"
+    >
+      <i class="bi bi-exclamation-triangle mt-1" aria-hidden="true"></i>
+      <span>
+        当前 FlatpakCN 服务{{ runtimeVersionState.version ? `（v${runtimeVersionState.version}）` : '' }}低于
+        {{ MIN_USER_REMOTES_VERSION }}，不支持同时读取系统级与用户级仓库，列表可能只显示当前默认范围。
+        升级服务后可完整识别两个范围，并以桌面用户身份操作用户级源。
+      </span>
+    </div>
+
+    <!-- 仍在用官方源时的换源提示（与管理页状态卡同一套判断） -->
+    <div
+      v-if="!loading && officialFlathubRemotes.length > 0"
+      class="alert alert-info small d-flex align-items-start gap-2 mb-0"
+      role="status"
+    >
+      <i class="bi bi-info-circle mt-1" aria-hidden="true"></i>
+      <span>
+        flathub 正在使用官方源（{{ officialFlathubRemotes.map((r) => scopeLabel(remoteScope(r))).join('、') }}），国内下载可能较慢。
+        可到
+        <router-link to="/manage/apps" class="alert-link">应用管理</router-link>
+        一键测速并切换到国内镜像，也可在此页直接编辑源地址。
+      </span>
+    </div>
+
     <!-- 加载中：骨架屏占位，保持与列表一致的高度 -->
     <AppListSkeleton v-if="loading" :count="3" />
 
@@ -395,7 +520,7 @@ async function doEdit() {
     <div v-else class="d-flex flex-column gap-2 app-remote-list">
       <div
         v-for="remote in remotes"
-        :key="remote.name"
+        :key="`${remote.installation || ''}|${remote.name}`"
         class="card"
       >
         <div class="card-body d-flex justify-content-between align-items-center gap-3">
@@ -406,12 +531,20 @@ async function doEdit() {
             </div>
             <div class="small text-body-secondary font-monospace text-break">{{ remote.url }}</div>
             <div class="d-flex flex-wrap gap-1 mt-1">
-              <template v-if="remote.options.includes('system')">
+              <template v-if="remoteScope(remote) === 'system'">
                 <span class="badge text-success bg-success-subtle">system</span>
               </template>
-              <template v-else-if="remote.options.includes('user')">
+              <template v-else>
                 <span class="badge text-primary bg-primary-subtle">user</span>
               </template>
+              <!-- flathub 源分类：官方 / 国内镜像 / 自定义 -->
+              <span
+                v-if="isFlathubRemote(remote)"
+                class="badge"
+                :class="classifyFlathubUrl(remote.url) === 'custom'
+                  ? 'text-body-secondary bg-body-tertiary'
+                  : 'text-primary bg-primary-subtle'"
+              >{{ sourceShortLabel(remote.url) }}</span>
               <span v-if="remote.collection_id" class="badge text-body-secondary bg-body-tertiary">{{ remote.collection_id }}</span>
               <span class="badge text-body-secondary bg-body-tertiary">{{ remote.options.replace(/system|user/g, '').trim() }}</span>
               <!-- 测速结果徽章（同名源共用同一条结果；结果缓存 2 小时） -->
@@ -441,12 +574,12 @@ async function doEdit() {
             </div>
           </div>
           <div class="d-flex flex-shrink-0">
-            <div v-if="confirmDelete === remote.name" class="btn-group">
+            <div v-if="confirmDelete === remote" class="btn-group">
               <button
                 type="button"
                 class="btn btn-danger app-action-btn"
                 :disabled="deleting"
-                @click="doDelete(remote.name)"
+                @click="doDelete(remote)"
               >
                 <span v-if="deleting" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
                 <i v-else class="bi bi-trash me-1" aria-hidden="true"></i>删除
@@ -467,7 +600,7 @@ async function doEdit() {
               <button
                 type="button"
                 class="btn btn-danger app-action-btn"
-                @click="promptDelete(remote.name)"
+                @click="promptDelete(remote)"
               >
                 <i class="bi bi-trash me-1" aria-hidden="true"></i>
                 删除
@@ -489,13 +622,15 @@ async function doEdit() {
               v-for="preset in REMOTE_PRESETS"
               :key="preset.label"
               type="button"
-              class="preset-chip btn btn-sm"
-              :class="presetAdded(preset) ? 'btn-secondary text-body-secondary' : 'btn-primary'"
-              :title="`${preset.desc}${presetAdded(preset) ? '（同名仓库已存在）' : ''}`"
+              class="preset-chip btn btn-sm fp-focus"
+              :class="presetClass(preset)"
+              :title="presetTitle(preset)"
+              :aria-pressed="presetState(preset) === 'current'"
               @click="applyPreset(preset)"
             >
-              <i v-if="presetAdded(preset)" class="bi bi-check-lg me-1" aria-hidden="true"></i>
+              <i class="bi me-1" :class="presetIcon(preset)" aria-hidden="true"></i>
               {{ preset.label }}
+              <span class="preset-chip__state ms-1">{{ presetActionLabel(preset) }}</span>
             </button>
           </div>
           <p class="form-text mb-0">点击推荐仓库自动填入下方名称与地址，可再修改。</p>
@@ -779,11 +914,26 @@ async function doEdit() {
 /* 预设推荐 chip：与表单风格一致的轻量按钮 */
 .preset-chip {
   border-radius: 50rem;
+  display: inline-flex;
+  align-items: center;
 }
 
-/* 已添加的预设：降低存在感，悬浮提示里说明原因 */
-.preset-chip:disabled {
-  cursor: default;
+/* 当前使用的预设：主题浅色底 + 强调色文字，浅色/深色主题对比度均 ≥ 4.5:1 */
+.preset-chip--current {
+  background: var(--fp-tint);
+  border: 1px solid var(--fp-border);
+  color: var(--fp-accent);
+}
+
+.preset-chip--current:hover {
+  background: rgb(var(--fp-secondary-rgb));
+  border-color: var(--fp-border);
+  color: var(--fp-accent);
+}
+
+/* 状态文案（添加 / 切换到此源 / 当前使用）：与图标一起表达状态，不只靠颜色 */
+.preset-chip__state {
+  font-size: 0.75rem;
 }
 
 /* 移动端：卡片按钮组换行到卡片底部居中，文字信息保持同一行。 */
