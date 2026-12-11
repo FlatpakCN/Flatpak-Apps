@@ -673,15 +673,6 @@ onUnmounted(() => {
           </li>
         </ul>
 
-        <a
-          class="nav-link fp-focus d-none d-lg-inline-flex align-items-center gap-2 px-2 py-2 ms-2 text-nowrap"
-          href="https://flatpak.cn"
-          target="_blank"
-          rel="noopener"
-        >
-          Flatpak 官网 <i class="bi bi-box-arrow-up-right small" aria-hidden="true"></i>
-        </a>
-
         <!-- 通知铃铛（已登录显示） -->
         <div v-if="authState.authenticated && authState.user" ref="notifWrap" class="position-relative ms-3">
           <button

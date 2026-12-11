@@ -224,14 +224,11 @@ onActivated(() => {
 
 <template>
   <div class="browse-page app-page">
-    <div class="browse-mobile-brand d-flex d-lg-none align-items-center justify-content-between gap-2">
-      <span class="d-inline-flex d-md-none align-items-center gap-1 fw-bold">
+    <div class="browse-mobile-brand d-flex d-md-none align-items-center gap-2">
+      <span class="d-inline-flex align-items-center gap-1 fw-bold">
         <span class="fp-brand-mark" aria-hidden="true"></span>
         Flatpak Apps
       </span>
-      <a href="https://flatpak.cn" target="_blank" rel="noopener" class="ms-auto small fp-focus">
-        Flatpak 官网 <i class="bi bi-box-arrow-up-right ms-1" aria-hidden="true"></i>
-      </a>
     </div>
 
     <section aria-labelledby="browse-title" class="browse-intro">
@@ -379,15 +376,6 @@ onActivated(() => {
 .browse-mobile-brand .fp-brand-mark {
   inline-size: 1.5rem;
   block-size: 1.5rem;
-}
-
-.browse-mobile-brand a {
-  color: var(--fp-accent);
-  text-decoration: none;
-}
-
-.browse-mobile-brand a:hover {
-  text-decoration: underline;
 }
 
 .browse-intro h1 {
