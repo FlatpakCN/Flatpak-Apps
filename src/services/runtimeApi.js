@@ -136,9 +136,12 @@ export async function fetchRemoteSearch(keyword) {
 /**
  * 获取应用详情
  * @param {string} appId
+ * @param {'user'|'system'} [scope] - 该应用的安装范围（列表中的 installation）；
+ *   缺省由服务按自身启动配置决定，可能与应用实际安装范围不一致
  */
-export async function fetchAppInfo(appId) {
-  return runtimeFetch(`/api/info/${encodeURIComponent(appId)}`, { method: 'GET' });
+export async function fetchAppInfo(appId, scope) {
+  const qs = scope === 'user' || scope === 'system' ? `?scope=${scope}` : '';
+  return runtimeFetch(`/api/info/${encodeURIComponent(appId)}${qs}`, { method: 'GET' });
 }
 
 /**

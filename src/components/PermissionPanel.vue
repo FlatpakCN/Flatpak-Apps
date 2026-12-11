@@ -13,11 +13,20 @@ import { friendlyErrorMessage } from '../services/errorText.js';
 
 const props = defineProps({
   appId: { type: String, required: true },
+  /** 应用的安装范围（列表中的 installation）：用户级独装的应用必须按 user 查询 */
+  scope: { type: String, default: 'system' },
 });
 
 const loading = ref(true);
 const perms = ref(null);
 const saving = ref(false);
+/** 读取失败时的可读说明（如应用已卸载，不作为致命错误弹提示） */
+const loadError = ref('');
+
+/** 规范化查询范围，仅接受 user/system */
+function permScope() {
+  return props.scope === 'user' ? 'user' : 'system';
+}
 
 /**
  * 有效权限 = 打包基线与 override 合并后的最终状态。
@@ -89,7 +98,8 @@ async function load() {
   const silent = !!perms.value;
   if (!silent) loading.value = true;
   try {
-    const data = await fetchPermissions(props.appId, 'system');
+    const data = await fetchPermissions(props.appId, permScope());
+    loadError.value = '';
     if (silent) {
       // 就地更新字段，Vue 复用已有 DOM，不触发重渲染闪烁
       Object.assign(perms.value, data);
@@ -97,7 +107,14 @@ async function load() {
       perms.value = data;
     }
   } catch (e) {
-    snackbar({ message: friendlyErrorMessage(e, '读取权限失败'), placement: 'bottom' });
+    perms.value = null;
+    if (e?.code === 404) {
+      // 未安装（列表过期/已在别处卸载）：展示提示即可，不弹错误提示
+      loadError.value = '该应用当前未安装（可能已被卸载），无法读取权限。';
+    } else {
+      loadError.value = '';
+      snackbar({ message: friendlyErrorMessage(e, '读取权限失败'), placement: 'bottom' });
+    }
   } finally {
     loading.value = false;
   }
@@ -108,7 +125,7 @@ async function toggleSocket(s) {
   if (saving.value) return;
   saving.value = true;
   try {
-    const params = { app_id: props.appId, scope: 'system' };
+    const params = { app_id: props.appId, scope: permScope() };
     if (has(effective.value.sockets, s)) params.nosocket = s;
     else params.socket = s;
     await setPermissionOverride(params);
@@ -126,7 +143,7 @@ async function doReset() {
   if (saving.value) return;
   saving.value = true;
   try {
-    await resetPermissions(props.appId, 'system');
+    await resetPermissions(props.appId, permScope());
     snackbar({ message: '权限已重置为打包默认', placement: 'bottom' });
     await load();
   } catch (e) {
@@ -147,7 +164,7 @@ onMounted(load);
       </div>
     </div>
 
-    <p v-else-if="!perms" class="text-body-secondary small mb-0">无法读取权限信息。</p>
+    <p v-else-if="!perms" class="text-body-secondary small mb-0">{{ loadError || '无法读取权限信息。' }}</p>
 
     <template v-else>
       <!-- 工具行 -->

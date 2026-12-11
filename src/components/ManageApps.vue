@@ -59,16 +59,22 @@ function openSettings(app) {
   clearDataArmed.value = null;
   settingsDialog.value = true;
   // 信息页数据按需加载（权限页由 PermissionPanel 自加载，数据页读 userDataMap）
-  loadAppInfo(app.app_id);
+  loadAppInfo(app.app_id, app.installation);
 }
 
-async function loadAppInfo(appId) {
+async function loadAppInfo(appId, installation) {
   infoLoading.value = true;
   try {
-    infoData.value = await fetchAppInfo(appId);
+    // 按该行实际安装范围查询：用户级独装的应用不能用系统级去查（会报未安装）
+    infoData.value = await fetchAppInfo(appId, installation);
   } catch (e) {
-    console.error('获取应用信息失败', e);
-    infoData.value = { app_id: appId, raw_info: friendlyErrorMessage(e, '获取应用信息失败') };
+    if (e?.code === 404) {
+      // 未安装属于可预期的状态（列表过期/已在别处卸载），不作为致命错误
+      infoData.value = { app_id: appId, raw_info: '该应用当前未安装（可能已被卸载），请刷新列表后重试。' };
+    } else {
+      console.error('获取应用信息失败', e);
+      infoData.value = { app_id: appId, raw_info: friendlyErrorMessage(e, '获取应用信息失败') };
+    }
   } finally {
     infoLoading.value = false;
   }
@@ -1186,7 +1192,7 @@ async function doImport() {
 
           <!-- 权限 -->
           <div v-else-if="settingsTab === 'perm'" class="tab-pane show active" role="tabpanel">
-            <PermissionPanel :app-id="settingsApp.app_id" />
+            <PermissionPanel :app-id="settingsApp.app_id" :scope="settingsApp.installation || 'system'" />
           </div>
 
           <!-- 数据 -->
