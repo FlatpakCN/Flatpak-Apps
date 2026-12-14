@@ -1,6 +1,7 @@
 <script setup>
 import AppCard from './AppCard.vue';
 import AppCardSkeleton from './AppCardSkeleton.vue';
+import LatticeGrid from './LatticeGrid.vue';
 import { firstCategoryLabel } from '../services/categories.js';
 
 defineProps({
@@ -13,7 +14,7 @@ defineProps({
 <template>
   <div class="catalog-grid-wrap" :aria-busy="loading || undefined">
     <AppCardSkeleton v-if="loading" :count="count" />
-    <div v-else class="app-grid fp-lattice fp-lattice--cells">
+    <LatticeGrid v-else class="app-grid fp-lattice fp-lattice--cells" :items="apps.length">
       <AppCard
         v-for="app in apps"
         :key="app.app_id || app.id"
@@ -26,6 +27,6 @@ defineProps({
         :developer="app.developer_name || ''"
         :category="firstCategoryLabel(app)"
       />
-    </div>
+    </LatticeGrid>
   </div>
 </template>

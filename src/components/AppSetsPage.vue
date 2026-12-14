@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import AppSetCard from './AppSetCard.vue';
 import CatalogSegments from './CatalogSegments.vue';
+import LatticeGrid from './LatticeGrid.vue';
 import { fetchAppCollections } from '../services/api.js';
 import AppIcon from './AppIcon.vue';
 
@@ -57,7 +58,7 @@ watch(sort, load, { immediate: true });
       <RouterLink to="/me?tab=collections" class="btn btn-outline-primary fp-focus">管理我的应用集</RouterLink>
     </div>
 
-    <div v-else class="collection-grid fp-lattice fp-lattice--cells" :aria-busy="loading || undefined">
+    <LatticeGrid v-else class="collection-grid fp-lattice fp-lattice--cells" :items="collections.length" :aria-busy="loading || undefined">
       <template v-if="loading">
         <AppSetCard v-for="item in Math.min(collections.length || 6, 6)" :key="item" class="fp-cell" />
         <span class="visually-hidden" role="status">正在加载应用集</span>
@@ -69,7 +70,7 @@ watch(sort, load, { immediate: true });
         :collection="collection"
         class="fp-cell"
       />
-    </div>
+    </LatticeGrid>
   </div>
 </template>
 

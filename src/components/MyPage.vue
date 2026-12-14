@@ -14,6 +14,7 @@ import AppSetCard from './AppSetCard.vue';
 import CatalogSegments from './CatalogSegments.vue';
 import AppCardSkeleton from './AppCardSkeleton.vue';
 import AppModal from './AppModal.vue';
+import LatticeGrid from './LatticeGrid.vue';
 import { authState, signIn, signOut, accountCenter } from '../services/jumbotron.js';
 import { snackbar } from '../services/toast.js';
 import AppIcon from './AppIcon.vue';
@@ -375,7 +376,7 @@ onMounted(() => {
             </router-link>
           </div>
           <div v-else class="catalog-grid-wrap">
-            <div class="app-grid fp-lattice fp-lattice--cells">
+            <LatticeGrid class="app-grid fp-lattice fp-lattice--cells" :items="favApps.length">
               <AppCard
                 v-for="app in favApps"
                 :key="app.app_id"
@@ -399,7 +400,7 @@ onMounted(() => {
                   </button>
                 </template>
               </AppCard>
-            </div>
+            </LatticeGrid>
           </div>
         </template>
 
@@ -410,7 +411,7 @@ onMounted(() => {
             <p class="mb-0">还没有收藏的应用集</p>
             <p class="small text-body-secondary mb-0">打开别人的应用集页面，点击 ♡ 即可收藏到账户</p>
           </div>
-          <div v-else class="collection-grid fp-lattice fp-lattice--cells">
+          <LatticeGrid v-else class="collection-grid fp-lattice fp-lattice--cells" :items="favCollections.length">
             <AppSetCard
               v-for="collection in favCollections"
               :key="collection.id"
@@ -429,7 +430,7 @@ onMounted(() => {
                 </button>
               </template>
             </AppSetCard>
-          </div>
+          </LatticeGrid>
         </template>
       </template>
     </template>
@@ -473,14 +474,14 @@ onMounted(() => {
           </button>
         </div>
 
-        <div v-else class="collection-grid fp-lattice fp-lattice--cells">
+        <LatticeGrid v-else class="collection-grid fp-lattice fp-lattice--cells" :items="collections.length">
           <AppSetCard
             v-for="collection in collections"
             :key="collection.id"
             :collection="collection"
             class="fp-cell"
           />
-        </div>
+        </LatticeGrid>
       </template>
     </template>
 

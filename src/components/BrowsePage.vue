@@ -6,6 +6,7 @@ import AppSetIcon from './AppSetIcon.vue';
 import CatalogGrid from './CatalogGrid.vue';
 import CatalogSegments from './CatalogSegments.vue';
 import DailyPickCard from './DailyPickCard.vue';
+import LatticeGrid from './LatticeGrid.vue';
 import StoreAppIcon from './StoreAppIcon.vue';
 import { fetchAppCollections, fetchAppOfTheWeek, fetchCollection, fetchDailyPick } from '../services/api.js';
 import { appId, fetchPopularApps, fetchRecommendations, screenshotCandidates, withCatalogMetadata } from '../services/catalog.js';
@@ -373,7 +374,7 @@ onActivated(() => {
           全部应用集 <AppIcon name="arrow-right" aria-hidden="true" />
         </RouterLink>
       </div>
-      <div class="collection-grid fp-lattice fp-lattice--cells" :aria-busy="collectionsLoading || undefined">
+      <LatticeGrid class="collection-grid fp-lattice fp-lattice--cells" :items="collections.length" :aria-busy="collectionsLoading || undefined">
         <template v-if="collectionsLoading">
           <AppSetCard v-for="n in 3" :key="n" class="fp-cell" />
           <span class="visually-hidden" role="status">正在加载应用集</span>
@@ -385,7 +386,7 @@ onActivated(() => {
           :collection="collection"
           class="fp-cell"
         />
-      </div>
+      </LatticeGrid>
     </section>
   </div>
 </template>

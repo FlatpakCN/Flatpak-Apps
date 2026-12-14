@@ -12,6 +12,7 @@ import AppCard from './AppCard.vue';
 import AppCardSkeleton from './AppCardSkeleton.vue';
 import Comments from './Comments.vue';
 import AppModal from './AppModal.vue';
+import LatticeGrid from './LatticeGrid.vue';
 import { authState, signIn } from '../services/jumbotron.js';
 import { snackbar } from '../services/toast.js';
 import { confirm as confirmDialog } from '../services/dialog.js';
@@ -270,7 +271,7 @@ function onLogin() {
         <p v-if="info.isOwner" class="small text-body-secondary mb-0">在应用详情页点击「应用集」即可把应用加进来</p>
       </div>
       <div v-else class="catalog-grid-wrap">
-        <div class="app-grid fp-lattice fp-lattice--cells">
+        <LatticeGrid class="app-grid fp-lattice fp-lattice--cells" :items="apps.length">
           <AppCard
             v-for="app in apps"
             :key="app.app_id"
@@ -295,7 +296,7 @@ function onLogin() {
               </button>
             </template>
           </AppCard>
-        </div>
+        </LatticeGrid>
       </div>
 
       <!-- 应用集评论（与应用评论共用同一套评论系统：游客可读、登录可发表） -->
