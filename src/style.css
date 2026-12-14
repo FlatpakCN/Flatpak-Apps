@@ -5,13 +5,13 @@
    ========================================================================== */
 
 :root {
-  /* 主色：FlatpakCN 品牌蓝，由 services/theme.js 在运行时覆盖 */
-  --app-primary: #00449e;
-  --app-primary-rgb: 0, 68, 158;
+  /* 默认主色由 services/theme.js 在运行时覆盖 */
+  --app-primary: #a44935;
+  --app-primary-rgb: 164, 73, 53;
   --app-primary-contrast: #ffffff;
-  --app-primary-hover: #003c8b;
-  --app-primary-active: #00357b;
-  --app-primary-soft: rgba(0, 68, 158, 0.14);
+  --app-primary-hover: #903f2f;
+  --app-primary-active: #80392b;
+  --app-primary-soft: rgba(164, 73, 53, 0.14);
 
   --app-radius: var(--fp-panel-radius);
   --app-shadow: 0 0 0 1px var(--fp-border);
@@ -35,6 +35,7 @@ body {
 
 #app {
   height: 100vh;
+  height: 100dvh;
 }
 
 /* 页面底色铺在 body 与滚动区上，卡片保持 --bs-body-bg 形成色差 */
@@ -45,6 +46,11 @@ body,
 
 .main-content {
   min-height: 0; /* flex 子项可收缩，保证自身滚动 */
+  scrollbar-color: var(--fp-rule) transparent;
+}
+
+.main-content.is-search-open {
+  overflow: hidden !important;
 }
 
 /* --------------------------------------------------------------------------
@@ -66,16 +72,6 @@ body,
 /* 附加组件的文字色（深色模式在 :root 的暗色覆盖里统一取值） */
 .input-group-text {
   color: var(--app-input-addon-color);
-}
-
-[data-bs-theme='dark'] .page-link {
-  --bs-pagination-color: #adb5bd;
-  --bs-pagination-hover-color: #ffffff;
-  --bs-pagination-border-color: #495057;
-  --bs-pagination-hover-bg: #343a40;
-  --bs-pagination-hover-border-color: #495057;
-  --bs-pagination-disabled-color: #6c757d;
-  --bs-pagination-disabled-border-color: #495057;
 }
 
 .bg-primary {
@@ -111,15 +107,6 @@ body,
 
 .progress {
   --bs-progress-bar-bg: var(--app-primary);
-}
-
-.page-link {
-  --bs-pagination-color: var(--app-primary);
-  --bs-pagination-hover-color: var(--app-primary-hover);
-  --bs-pagination-focus-color: var(--app-primary-hover);
-  --bs-pagination-active-bg: var(--app-primary);
-  --bs-pagination-active-border-color: var(--app-primary);
-  --bs-pagination-focus-box-shadow: 0 0 0 0.25rem rgba(var(--app-primary-rgb), 0.25);
 }
 
 .accordion {

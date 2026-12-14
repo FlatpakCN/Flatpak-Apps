@@ -9,8 +9,8 @@ export const THEME_LIGHT = 'light';
 export const THEME_DARK = 'dark';
 export const THEME_AUTO = 'auto';
 
-/** 默认主色：FlatpakCN 品牌蓝（与 Flatpak-Website 官网保持一致） */
-export const DEFAULT_PRIMARY = '#00449e';
+/** 应用目录默认使用陶土红。用户保存的自选主色仍优先。 */
+export const DEFAULT_PRIMARY = '#a44935';
 
 /** 历史版本的默认主色，读取本地配置时按「未设置」处理，避免旧值覆盖品牌色 */
 export const LEGACY_PRIMARY_COLORS = ['#3f51b5'];

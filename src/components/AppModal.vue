@@ -11,6 +11,7 @@
  *   footer   —— 底部按钮区
  */
 import { ref, watch, onMounted, onBeforeUnmount, onUnmounted, useSlots, useId } from 'vue';
+import AppIcon from './AppIcon.vue';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -115,7 +116,7 @@ onUnmounted(releaseBodyIfIdle);
           <div class="modal-content">
             <div class="modal-header">
               <h5 class="modal-title d-flex align-items-center gap-2 text-break" :id="titleId">
-                <i v-if="icon" :class="['bi', icon]"></i>
+                <AppIcon v-if="icon" :name="icon" />
                 <slot name="headline">{{ headline }}</slot>
               </h5>
               <button

@@ -10,6 +10,7 @@ import { ref, computed, onMounted } from 'vue';
 import { fetchPermissions, resetPermissions, setPermissionOverride } from '../services/runtimeApi.js';
 import { snackbar } from '../services/toast.js';
 import { friendlyErrorMessage } from '../services/errorText.js';
+import AppIcon from './AppIcon.vue';
 
 const props = defineProps({
   appId: { type: String, required: true },
@@ -180,7 +181,7 @@ onMounted(load);
           title="清除全部 override，恢复应用打包时的默认权限"
           @click="doReset"
         >
-          <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>重置权限
+          <AppIcon name="arrow-counterclockwise" class="me-1" aria-hidden="true" />重置权限
         </button>
       </div>
 
@@ -199,10 +200,10 @@ onMounted(load);
             :title="`切换 ${s.key} 访问权限`"
             @click="toggleSocket(s.key)"
           >
-            <i
-              :class="[has(effective.sockets, s.key) ? 'bi-unlock-fill' : 'bi-lock', 'me-1']"
-              aria-hidden="true"
-            ></i>
+            <AppIcon
+              :name="has(effective.sockets, s.key) ? 'bi-unlock-fill' : 'bi-lock'"
+              class="me-1"
+            />
             {{ s.label }}
           </button>
         </div>

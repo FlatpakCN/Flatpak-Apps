@@ -29,11 +29,14 @@ function sanitizeHtml(html) {
 import { isLocalNetworkBlocked } from '../services/errorText.js';
 import AppModal from './AppModal.vue';
 import AppCard from './AppCard.vue';
+import AppCardSkeleton from './AppCardSkeleton.vue';
+import CatalogGrid from './CatalogGrid.vue';
+import StoreAppIcon from './StoreAppIcon.vue';
 import AppSetCard from './AppSetCard.vue';
-import AppListSkeleton from './AppListSkeleton.vue';
 import CodeInput from './CodeInput.vue';
 import Carousel from './Carousel.vue';
 import Comments from './Comments.vue';
+import AppIcon from './AppIcon.vue';
 
 const router = useRouter();
 const route = useRoute();
@@ -263,9 +266,6 @@ async function loadApp() {
   // 不拦截会请求 /appstream/undefined 并污染访问统计
   if (!appId.value) return;
 
-  // 换应用时重置图片加载失败状态
-  iconFailed.value = false;
-
   await fetchDetail(appId.value, 'zh');
 
   // 默认展开第一个有更新说明的版本
@@ -488,22 +488,11 @@ onMounted(() => {
 });
 watch(appId, loadApp);
 
-const resolvedIcon = computed(() => resolveUrl(app.value?.icon || ''));
-
 /** 应用标签（AppStream keywords，已由后端清洗），点击跳转同标签应用列表 */
 const appTags = computed(() => {
   const kw = app.value?.keywords;
   return Array.isArray(kw) ? kw.filter((k) => typeof k === 'string' && k.trim()).slice(0, 12) : [];
 });
-
-/** 应用图标加载失败（URL 看着合法但 404 等），失败后回退到图标占位 */
-const iconFailed = ref(false);
-const showIcon = computed(
-  () =>
-    !iconFailed.value &&
-    !!resolvedIcon.value &&
-    (resolvedIcon.value.startsWith('http') || resolvedIcon.value.startsWith('/')),
-);
 
 /** 有可用地址的截图（保留 appstream 原始结构，尺寸挑选交给轮播组件） */
 const screenshots = computed(() =>
@@ -554,32 +543,20 @@ const licenseLink = computed(() => {
 });
 
 /**
- * 链接区块的按钮列表。
- * 使用 Bootstrap 自带主题色（primary/secondary/success/danger/warning/info），
- * 每类链接一个配色便于区分；没有地址的不渲染。
+ * 链接区块的条目列表：每项一个图标 + 名称，没有地址的不渲染。
  */
 const linkItems = computed(() => {
   const u = urls.value;
   return [
-    { key: 'license', href: licenseLink.value, icon: 'bi-clipboard-check', label: '许可证', buttonClass: 'btn-secondary' },
-    { key: 'homepage', href: u.homepage, icon: 'bi-house', label: '主页', buttonClass: 'btn-primary' },
-    { key: 'help', href: u.help, icon: 'bi-question-circle', label: '帮助', buttonClass: 'btn-info' },
-    { key: 'bugtracker', href: u.bugtracker, icon: 'bi-bug', label: '问题反馈', buttonClass: 'btn-danger' },
-    { key: 'donation', href: u.donation, icon: 'bi-heart', label: '捐赠', buttonClass: 'btn-warning' },
-    { key: 'vcs_browser', href: u.vcs_browser, icon: 'bi-code-slash', label: '源码', buttonClass: 'btn-dark' },
-    { key: 'translate', href: u.translate, icon: 'bi-translate', label: '翻译', buttonClass: 'btn-success' },
+    { key: 'license', href: licenseLink.value, icon: 'bi-clipboard-check', label: '许可证' },
+    { key: 'homepage', href: u.homepage, icon: 'bi-house', label: '主页' },
+    { key: 'help', href: u.help, icon: 'bi-question-circle', label: '帮助' },
+    { key: 'bugtracker', href: u.bugtracker, icon: 'bi-bug', label: '问题反馈' },
+    { key: 'donation', href: u.donation, icon: 'bi-heart', label: '捐赠' },
+    { key: 'vcs_browser', href: u.vcs_browser, icon: 'bi-code-slash', label: '源码' },
+    { key: 'translate', href: u.translate, icon: 'bi-translate', label: '翻译' },
   ].filter((item) => !!item.href);
 });
-
-function goBack() {
-  // 站内有上一页时原路返回（vue-router 把上一页路径记在 history.state.back），
-  // 直接打开详情页（新标签页 / 应用首屏）没有可返回的页面，则回首页
-  if (window.history.state?.back) {
-    router.back();
-  } else {
-    router.push({ name: 'browse' });
-  }
-}
 
 /** 展开的版本历史下标（-1 表示全部收起） */
 const openRelease = ref(-1);
@@ -592,12 +569,13 @@ function setReleaseRef(el, index) {
 }
 
 /**
- * 展开某个版本历史条目，并把视口锚定到该条目。
- * 始终保留一个展开项：点击已展开的那条不做收起。
+ * 切换某个版本历史条目：点击已展开的收起，展开其他条目时自动收起上一条，
+ * 展开后把视口锚定到该条目。
  */
 function expandRelease(index) {
-  if (openRelease.value === index) return;
-  openRelease.value = index;
+  const opening = openRelease.value !== index;
+  openRelease.value = opening ? index : -1;
+  if (!opening) return;
   nextTick(() => {
     releaseItems.value[index]?.scrollIntoView({ block: 'start' });
   });
@@ -739,59 +717,52 @@ async function onRunClick() {
 
 <template>
   <div class="app-detail app-page">
-    <div class="detail-main">
-    <!-- 顶部返回栏 -->
-    <div class="detail-topbar d-flex align-items-center gap-2">
-      <button type="button" class="btn back-btn" aria-label="返回" @click="goBack">
-        <i class="bi bi-arrow-left" aria-hidden="true"></i>
-      </button>
-      <span class="h5 mb-0">应用详情</span>
-    </div>
+    <div class="detail-main" :aria-busy="showSkeleton || undefined">
+    <h2 class="h6 fw-semibold detail-sidebar__title">应用详情</h2>
 
     <!-- 加载中：骨架屏结构与真实内容一一对应 -->
     <template v-if="showSkeleton">
       <!-- 应用信息卡 -->
-      <div class="card info-card">
+      <div class="card info-card info-card--app fp-lattice" aria-hidden="true">
         <div class="card-body d-flex flex-column flex-md-row align-items-stretch align-items-md-center gap-3">
           <div class="d-flex gap-3 align-items-center flex-grow-1 min-w-0">
-            <div class="app-skeleton sk-icon flex-shrink-0"></div>
-            <div class="sk-info flex-grow-1 min-w-0 d-flex flex-column gap-2">
-              <div class="app-skeleton sk-name" style="width: 42%"></div>
-              <div class="app-skeleton sk-summary" style="width: 72%"></div>
+            <StoreAppIcon class="detail-app-icon sk-icon" loading />
+            <div class="flex-grow-1 min-w-0">
+              <div class="app-name sk-title-line"><span class="app-skeleton sk-name"></span></div>
+              <p class="text-body-secondary mb-2">
+                <span class="app-skeleton sk-summary"></span>
+                <span class="sk-summary-next"><span class="app-skeleton sk-summary"></span></span>
+              </p>
               <div class="d-flex flex-wrap gap-2">
-                <div class="app-skeleton sk-badge"></div>
-                <div class="app-skeleton sk-badge"></div>
-                <div class="app-skeleton sk-badge"></div>
+                <span v-for="n in 3" :key="n" class="app-skeleton sk-badge"></span>
               </div>
-              <!-- 标签行占位：与真实标签行同位置，避免加载完成后内容整体下移 -->
-              <div class="d-flex flex-wrap gap-2" aria-hidden="true">
-                <div class="app-skeleton sk-badge" style="width: 4.5rem"></div>
-                <div class="app-skeleton sk-badge" style="width: 5.5rem"></div>
-                <div class="app-skeleton sk-badge" style="width: 3.5rem"></div>
+              <div v-if="loading || !app || appTags.length" class="d-flex flex-wrap gap-2 mt-2">
+                <span v-for="width in ['4.5rem', '5.5rem', '3.5rem']" :key="width" class="app-skeleton sk-badge" :style="{ width }"></span>
               </div>
             </div>
           </div>
 
-          <!-- 操作区：安装按钮 + 手动安装（安装配置在弹窗内） -->
-          <div class="sk-actions flex-shrink-0">
-            <div class="app-skeleton sk-button"></div>
-            <div class="app-skeleton sk-link"></div>
+          <div class="info-card__operations">
+            <div class="app-top-actions">
+              <span v-for="n in 3" :key="n" class="fp-icon-control app-action-icon">
+                <span class="app-skeleton sk-action"></span>
+              </span>
+            </div>
+            <div class="info-card__install">
+              <span v-for="n in 2" :key="n" class="btn">
+                <span class="app-skeleton sk-action"></span>
+              </span>
+            </div>
           </div>
         </div>
       </div>
 
-      <!-- 截图（对应轮播框：图 + 叠加的指示器，无标题） -->
-      <section>
-        <div class="sk-shot-frame">
-          <div class="app-skeleton sk-screenshot"></div>
-          <div class="sk-dots">
-            <div v-for="n in 5" :key="n" class="app-skeleton sk-dot"></div>
-          </div>
-        </div>
-      </section>
+      <div v-if="loading || !app || screenshots.length" class="detail-gallery fp-lattice" aria-hidden="true">
+        <Carousel mode="gallery" :slides="screenshots" :autoplay="false" loading />
+      </div>
 
       <!-- 描述 -->
-      <section class="d-flex flex-column gap-2">
+      <div v-if="loading || !app || app.description" class="d-flex flex-column gap-2" aria-hidden="true">
         <div class="app-skeleton sk-title"></div>
         <div class="d-flex flex-column gap-2">
           <div class="app-skeleton sk-text" style="width: 100%"></div>
@@ -799,45 +770,46 @@ async function onRunClick() {
           <div class="app-skeleton sk-text" style="width: 88%"></div>
           <div class="app-skeleton sk-text" style="width: 64%"></div>
         </div>
-      </section>
+      </div>
 
       <!-- 链接 -->
-      <section class="d-flex flex-column gap-2">
+      <div v-if="loading || !app || linkItems.length" class="d-flex flex-column gap-2" aria-hidden="true">
         <div class="app-skeleton sk-title"></div>
-        <div class="d-flex flex-wrap gap-2">
-          <div v-for="n in 5" :key="n" class="app-skeleton sk-chip"></div>
-        </div>
-      </section>
-
-      <!-- 版本历史（对应手风琴：第一条展开、第二条收起） -->
-      <section class="d-flex flex-column gap-2">
-        <div class="app-skeleton sk-title"></div>
-        <div class="release-accordion">
-          <div class="accordion-item">
-            <div class="sk-release-row">
-              <div class="app-skeleton sk-release-head"></div>
-            </div>
+        <div class="detail-links fp-lattice fp-lattice--cells">
+          <div v-for="n in 5" :key="n" class="detail-link fp-cell">
+            <div class="app-skeleton sk-action"></div>
+            <div class="app-skeleton sk-chip"></div>
+            <div class="app-skeleton sk-arrow"></div>
           </div>
-          <div class="accordion-item">
-            <div class="sk-release-row">
+        </div>
+      </div>
+
+      <!-- 版本历史（对应列表：第一条收起、第二条展开） -->
+      <div v-if="loading || !app || releases.length" class="d-flex flex-column gap-2" aria-hidden="true">
+        <div class="app-skeleton sk-title"></div>
+        <div class="release-list fp-lattice">
+          <div v-for="n in 2" :key="n" class="release-item">
+            <div class="release-head">
               <div class="app-skeleton sk-release-head"></div>
+              <div class="app-skeleton sk-release-date"></div>
+              <div class="app-skeleton sk-arrow"></div>
             </div>
-            <div class="sk-release-body">
+            <div v-if="n === 1" class="release-body sk-release-body">
               <div class="app-skeleton sk-text" style="width: 92%"></div>
               <div class="app-skeleton sk-text" style="width: 68%"></div>
             </div>
           </div>
         </div>
-      </section>
+      </div>
 
-      <span class="visually-hidden">加载中...</span>
+      <span class="visually-hidden" role="status">正在加载应用详情</span>
     </template>
 
     <!-- 404：应用不存在 -->
     <div v-else-if="isNotFound" class="notfound-state text-center py-5">
-      <div class="notfound-card">
+      <div class="notfound-card fp-lattice">
         <div class="notfound-code" aria-hidden="true">404</div>
-        <i class="bi bi-box-seam notfound-icon d-block mb-3" aria-hidden="true"></i>
+        <AppIcon name="box-seam" class="notfound-icon d-block mb-3" aria-hidden="true" />
         <h1 class="h5 mb-2">未找到该应用</h1>
         <p class="text-body-secondary mb-1">
           应用 <code class="notfound-appid">{{ appId }}</code> 可能不存在、已下架，或尚未被收录
@@ -845,10 +817,10 @@ async function onRunClick() {
         <p class="text-body-secondary small mb-4">链接可能有误，也可以搜索类似的应用</p>
         <div class="d-flex justify-content-center gap-2 flex-wrap">
           <button type="button" class="btn btn-primary" @click="goSearch">
-            <i class="bi bi-search me-1" aria-hidden="true"></i>搜索相关应用
+            <AppIcon name="search" class="me-1" aria-hidden="true" />搜索相关应用
           </button>
           <button type="button" class="btn btn-outline-primary" @click="goHome">
-            <i class="bi bi-house me-1" aria-hidden="true"></i>返回首页
+            <AppIcon name="house" class="me-1" aria-hidden="true" />返回首页
           </button>
         </div>
       </div>
@@ -856,7 +828,7 @@ async function onRunClick() {
 
     <!-- 错误 -->
     <div v-else-if="error" class="empty-state text-center py-5">
-      <i class="bi bi-exclamation-circle empty-icon d-block mb-3" aria-hidden="true"></i>
+      <AppIcon name="exclamation-circle" class="empty-icon d-block mb-3" aria-hidden="true" />
       <p>{{ error }}</p>
       <button type="button" class="btn btn-outline-primary" @click="loadApp">重试</button>
     </div>
@@ -864,38 +836,32 @@ async function onRunClick() {
     <!-- 内容 -->
     <template v-else-if="app">
       <!-- 应用信息卡 -->
-      <div class="card info-card">
+      <div class="card info-card info-card--app fp-lattice">
         <div class="card-body d-flex flex-column flex-md-row align-items-stretch align-items-md-center gap-3">
           <div class="d-flex gap-3 align-items-center flex-grow-1 min-w-0">
-            <div class="info-icon flex-shrink-0">
-              <img
-                v-if="showIcon"
-                :src="resolvedIcon"
-                alt=""
-                class="icon-img"
-                @error="iconFailed = true"
-              />
-              <i v-else class="bi bi-box-seam icon-fallback" aria-hidden="true"></i>
-            </div>
+            <StoreAppIcon class="detail-app-icon" :icon="app.icon || app.icons?.[0]?.url || ''" />
             <div class="flex-grow-1 min-w-0">
-              <h1 class="h4 mb-1 app-name">{{ app.name }}</h1>
+              <h1 class="app-name">{{ app.name }}</h1>
               <p class="text-body-secondary mb-2">{{ app.summary }}</p>
               <div class="d-flex flex-wrap gap-2">
-                <span v-if="app.developer_name" class="badge rounded-pill fw-normal text-secondary-emphasis bg-secondary-subtle">
+                <span v-if="isInstalled" class="badge detail-badge detail-badge--installed">
+                  <AppIcon name="check2" aria-hidden="true" /> 已安装
+                </span>
+                <span v-if="app.developer_name" class="badge detail-badge">
                   {{ app.developer_name }}
                 </span>
-                <span v-if="app.project_license" class="badge rounded-pill fw-normal text-secondary-emphasis bg-secondary-subtle">
+                <span v-if="app.project_license" class="badge detail-badge">
                   <a v-if="licenseLink" :href="licenseLink" target="_blank" rel="noopener" class="badge-link">{{ licenseName }}</a>
                   <span v-else>{{ licenseName }}</span>
                 </span>
                 <!-- 管理员推荐（AppStream 元数据 is_recommended） -->
-                <span v-if="app.is_recommended" class="badge rounded-pill fw-normal app-badge-recommended">
-                  <i class="bi bi-star-fill me-1" aria-hidden="true"></i>推荐
+                <span v-if="app.is_recommended" class="badge detail-badge app-badge-recommended">
+                  <AppIcon name="star-fill" class="me-1" aria-hidden="true" />推荐
                 </span>
-                <span v-if="app.is_free_license" class="badge rounded-pill fw-normal text-success-emphasis bg-success-subtle">
+                <span v-if="app.is_free_license" class="badge detail-badge text-success-emphasis">
                   免费开源
                 </span>
-                <span v-if="app.is_mobile_friendly" class="badge rounded-pill fw-normal text-info-emphasis bg-info-subtle">
+                <span v-if="app.is_mobile_friendly" class="badge detail-badge">
                   移动端友好
                 </span>
               </div>
@@ -904,124 +870,138 @@ async function onRunClick() {
                 <router-link
                   v-for="tag in appTags"
                   :key="tag"
-                  class="badge rounded-pill fw-normal app-tag-link"
+                  class="badge detail-badge app-tag-link fp-focus"
                   :to="{ path: '/filter', query: { keyword_tag: tag } }"
                   :title="`查看「${tag}」标签下的应用`"
                 >
-                  <i class="bi bi-tag me-1" aria-hidden="true"></i>{{ tag }}
+                  <AppIcon name="tag" class="me-1" aria-hidden="true" />{{ tag }}
                 </router-link>
               </div>
             </div>
           </div>
 
-          <!-- 已安装：启动 + 卸载 -->
-          <template v-if="connectionOk && isInstalled">
-            <div class="d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2 flex-shrink-0">
+          <div class="info-card__operations">
+            <div class="app-top-actions">
               <button
                 type="button"
-                class="btn btn-outline-primary"
+                class="fp-icon-control fp-focus app-action-icon"
+                :class="{ 'is-fav': isFav }"
+                :title="isFav ? '取消收藏' : '收藏'"
+                :aria-label="isFav ? `取消收藏 ${app.name}` : `收藏 ${app.name}`"
+                @click="onToggleFavorite"
+              >
+                <AppIcon :name="isFav ? 'bi-heart-fill' : 'bi-heart'" />
+              </button>
+              <button
+                type="button"
+                class="fp-icon-control fp-focus app-action-icon"
+                title="添加到应用集"
+                aria-label="添加到应用集"
+                @click="openCollectionDialog"
+              >
+                <AppIcon name="collection" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                class="fp-icon-control fp-focus app-action-icon"
+                title="分享"
+                :aria-label="`分享 ${app.name}`"
+                @click="openShare"
+              >
+                <AppIcon name="share" aria-hidden="true" />
+              </button>
+            </div>
+          <!-- 已安装：启动 + 卸载 + 命令（仅图标，用颜色区分动作） -->
+          <template v-if="connectionOk && isInstalled">
+            <div class="info-card__install">
+              <button
+                type="button"
+                class="btn info-install-run"
+                title="启动"
+                aria-label="启动"
                 :disabled="taskState.running"
                 @click="onRunClick"
               >
-                <i class="bi bi-play-fill me-1" aria-hidden="true"></i>
-                启动
+                <AppIcon name="play-fill" aria-hidden="true" />
               </button>
               <button
                 type="button"
-                class="btn btn-primary"
+                class="btn info-install-main is-uninstall"
+                :title="installLabel"
+                :aria-label="installLabel"
                 :disabled="taskState.running"
                 @click="onInstallClick"
               >
-                <span v-if="taskState.loading" class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
-                {{ installLabel }}
+                <span v-if="taskState.loading" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                <AppIcon name="trash" v-else aria-hidden="true" />
               </button>
               <button
                 type="button"
-                class="btn btn-link text-decoration-none"
+                class="btn info-install-cmd"
+                title="手动安装"
+                aria-label="手动安装"
                 @click="commandDialogOpen = true"
               >
-                手动安装
+                <AppIcon name="terminal" aria-hidden="true" />
               </button>
             </div>
           </template>
 
           <!-- 已连接但未安装：点击安装后在弹窗内选择安装源与范围 -->
           <template v-else-if="connectionOk">
-            <div class="d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2 flex-shrink-0">
+            <div class="info-card__install">
               <!-- 运行时版本 ≥ 0.3.0：一键安装 -->
               <template v-if="installSupported">
                 <button
                   type="button"
-                  class="btn btn-primary"
+                  class="btn info-install-main"
+                  :title="installLabel"
+                  :aria-label="installLabel"
                   :disabled="taskState.running"
                   @click="onInstallClick"
                 >
-                  <span v-if="taskState.loading" class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
-                  {{ installLabel }}
+                  <span v-if="taskState.loading" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                  <AppIcon name="download" v-else aria-hidden="true" />
                 </button>
                 <button
                   type="button"
-                  class="btn btn-link text-decoration-none"
+                  class="btn info-install-cmd"
+                  title="手动安装"
+                  aria-label="手动安装"
                   @click="commandDialogOpen = true"
                 >
-                  手动安装
+                  <AppIcon name="terminal" aria-hidden="true" />
                 </button>
               </template>
               <!-- 低版本运行时（< 0.3.0）：隐藏一键安装，仅手动安装 -->
               <button
                 v-else
                 type="button"
-                class="btn btn-primary"
+                class="btn info-install-cmd"
+                title="手动安装"
+                aria-label="手动安装"
                 @click="commandDialogOpen = true"
               >
-                手动安装
+                <AppIcon name="terminal" aria-hidden="true" />
               </button>
             </div>
           </template>
 
           <!-- 离线：直接按钮，点击打开手动安装对话框 -->
-          <button
-            v-else
-            type="button"
-            class="btn btn-primary flex-shrink-0"
-            :disabled="taskState.running"
-            @click="onInstallClick"
-          >
-            <span v-if="taskState.loading" class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
-            手动安装
-          </button>
+          <div v-else class="info-card__install">
+            <button
+              type="button"
+              class="btn info-install-cmd"
+              title="手动安装"
+              aria-label="手动安装"
+              :disabled="taskState.running"
+              @click="onInstallClick"
+            >
+              <AppIcon name="terminal" aria-hidden="true" />
+            </button>
+          </div>
 
-        <!-- 右上角：收藏 / 应用集 / 分享（纯图标，任何状态下都可用） -->
-        <div class="app-top-actions">
-          <button
-            type="button"
-            class="btn app-action-icon"
-            :class="{ 'is-fav': isFav }"
-            :title="isFav ? '取消收藏' : '收藏'"
-            :aria-label="isFav ? `取消收藏 ${app.name}` : `收藏 ${app.name}`"
-            @click="onToggleFavorite"
-          >
-            <i class="bi" :class="isFav ? 'bi-heart-fill' : 'bi-heart'" aria-hidden="true"></i>
-          </button>
-          <button
-            type="button"
-            class="btn app-action-icon"
-            title="添加到应用集"
-            aria-label="添加到应用集"
-            @click="openCollectionDialog"
-          >
-            <i class="bi bi-collection" aria-hidden="true"></i>
-          </button>
-          <button
-            type="button"
-            class="btn app-action-icon"
-            title="分享"
-            :aria-label="`分享 ${app.name}`"
-            @click="openShare"
-          >
-            <i class="bi bi-share" aria-hidden="true"></i>
-          </button>
-        </div>
+          </div>
         </div>
       </div>
 
@@ -1043,7 +1023,7 @@ async function onRunClick() {
               :disabled="creatingCollection"
               @click="onCreateCollection"
             >
-              <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>新建
+              <AppIcon name="plus-lg" class="me-1" aria-hidden="true" />新建
             </button>
           </div>
 
@@ -1065,7 +1045,11 @@ async function onRunClick() {
               class="collection-picker__row"
               @click="toggleCollectionApp(collection)"
             >
-              <i class="bi me-2" :class="collection.containsApp ? 'bi-check-circle-fill text-success' : 'bi-circle'" aria-hidden="true"></i>
+              <AppIcon
+                class="me-2"
+                :class="collection.containsApp ? 'text-success' : ''"
+                :name="collection.containsApp ? 'bi-check-circle-fill' : 'bi-circle'"
+              />
               <span class="flex-grow-1 text-truncate text-start">{{ collection.name }}</span>
               <span class="text-body-secondary small ms-2 flex-shrink-0">{{ collection.appCount }} 个应用</span>
             </button>
@@ -1075,7 +1059,7 @@ async function onRunClick() {
           <div class="text-center py-3">
             <p class="text-body-secondary small mb-3">登录后即可创建应用集并把应用加入应用集</p>
             <button type="button" class="btn btn-primary btn-sm" @click="loginForCollections">
-              <i class="bi bi-box-arrow-in-right me-1" aria-hidden="true"></i>立即登录
+              <AppIcon name="box-arrow-in-right" class="me-1" aria-hidden="true" />立即登录
             </button>
           </div>
         </template>
@@ -1095,7 +1079,7 @@ async function onRunClick() {
               @focus="$event.target.select()"
             />
             <button type="button" class="btn btn-sm btn-primary text-nowrap flex-shrink-0" @click="copyShareUrl">
-              <i class="bi bi-clipboard me-1" aria-hidden="true"></i>复制
+              <AppIcon name="clipboard" class="me-1" aria-hidden="true" />复制
             </button>
           </div>
           <div class="share-qr mx-auto">
@@ -1141,12 +1125,12 @@ async function onRunClick() {
 
           <!-- 没有 flathub 源：提示先添加国内镜像，但仍允许手动选择现有源 -->
           <div v-if="!hasFlathubSource" class="alert alert-warning small py-2" role="alert">
-            <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
+            <AppIcon name="exclamation-triangle" class="me-1" aria-hidden="true" />
             未找到 flathub 源，相关应用可能无法安装。请先
             <router-link to="/manage/remotes" class="alert-link" @click="installDialogOpen = false">添加国内镜像</router-link>。
           </div>
           <div v-else-if="selectedIsFedora" class="alert alert-warning small py-2" role="alert">
-            <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
+            <AppIcon name="exclamation-triangle" class="me-1" aria-hidden="true" />
             fedora 源速度可能较慢，且不包含大部分 Flathub 应用。
           </div>
 
@@ -1268,8 +1252,8 @@ async function onRunClick() {
       </AppModal>
 
       <!-- 截图：轮播（复用统一轮播组件的 gallery 模式） -->
-      <section v-if="screenshots.length > 0">
-        <Carousel mode="gallery" :slides="screenshots" item-label="截图" />
+      <section v-if="screenshots.length > 0" class="detail-gallery fp-lattice" aria-label="应用截图">
+        <Carousel :key="appId" mode="gallery" :slides="screenshots" :autoplay="false" item-label="截图" />
       </section>
 
       <!-- 描述 -->
@@ -1281,102 +1265,76 @@ async function onRunClick() {
       <!-- 同作者的其他应用：说明底部按开发者检索（排除当前应用） -->
       <section v-if="developerAppsLoading || developerApps.length > 0" class="d-flex flex-column gap-2">
         <h2 class="h6 fw-semibold mb-0">{{ app.developer_name }} 的其他应用</h2>
-        <div v-if="developerAppsLoading" class="d-flex flex-column gap-2">
-          <AppListSkeleton :count="2" compact flat />
-        </div>
-        <div v-else class="row row-cols-1 row-cols-md-2 g-3">
-          <div v-for="dev in developerApps" :key="dev.app_id || dev.id" class="col">
-            <AppCard
-              :icon="dev.icon || ''"
-              :title="dev.name"
-              :desc="dev.summary"
-              :app-id="dev.app_id || dev.id"
-              :recommended="!!dev.is_recommended"
-            />
-          </div>
-        </div>
+        <CatalogGrid :apps="developerApps" :loading="developerAppsLoading" :count="2" />
       </section>
 
       <!-- 相关应用集：包含当前应用的应用集（按累计访问量取前 6，区块为空时隐藏） -->
       <section v-if="relatedCollectionsLoading || relatedCollections.length > 0" class="d-flex flex-column gap-2">
         <h2 class="h6 fw-semibold mb-0">相关应用集</h2>
-        <div v-if="relatedCollectionsLoading" class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3" aria-busy="true">
-          <div v-for="n in 3" :key="n" class="col">
-            <div class="card appset-skel" aria-hidden="true">
-              <div class="card-body d-flex align-items-center gap-3">
-                <div class="app-skeleton appset-skel__icon flex-shrink-0"></div>
-                <div class="flex-grow-1">
-                  <div class="app-skeleton appset-skel__line" style="width: 55%"></div>
-                  <div class="app-skeleton appset-skel__sub mt-1" style="width: 40%"></div>
-                </div>
-              </div>
-            </div>
-          </div>
-          <span class="visually-hidden">加载中...</span>
-        </div>
-        <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
-          <div v-for="collection in relatedCollections" :key="collection.id" class="col">
-            <AppSetCard :collection="collection" />
-          </div>
+        <div class="collection-grid fp-lattice fp-lattice--cells" :aria-busy="relatedCollectionsLoading || undefined">
+          <template v-if="relatedCollectionsLoading">
+            <AppSetCard v-for="n in 3" :key="n" class="fp-cell" />
+          </template>
+          <AppSetCard
+            v-for="collection in relatedCollections"
+            v-else
+            :key="collection.id"
+            :collection="collection"
+            class="fp-cell"
+          />
         </div>
       </section>
 
-      <!-- 链接：按类型使用不同按钮配色，便于快速区分 -->
+      <!-- 链接：与站内列表同款格子，图标 + 名称 + 外链箭头 -->
       <section v-if="linkItems.length" class="d-flex flex-column gap-2">
         <h2 class="h6 fw-semibold mb-0">链接</h2>
-        <div class="d-flex flex-wrap gap-2">
+        <div class="detail-links fp-lattice fp-lattice--cells">
           <a
             v-for="link in linkItems"
             :key="link.key"
             :href="link.href"
             target="_blank"
             rel="noopener"
-            class="btn btn-sm"
-            :class="link.buttonClass"
+            class="detail-link fp-cell fp-focus"
           >
-            <i :class="['bi', link.icon, 'me-1']" aria-hidden="true"></i> {{ link.label }}
+            <AppIcon :name="link.icon" />
+            <span>{{ link.label }}</span>
+            <AppIcon name="arrow-up-right" class="detail-link__arrow" aria-hidden="true" />
           </a>
         </div>
       </section>
 
-      <!-- 版本历史：手风琴，只有带更新说明的版本才可展开 -->
+      <!-- 版本历史：可展开条目带箭头，没有更新说明的条目只展示版本号与日期 -->
       <section v-if="releases.length > 0" class="d-flex flex-column gap-2">
         <h2 class="h6 fw-semibold mb-0">版本历史</h2>
 
-        <div class="accordion release-accordion">
-          <div v-for="(rel, i) in releases" :key="rel.version" class="accordion-item">
-            <template v-if="rel.hasContent">
-              <h3 class="accordion-header">
-                <button
-                  type="button"
-                  class="accordion-button"
-                  :class="{ collapsed: openRelease !== i }"
-                  :aria-expanded="openRelease === i"
-                  @click="expandRelease(i)"
-                >
-                  <span class="fw-semibold">{{ rel.version }}</span>
-                  <span
-                    v-if="rel.type === 'development'"
-                    class="badge rounded-pill text-warning-emphasis bg-warning-subtle ms-2"
-                  >开发版</span>
-                  <span v-if="rel.date" class="text-body-secondary small release-date">{{ rel.date }}</span>
-                </button>
-              </h3>
+        <div class="release-list fp-lattice">
+          <div
+            v-for="(rel, i) in releases"
+            :key="rel.version"
+            :ref="(el) => setReleaseRef(el, i)"
+            class="release-item"
+          >
+            <button
+              v-if="rel.hasContent"
+              type="button"
+              class="release-head fp-focus"
+              :aria-expanded="openRelease === i"
+              @click="expandRelease(i)"
+            >
+              <span class="release-version">{{ rel.version }}</span>
+              <span v-if="rel.type === 'development'" class="release-badge">开发版</span>
+              <span class="release-meta">{{ rel.date }}</span>
+              <AppIcon name="chevron-down" class="release-toggle" :class="{ 'is-open': openRelease === i }" />
+            </button>
 
-              <div class="accordion-collapse collapse" :class="{ show: openRelease === i }">
-                <div class="accordion-body release-desc" v-html="sanitizeHtml(rel.description)"></div>
-              </div>
-            </template>
-
-            <!-- 没有更新说明：只展示版本号与日期，不提供展开 -->
-            <div v-else class="release-static">
-              <span class="fw-semibold">{{ rel.version }}</span>
-              <span
-                v-if="rel.type === 'development'"
-                class="badge rounded-pill text-warning-emphasis bg-warning-subtle"
-              >开发版</span>
-              <span v-if="rel.date" class="text-body-secondary small ms-auto">{{ rel.date }}</span>
+            <div v-else class="release-head">
+              <span class="release-version">{{ rel.version }}</span>
+              <span v-if="rel.type === 'development'" class="release-badge">开发版</span>
+              <span class="release-meta">{{ rel.date }}</span>
             </div>
+
+            <div v-if="rel.hasContent" v-show="openRelease === i" class="release-body" v-html="sanitizeHtml(rel.description)"></div>
           </div>
         </div>
       </section>
@@ -1402,7 +1360,7 @@ async function onRunClick() {
 
       <!-- 运行时版本过低：说明一键安装被隐藏的原因并给出更新入口 -->
       <div v-if="!installSupported" class="alert alert-warning py-2 small" role="alert">
-        <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
+        <AppIcon name="exclamation-triangle" class="me-1" aria-hidden="true" />
         当前 FlatpakCN 服务版本较低{{ runtimeVersionState.version ? `（v${runtimeVersionState.version}）` : '' }}，
         一键安装需要 v{{ MIN_INSTALL_VERSION }} 及以上，已切换为手动安装。
         可<a :href="RUNTIME_REPO_URL" target="_blank" rel="noopener">更新 FlatpakCN 服务</a>后使用一键安装。
@@ -1460,8 +1418,8 @@ async function onRunClick() {
       <!-- 推荐应用：后台「应用集 App 列表管理 → 推荐应用」维护的列表 -->
       <template v-if="recommendedLoading || recommendedApps.length">
         <h2 class="h6 fw-semibold detail-sidebar__title">推荐应用</h2>
-        <div class="detail-sidebar__list">
-          <AppListSkeleton v-if="recommendedLoading" :count="SIDEBAR_APP_COUNT" compact flat />
+        <div class="detail-sidebar__list fp-lattice" :aria-busy="recommendedLoading || undefined">
+          <AppCardSkeleton v-if="recommendedLoading" :count="SIDEBAR_APP_COUNT" compact />
           <AppCard
             v-for="item in recommendedApps"
             v-else
@@ -1481,8 +1439,8 @@ async function onRunClick() {
       >
         热门应用
       </h2>
-      <div class="detail-sidebar__list">
-        <AppListSkeleton v-if="sidebarLoading" :count="SIDEBAR_APP_COUNT" compact flat />
+      <div class="detail-sidebar__list fp-lattice" :aria-busy="sidebarLoading || undefined">
+        <AppCardSkeleton v-if="sidebarLoading" :count="SIDEBAR_APP_COUNT" compact />
         <AppCard
           v-for="item in sidebarApps"
           v-else
@@ -1499,51 +1457,87 @@ async function onRunClick() {
 </template>
 
 <style scoped>
-/* 侧栏标题下边距（窄屏无对齐要求，紧凑一些；宽屏规则在下方媒体查询里覆盖） */
+.app-detail {
+  gap: var(--fp-section-gap);
+}
+
 .detail-sidebar__title {
-  margin-bottom: 0.5rem;
+  margin: 0 0 var(--fp-space-2);
+  font-size: 1rem;
 }
 
 .detail-sidebar__title--sub {
-  margin-top: 1rem;
+  margin-top: var(--fp-space-4);
+}
+
+/* 移动端：主列标题到信息卡的间距与侧栏标题一致（12px） */
+@media (max-width: 767.98px) {
+  .detail-main > .detail-sidebar__title {
+    margin-bottom: calc(-1 * var(--fp-space-2));
+  }
 }
 
 .detail-sidebar__list {
-  /* 按可用宽度自动决定每行卡片数：宽屏侧栏固定 18rem 仍是单列，
-     窄屏侧栏换行到主内容下方后按 16rem 最小列宽自动分成多列。
-     min(16rem, 100%) 兜底极窄视口，避免最小列宽超出容器。 */
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
-  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
 }
 
-/* 左列：返回栏 + 全部详情内容，纵向排列并保持原来的间距 */
+.detail-sidebar__list :deep(.card) {
+  border: 0;
+  border-inline-end: 1px solid var(--fp-border);
+  border-block-end: 1px solid var(--fp-border);
+  border-radius: 0;
+  box-shadow: none;
+}
+
 .detail-main {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
   min-width: 0;
-  gap: 1rem;
+  gap: var(--fp-space-4);
 }
 
-/* 宽屏：主内容与右侧侧栏并排。
-   返回栏放在左列内，侧栏标题自然与「应用详情」处于同一行 */
+.detail-main > section > h2 {
+  font-size: 1.0625rem;
+}
+
+/* 截图轮播与上方信息卡片贴合 */
+.detail-gallery {
+  margin-block-start: calc(-1 * var(--fp-space-4));
+}
+
+/* 线条由 lattice 统一绘制（四边外延出角），去掉轮播自带的边框与圆角；
+   卡片内上下各留 4px 间距，不贴线 */
+.detail-gallery :deep(.carousel--gallery) {
+  border: 0;
+  border-radius: 0;
+  padding-block: 4px;
+}
+
+/* 与上方卡片共用一条分隔线：去掉截图区自己的顶边线，避免两条线叠成 2px */
+.detail-gallery::after {
+  background-size:
+    0 1px,
+    calc(100% + 2 * var(--fp-cell-overhang)) 1px,
+    1px calc(100% + 2 * var(--fp-cell-overhang)),
+    1px calc(100% + 2 * var(--fp-cell-overhang));
+}
+
 @media (min-width: 992px) {
   .app-detail {
     flex-direction: row;
     align-items: flex-start;
+    gap: clamp(1.5rem, 3vw, 2.75rem);
   }
 
   .detail-sidebar {
-    flex: 0 0 18rem;
+    flex: 0 0 clamp(14rem, 23vw, 18rem);
   }
 
-  /* 两个板块标题行高统一（都等于返回按钮高度），
-     首个标题因此与「应用详情」中心对齐；下边距 = 主内容各区块间距，
-     使紧随其后的列表首行与信息卡顶边齐平 */
   .detail-sidebar > .detail-sidebar__title {
-    line-height: 2.25rem;
-    margin-bottom: 1rem;
+    line-height: 2.125rem;
+    margin-bottom: var(--fp-space-4);
   }
 }
 
@@ -1551,136 +1545,84 @@ async function onRunClick() {
   min-width: 0;
 }
 
-/* 返回按钮：圆形、默认无边框，悬浮/按下用背景色体现 */
-.back-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  color: var(--bs-body-color);
-  background-color: transparent;
-}
-
-.back-btn:hover {
-  background-color: var(--bs-secondary-bg);
-}
-
-.back-btn:active {
-  /* 按下比悬浮更深一档 */
-  background-color: var(--bs-border-color);
-  color: var(--bs-body-color);
-}
-
-.back-btn:focus-visible {
-  outline: none;
-  background-color: var(--bs-secondary-bg);
-  box-shadow: 0 0 0 0.25rem rgba(var(--app-primary-rgb), 0.25);
-}
-
-/* ===== 详情页骨架屏：尺寸与真实元素对齐，切换时不产生位移 ===== */.sk-icon {
-  width: 4rem;
-  height: 4rem;
+.detail-app-icon.sk-icon {
   border-radius: 1rem;
 }
 
-/* 名称 + 摘要 + 徽标 + 标签行，与带标签的真实文本块等高（约 113px），避免卡片高度突变 */
-.sk-info {
-  min-height: 7.125rem;
+.sk-title-line {
+  line-height: 1.2;
+}
+
+.sk-name,
+.sk-summary {
+  display: inline-block;
+  vertical-align: middle;
 }
 
 .sk-name {
+  width: min(62%, 13rem);
   height: 1.5rem;
 }
 
 .sk-summary {
+  width: min(80%, 22rem);
   height: 0.875rem;
+}
+
+.sk-summary-next {
+  display: none;
+}
+
+@media (max-width: 479.98px) {
+  .sk-summary-next {
+    display: block;
+  }
+
+  .sk-summary-next > .sk-summary {
+    width: 52%;
+  }
 }
 
 .sk-badge {
   width: 3.5rem;
-  height: 1.25rem;
+  height: 1.4rem;
   border-radius: 50rem;
 }
 
-/* 操作区：与真实按钮组同尺寸 */
-.sk-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
+.sk-action {
+  width: 0.875rem;
+  height: 0.875rem;
 }
 
-.sk-button {
-  width: 100%;
-  height: 2.375rem;
-  border-radius: 0.375rem;
-}
-
-.sk-link {
-  width: 100%;
-  height: 2.25rem;
-  border-radius: 0.375rem;
-}
-
-/* 区块标题（对应 h2.h6） */
 .sk-title {
   width: 3.5rem;
   height: 1.125rem;
-}
-
-.sk-screenshot {
-  width: 100%;
-  height: 360px;
-}
-
-/* 截图轮播的指示器：与真实轮播一样叠在图片底部居中 */
-.sk-shot-frame {
-  position: relative;
-}
-
-.sk-dots {
-  position: absolute;
-  bottom: 0.625rem;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  gap: 0.375rem;
-  padding: 0.25rem 0.5rem;
-  border-radius: 50rem;
-  background: rgba(0, 0, 0, 0.32);
-}
-
-.sk-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
 }
 
 .sk-text {
   height: 0.875rem;
 }
 
-/* 链接按钮（btn-sm） */
 .sk-chip {
-  width: 5rem;
-  height: 1.9375rem;
-  border-radius: 0.375rem;
+  width: 4.5rem;
+  height: 0.875rem;
+  border-radius: 2px;
 }
 
-/* 版本历史条目（骨架）：对齐手风琴的标题行 / 内容区 */
-.sk-release-row {
-  padding: 0.625rem 0.875rem;
+.sk-arrow {
+  width: 0.625rem;
+  height: 0.625rem;
+}
+
+.detail-link > .sk-arrow,
+.sk-release-date {
+  margin-inline-start: auto;
 }
 
 .sk-release-body {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  padding: 0.75rem 0.875rem;
-  border-top: 1px solid var(--bs-accordion-border-color);
 }
 
 .sk-release-head {
@@ -1688,26 +1630,9 @@ async function onRunClick() {
   height: 1rem;
 }
 
-@media (min-width: 768px) {
-  /* 桌面端操作区为横排：仓库下拉 + 安装按钮 + 手动安装 */
-  .sk-actions {
-    flex-direction: row;
-    align-items: center;
-  }
-
-  .sk-button {
-    width: 4.5rem;
-  }
-
-  .sk-link {
-    width: 4rem;
-  }
-}
-
-@media (max-width: 600px) {
-  .sk-screenshot {
-    height: 50vw;
-  }
+.sk-release-date {
+  width: 4.25rem;
+  height: 0.75rem;
 }
 
 .empty-state {
@@ -1724,16 +1649,13 @@ async function onRunClick() {
   max-width: 560px;
   margin: 0 auto;
   padding: 3rem 1.5rem;
-  border-radius: var(--app-radius);
-  box-shadow: var(--app-shadow);
 }
 .notfound-code {
   font-size: clamp(3.5rem, 14vw, 5.5rem);
   font-weight: 800;
   line-height: 1;
   letter-spacing: 0.08em;
-  color: var(--bs-primary);
-  opacity: 0.22;
+  color: var(--fp-accent);
 }
 .notfound-icon {
   font-size: 2.5rem;
@@ -1748,101 +1670,232 @@ async function onRunClick() {
   word-break: break-all;
 }
 
-/* 顶部信息卡：边框、阴影与圆角同 AppCard 保持一致（AppCard 已去边框） */
 .info-card {
   border: 0;
-  border-radius: var(--app-radius);
-  box-shadow: var(--app-shadow);
-  /* 右上角纯图标操作区的定位基准 */
-  position: relative;
+  border-radius: 0;
 }
 
-/* 相关应用集加载骨架：与应用集卡片同构 */
-.appset-skel {
-  border: 0;
-  border-radius: var(--app-radius);
-  box-shadow: var(--app-shadow);
+.info-card .card-body {
+  padding: clamp(1.125rem, 2.4vw, 1.875rem);
 }
 
-.appset-skel__icon {
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: 0.5rem;
+/* PC：收藏 / 应用集 / 分享贴卡片右侧，纵向三等分，每个按钮占卡片高度的 1/3 */
+@media (min-width: 768px) {
+  .info-card--app {
+    position: relative;
+  }
+
+  /* 主列标题与右侧「推荐应用」标题同高、同步上移，
+     让标题文字顶部与其他页一致；卡片间距统一为 space-4（与推荐应用一致） */
+  .detail-main > .detail-sidebar__title,
+  .detail-sidebar > .detail-sidebar__title:first-child {
+    line-height: 2.125rem;
+    margin-top: -0.625rem;
+  }
+
+  .detail-main > .detail-sidebar__title {
+    margin-bottom: 0;
+  }
+
+  /* 右侧给两列操作条让出宽度，正文不被压住 */
+  .info-card--app .card-body {
+    padding-right: calc(2.75rem + 2.75rem + clamp(1.125rem, 2.4vw, 1.875rem));
+  }
+
+  .info-card--app .app-top-actions {
+    position: absolute;
+    inset-block: 0;
+    right: 0;
+    width: 2.75rem;
+    flex-direction: column;
+    gap: 0;
+    border-left: 1px solid var(--fp-guide);
+  }
+
+  .info-card--app .app-top-actions .app-action-icon {
+    flex: 1 1 0;
+    width: 100%;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .info-card--app .app-top-actions .app-action-icon + .app-action-icon {
+    border-top: 1px solid var(--fp-guide);
+  }
+
+  /* 启动 / 卸载 / 命令：紧贴图标条左侧，纵向等分（3 个各 1/3，2 个各 1/2） */
+  .info-card--app .info-card__install {
+    position: absolute;
+    inset-block: 0;
+    right: 2.75rem;
+    width: 2.75rem;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 0;
+    border-left: 1px solid var(--fp-guide);
+  }
+
+  .info-card--app .info-card__install > .btn {
+    flex: 1 1 0;
+    width: 100%;
+    min-height: 0;
+  }
+
+  .info-card--app .info-card__install > .btn + .btn {
+    border-top: 1px solid var(--fp-guide);
+  }
 }
 
-.appset-skel__line {
-  height: 0.9rem;
+/* 移动端：应用信息下方通栏横向三等分，每个按钮占 1/3 宽度 */
+@media (max-width: 767.98px) {
+  .info-card--app .app-top-actions {
+    width: auto;
+    align-self: stretch;
+    gap: 0;
+    /* 抵消卡片内边距，让按钮条与卡片左右边缘对齐 */
+    margin-inline: calc(-1 * clamp(1.125rem, 2.4vw, 1.875rem));
+    border-top: 1px solid var(--fp-guide);
+    border-bottom: 1px solid var(--fp-guide);
+  }
+
+  .info-card--app .app-top-actions .app-action-icon {
+    flex: 1 1 0;
+    width: auto;
+    min-height: 2.75rem;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .info-card--app .app-top-actions .app-action-icon + .app-action-icon {
+    border-left: 1px solid var(--fp-guide);
+  }
+
+  /* 安装操作组：紧接上方按钮条，同款分段样式（3 个按钮各 1/3，2 个时各 1/2） */
+  .info-card--app .info-card__operations {
+    gap: 0;
+  }
+
+  .info-card--app .info-card__install {
+    align-self: stretch;
+    width: auto;
+    flex-wrap: nowrap;
+    gap: 0;
+    margin-inline: calc(-1 * clamp(1.125rem, 2.4vw, 1.875rem));
+    border-bottom: 1px solid var(--fp-guide);
+  }
+
+  .info-card--app .info-card__install > .btn {
+    flex: 1 1 0;
+    min-height: 2.75rem;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .info-card--app .info-card__install > .btn + .btn {
+    border-left: 1px solid var(--fp-guide);
+  }
 }
 
-.appset-skel__sub {
-  height: 0.75rem;
+.info-card__operations {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: end;
+  gap: var(--fp-space-2);
 }
 
-/* 右上角操作区：收藏 / 应用集 / 分享，纯图标无边框 */
-.app-top-actions {
-  position: absolute;
-  top: 0.375rem;
-  right: 0.5rem;
-  z-index: 2;
+/* 安装操作组：PC 端保持按钮原样，允许换行 */
+.info-card__install {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* 卡片右侧 7 个图标按钮（收藏/应用集/分享 + 启动/安装·卸载/命令）统一为纯图标：
+   无背景无边框，悬停与按下给同一套底色反馈，只用图标颜色区分动作 */
+.info-card--app .info-card__install > .btn {
   display: flex;
   align-items: center;
-  gap: 0;
-}
-
-.app-top-actions .app-action-icon {
-  width: 2rem;
-  height: 2rem;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--bs-secondary-color);
-  font-size: 0.9375rem;
-  transition: background-color 0.15s ease-in-out, color 0.15s ease-in-out;
-}
-
-.app-top-actions .app-action-icon:hover {
-  background: var(--bs-secondary-bg);
-  color: var(--bs-body-color);
-}
-
-.app-top-actions .app-action-icon:active {
-  background: var(--bs-border-color);
-  color: var(--bs-body-color);
-}
-
-.app-top-actions .app-action-icon:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 0.25rem rgba(var(--app-primary-rgb), 0.25);
-}
-
-/* 应用名称：给右上角按钮留位，长名称提前换行 */
-.app-name {
-  padding-right: 8.25rem;
-}
-
-/* 收藏 / 分享图标按钮 */
-.app-action-icon {
-  width: 2.5rem;
-  height: 2.5rem;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
   justify-content: center;
-  font-size: 1.05rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  line-height: 1;
+}
+
+.info-card--app .app-top-actions .app-action-icon:hover,
+.info-card--app .app-top-actions .app-action-icon:focus-visible,
+.info-card--app .info-card__install > .btn:hover,
+.info-card--app .info-card__install > .btn:focus-visible {
+  background: var(--fp-tint);
+}
+
+/* 收藏 / 应用集 / 分享悬停时保持图标本色，只变底色，与安装按钮一致 */
+.info-card--app .app-top-actions .app-action-icon:hover,
+.info-card--app .app-top-actions .app-action-icon:focus-visible {
+  color: var(--fp-ink);
+}
+
+.info-card--app .app-top-actions .app-action-icon:active,
+.info-card--app .info-card__install > .btn:active {
+  background: var(--fp-pressed);
+}
+
+.info-card--app .app-top-actions .app-action-icon .app-icon,
+.info-card--app .info-card__install > .btn .app-icon {
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+/* 启动 / 安装绿、卸载红、命令灰 */
+.info-card--app .info-install-run .app-icon { color: var(--fp-success); }
+.info-card--app .info-install-main .app-icon { color: var(--fp-success); }
+.info-card--app .info-install-main.is-uninstall .app-icon { color: var(--fp-danger); }
+.info-card--app .info-install-cmd .app-icon { color: var(--fp-muted); }
+
+.detail-app-icon {
+  --store-icon-size: clamp(3.75rem, 7vw, 5.25rem);
+  --store-icon-placeholder: 1.875rem;
+}
+
+.detail-badge {
+  border: 1px solid var(--fp-border);
+  border-radius: var(--fp-control-radius);
+  color: var(--fp-muted);
+  background: var(--fp-canvas);
+  font-weight: 500;
+}
+
+.detail-badge--installed {
+  color: var(--fp-success);
+}
+
+@media (max-width: 767.98px) {
+  .info-card__operations {
+    align-items: flex-start;
+  }
+}
+
+.app-top-actions {
+  display: flex;
+  gap: var(--fp-space-1);
 }
 
 .app-action-icon.is-fav {
-  color: #e6397e;
+  color: var(--fp-accent);
+  background: var(--fp-tint);
 }
 
-.app-top-actions .app-action-icon.is-fav:hover {
-  color: #e6397e;
-  background: rgba(230, 57, 126, 0.08);
-}
-
-.app-action-icon.is-fav:hover {
-  color: #e6397e;
+.app-name {
+  margin: 0 0 var(--fp-space-1);
+  font-size: var(--fp-title-size);
+  font-weight: 720;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
 }
 
 /* 应用集选择列表 */
@@ -1890,29 +1943,6 @@ async function onRunClick() {
   color: var(--bs-secondary-color);
 }
 
-.info-icon {
-  width: 4rem;
-  height: 4rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  /* 用次级底色：图标加载失败时占位图标也能看出是一个方框 */
-  background: var(--bs-secondary-bg);
-  border-radius: 1rem;
-  overflow: hidden;
-}
-
-.icon-img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.icon-fallback {
-  font-size: 2rem;
-  color: var(--bs-secondary-color);
-}
-
 .badge-link {
   color: inherit;
   text-decoration: none;
@@ -1944,63 +1974,124 @@ async function onRunClick() {
   margin-bottom: 0.25rem;
 }
 
-/* 版本历史：手风琴。圆角用 Bootstrap 默认值：外圆角（--bs-accordion-border-radius）
-   与按钮内圆角（--bs-accordion-inner-border-radius）是一对变量，只调大外圆角会让
-   按钮的不透明背景盖住四个角的边框。 */
-.release-accordion {
-  --bs-accordion-btn-padding-y: 0.625rem;
-  --bs-accordion-btn-padding-x: 0.875rem;
-  --bs-accordion-body-padding-y: 0.75rem;
-  --bs-accordion-body-padding-x: 0.875rem;
+/* 链接：与站内列表同款格子 */
+.detail-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(11rem, 100%), 1fr));
 }
 
-/* 日期靠右占满剩余空间，箭头固定间距跟在后面 */
-.release-accordion .accordion-button::after {
-  margin-left: 0.75rem;
-}
-
-.release-date {
-  margin-left: auto;
-}
-
-/* 没有更新说明的条目：与可展开项同高同底色，只是不带箭头、不可点击 */
-.release-static {
+.detail-link {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.625rem 0.875rem;
-  color: var(--bs-accordion-btn-color);
-  background-color: var(--bs-accordion-btn-bg);
+  gap: var(--fp-space-2);
+  min-height: 2.625rem;
+  padding: 0.4rem 0.875rem;
+  color: var(--fp-ink);
+  font-size: 0.875rem;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color var(--fp-motion);
 }
 
-.release-desc {
-  font-size: 0.8rem;
+.detail-link > .app-icon:first-child {
+  color: var(--fp-accent);
+  font-size: 0.9375rem;
+}
+
+.detail-link__arrow {
+  margin-inline-start: auto;
+  color: var(--fp-muted);
+  font-size: 0.625rem;
+}
+
+a.detail-link:hover {
+  background: var(--fp-tint);
+}
+
+.detail-link:focus-visible {
+  outline-offset: -2px;
+}
+
+/* 版本历史：列表条目，行间一条分隔线 */
+.release-item + .release-item {
+  border-top: 1px solid var(--fp-guide);
+}
+
+.release-head {
+  display: flex;
+  align-items: center;
+  gap: var(--fp-space-2);
+  width: 100%;
+  min-height: 2.625rem;
+  padding: 0.4rem 0.875rem;
+  border: 0;
+  background: transparent;
+  color: var(--fp-ink);
+  font-size: 0.875rem;
+  text-align: start;
+  transition: background-color var(--fp-motion);
+}
+
+button.release-head:hover {
+  background: var(--fp-tint);
+}
+
+.release-head:focus-visible {
+  outline-offset: -2px;
+}
+
+.release-version {
+  font-weight: 650;
+}
+
+.release-badge {
+  padding: 0.0625rem 0.375rem;
+  border-radius: var(--fp-control-radius);
+  background: var(--fp-tint);
+  color: var(--fp-accent);
+  font-size: 0.6875rem;
+  line-height: 1.4;
+}
+
+/* 日期靠右，箭头固定跟在后面 */
+.release-meta {
+  margin-inline-start: auto;
+  color: var(--fp-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.release-toggle {
+  color: var(--fp-muted);
+  font-size: 0.75rem;
+  transition: transform var(--fp-motion);
+}
+
+.release-toggle.is-open {
+  transform: rotate(180deg);
+}
+
+.release-body {
+  padding: 0 0.875rem 0.75rem;
   color: var(--bs-secondary-color);
+  font-size: 0.8rem;
   line-height: 1.5;
 }
 
-.release-desc :deep(ul) {
+.release-body :deep(ul) {
   margin: 0.25rem 0 0 0;
   padding-left: 1rem;
 }
 
-.release-desc :deep(p:last-child) {
+.release-body :deep(p:last-child) {
   margin-bottom: 0;
 }
 </style>
 
 <style scoped>
-/* 管理员推荐徽标：明暗主题各配色 */
 .app-badge-recommended {
-  color: #855808;
-  background: #fff3cd;
-  border: 1px solid #ffe08a;
-}
-
-[data-bs-theme='dark'] .app-badge-recommended {
-  color: #ffe08a;
-  background: rgba(255, 193, 7, 0.14);
-  border-color: rgba(255, 193, 7, 0.35);
+  color: var(--fp-accent);
+  background: var(--fp-tint);
 }
 
 /* 可点击标签：静态观感与普通徽标一致，hover 提示可点击 */
@@ -2014,8 +2105,8 @@ async function onRunClick() {
 
 .app-tag-link:hover,
 .app-tag-link:focus {
-  color: var(--bs-primary);
-  border-color: var(--bs-primary);
+  color: var(--fp-accent);
+  border-color: var(--fp-rule);
   text-decoration: none;
 }
 </style>

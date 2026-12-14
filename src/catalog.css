@@ -1,0 +1,279 @@
+.fp-shell {
+  width: min(var(--fp-shell-max), calc(100% - 2 * var(--fp-gutter)));
+  margin-inline: auto;
+}
+
+.fp-page-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: var(--fp-space-2) var(--fp-space-4);
+  padding-bottom: var(--fp-space-4);
+  border-bottom: 1px solid var(--fp-border);
+}
+
+.fp-page-head h1 {
+  margin: 0;
+  color: var(--fp-ink);
+  font-size: var(--fp-title-size);
+  font-weight: var(--fp-heading-weight);
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+}
+
+.fp-page-head p {
+  max-width: 40rem;
+  margin: var(--fp-space-1) 0 0;
+  color: var(--fp-muted);
+  font-size: 0.9375rem;
+}
+
+.fp-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fp-space-1) var(--fp-space-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--fp-space-2);
+}
+
+/* PC：分区小标题到内容的间距与页面标题一致（24px） */
+@media (min-width: 768px) {
+  .fp-section-head {
+    margin-bottom: var(--fp-space-4);
+  }
+}
+
+.fp-section-head h2 {
+  margin: 0;
+  color: var(--fp-ink);
+  font-size: 1.1875rem;
+  font-weight: 680;
+  letter-spacing: -0.025em;
+}
+
+.fp-section-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fp-space-1);
+  min-height: 2.125rem;
+  padding-block: 0.25rem;
+  color: var(--fp-muted);
+  font-size: 0.8125rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.fp-section-link:hover {
+  color: var(--fp-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+
+.fp-key {
+  color: var(--fp-muted);
+  background: var(--fp-canvas);
+  border: 1px solid var(--fp-border);
+  border-radius: 3px;
+  padding: 0.125rem 0.35rem;
+  font-size: 0.6875rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.fp-icon-control,
+.fp-key-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--fp-space-1);
+  min-height: 2.25rem;
+  border: 1px solid var(--fp-rule);
+  border-radius: var(--fp-control-radius);
+  padding: 0.3rem 0.7rem;
+  color: var(--fp-ink);
+  background: var(--fp-surface);
+  text-decoration: none;
+  transition: background-color var(--fp-motion), color var(--fp-motion);
+}
+
+.fp-icon-control {
+  width: 2.25rem;
+  padding-inline: 0;
+}
+
+:is(.fp-icon-control, .fp-key-button):hover {
+  background: var(--fp-tint);
+  color: var(--fp-accent);
+}
+
+:is(.fp-icon-control, .fp-key-button):active {
+  background: var(--fp-pressed);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--fp-ink) 16%, transparent);
+}
+
+/* One rule per shared edge. The outside lines run past each corner. */
+.fp-lattice {
+  --fp-cell-line: var(--fp-border);
+  --fp-cell-overhang: var(--fp-overhang);
+  position: relative;
+  isolation: isolate;
+  background: var(--fp-surface);
+}
+
+.fp-lattice::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--fp-cell-overhang));
+  padding: var(--fp-cell-overhang);
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--fp-cell-line), var(--fp-cell-line)) center top / 100% 1px,
+    linear-gradient(var(--fp-cell-line), var(--fp-cell-line)) center bottom / 100% 1px,
+    linear-gradient(var(--fp-cell-line), var(--fp-cell-line)) left center / 1px 100%,
+    linear-gradient(var(--fp-cell-line), var(--fp-cell-line)) right center / 1px 100%;
+  background-repeat: no-repeat;
+  background-origin: content-box;
+  background-size:
+    calc(100% + 2 * var(--fp-cell-overhang)) 1px,
+    calc(100% + 2 * var(--fp-cell-overhang)) 1px,
+    1px calc(100% + 2 * var(--fp-cell-overhang)),
+    1px calc(100% + 2 * var(--fp-cell-overhang));
+}
+
+.fp-lattice--cells > .fp-cell {
+  position: relative;
+  min-width: 0;
+}
+
+.fp-lattice--cells > .fp-cell::before,
+.fp-lattice--cells > .fp-cell::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  background: var(--fp-cell-line);
+  pointer-events: none;
+}
+
+.collection-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* 栅格内去掉卡片自身边框与圆角，线条由 lattice 统一绘制（权重需高于组件内样式） */
+.collection-grid > .fp-cell.appset-card {
+  border: 0;
+  border-radius: 0;
+}
+
+.collection-grid > .fp-cell:focus-visible {
+  outline-offset: -3px;
+}
+
+.fp-lattice--cells > .fp-cell::before {
+  inset: calc(-1 * var(--fp-cell-overhang)) 0 calc(-1 * var(--fp-cell-overhang)) auto;
+  width: 1px;
+}
+
+.fp-lattice--cells > .fp-cell::after {
+  inset: auto calc(-1 * var(--fp-cell-overhang)) 0;
+  height: 1px;
+}
+
+.catalog-grid-wrap {
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.app-grid {
+  --app-grid-cols: 1;
+  display: grid;
+  grid-template-columns: repeat(var(--app-grid-cols), minmax(0, 1fr));
+}
+
+@container (min-width: 36rem) {
+  .app-grid {
+    --app-grid-cols: 2;
+  }
+}
+
+@container (min-width: 59rem) {
+  .app-grid {
+    --app-grid-cols: 3;
+  }
+}
+
+.app-grid > .fp-cell,
+.app-grid .card.app-card {
+  border: 0;
+  border-radius: 0;
+}
+
+.catalog-count-skeleton {
+  display: inline-block;
+  width: 4.5rem;
+  height: 0.625rem;
+  vertical-align: middle;
+}
+
+.fp-empty {
+  padding: clamp(2rem, 5vw, 4rem) var(--fp-space-4);
+  text-align: center;
+  color: var(--fp-muted);
+  overflow-wrap: anywhere;
+}
+
+.fp-empty > .app-icon {
+  display: inline-flex;
+  margin-bottom: var(--fp-space-2);
+  color: var(--fp-accent);
+  font-size: 1.5rem;
+}
+
+.fp-empty h2,
+.fp-empty h3,
+.fp-empty p {
+  margin: 0;
+}
+
+.fp-empty :is(h2, h3) {
+  margin-bottom: var(--fp-space-1);
+  color: var(--fp-ink);
+  font-size: 1.125rem;
+  font-weight: 650;
+}
+
+.fp-empty .btn {
+  margin-top: var(--fp-space-3);
+}
+
+@media (max-width: 575.98px) {
+  .fp-page-head {
+    align-items: start;
+  }
+}
+
+/* 移动端：页头到首个卡片的间距统一为 12px，与详情侧栏标题一致 */
+@media (max-width: 767.98px) {
+  .my-page > .fp-page-head,
+  .app-sets-page > .fp-page-head,
+  .manage-page > .fp-page-head,
+  .collection-page > .fp-page-head,
+  .store-search > .fp-page-head {
+    margin-bottom: calc(-1 * var(--fp-space-2));
+  }
+}
+
+@media (max-width: 991.98px) {
+  .collection-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 575.98px) {
+  .collection-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

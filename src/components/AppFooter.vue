@@ -1,10 +1,13 @@
 <script setup>
+import AppIcon from './AppIcon.vue';
 // 页脚按「发现应用 / 帮助与资源」两组收敛；安装、关于等帮助入口统一指向主站。
 const groups = [
   {
     title: '发现应用',
     links: [
       { label: '浏览应用', to: '/' },
+      { label: '应用分类', to: '/filter/all' },
+      { label: '搜索应用', to: '/search' },
       { label: '应用集', to: '/collections' },
     ],
   },
@@ -35,7 +38,7 @@ const beian = {
 
 <template>
   <footer class="fp-footer app-footer">
-    <div class="container-xl">
+    <div class="fp-shell">
       <div class="fp-footer__main row g-4">
         <div class="col-12 col-lg-4">
           <RouterLink to="/" class="fp-footer__brand d-inline-flex align-items-center gap-2 fw-bold fs-5 fp-focus">
@@ -63,7 +66,7 @@ const beian = {
                 :rel="link.external ? 'noopener' : undefined"
                 class="fp-footer__link fp-focus"
               >
-                {{ link.label }}<i v-if="link.external" class="bi bi-arrow-up-right ms-1" aria-hidden="true"></i>
+                {{ link.label }}<AppIcon name="arrow-up-right" v-if="link.external" class="ms-1" aria-hidden="true" />
               </a>
             </li>
           </ul>
@@ -96,7 +99,7 @@ const beian = {
 
 @media (max-width: 767.98px) {
   .app-footer {
-    padding-bottom: var(--app-bottom-nav-height);
+    padding-bottom: calc(var(--app-bottom-nav-height) + env(safe-area-inset-bottom, 0px));
   }
 }
 </style>

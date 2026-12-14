@@ -12,6 +12,7 @@ import { fetchInstalledList, runApp } from '../services/runtimeApi.js';
 import { useRuntimeStatus } from '../services/runtimeStatus.js';
 import { resolveUrl } from '../services/config.js';
 import { snackbar } from '../services/toast.js';
+import AppIcon from './AppIcon.vue';
 
 const router = useRouter();
 const runtimeStatus = useRuntimeStatus();
@@ -19,6 +20,7 @@ const runtimeStatus = useRuntimeStatus();
 const open = ref(false);
 const query = ref('');
 const inputRef = ref(null);
+const panelRef = ref(null);
 const listRef = ref(null);
 const results = ref([]);
 const collectionResults = ref([]);
@@ -85,15 +87,15 @@ const rows = computed(() => {
 watch(query, (val) => {
   highlightIndex.value = 0;
   clearTimeout(searchTimer);
+  const seq = ++searchSeq;
   const kw = val.trim();
+  results.value = [];
+  collectionResults.value = [];
   if (!kw) {
-    results.value = [];
-    collectionResults.value = [];
     searching.value = false;
     return;
   }
   searching.value = true;
-  const seq = ++searchSeq;
   searchTimer = setTimeout(async () => {
     const [appsRes, collectionsRes] = await Promise.allSettled([
       fetchSearch({ keyword: kw, page: 1, pageSize: 8 }),
@@ -110,10 +112,8 @@ watch(query, (val) => {
   }, 200);
 });
 
-// 浮层打开时锁住背后内容区滚动
-watch(open, (v) => {
-  const el = document.querySelector('.main-content');
-  if (el) el.style.overflow = v ? 'hidden' : '';
+watch(open, (value) => {
+  document.querySelector('.main-content')?.classList.toggle('is-search-open', value);
 });
 
 let searchTrigger;
@@ -133,6 +133,8 @@ async function show() {
 
 function close() {
   open.value = false;
+  clearTimeout(searchTimer);
+  ++searchSeq;
   const trigger = searchTrigger;
   searchTrigger = null;
   if (trigger?.isConnected) trigger.focus({ preventScroll: true });
@@ -206,6 +208,7 @@ function isEditable(el) {
 }
 
 function onGlobalKeydown(e) {
+  if (e.isComposing || e.defaultPrevented) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     if (open.value) close();
@@ -218,7 +221,15 @@ function onGlobalKeydown(e) {
     return;
   }
   if (!open.value) return;
-  if (e.key === 'Escape') {
+  if (e.key === 'Tab') {
+    const controls = panelRef.value?.querySelectorAll('input, button');
+    const first = controls?.[0];
+    const last = controls?.[controls.length - 1];
+    if (first && (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first)?.focus();
+    }
+  } else if (e.key === 'Escape') {
     e.preventDefault();
     close();
   } else if (e.key === 'ArrowDown') {
@@ -227,7 +238,7 @@ function onGlobalKeydown(e) {
   } else if (e.key === 'ArrowUp') {
     e.preventDefault();
     moveHighlight(-1);
-  } else if (e.key === 'Enter') {
+  } else if (e.key === 'Enter' && e.target === inputRef.value) {
     e.preventDefault();
     const row = rows.value[highlightIndex.value];
     if (row) executeRow(row);
@@ -262,8 +273,8 @@ function rowSub(row) {
     return row.app.summary || row.app.app_id || '';
   }
   if (row.type === 'collection') {
-    const by = row.collection.owner?.displayName || '';
-    return `${row.collection.appCount} 个应用 · by ${by}`;
+    const owner = row.collection.owner?.displayName;
+    return [`${row.collection.appCount} 个应用`, owner].filter(Boolean).join(' · ');
   }
   return '';
 }
@@ -274,21 +285,19 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onGlobalKeydown);
-  const el = document.querySelector('.main-content');
-  if (el) el.style.overflow = '';
+  clearTimeout(searchTimer);
+  ++searchSeq;
+  document.querySelector('.main-content')?.classList.remove('is-search-open');
 });
 </script>
 
 <template>
   <Teleport to="body">
     <Transition name="gs">
-      <!-- 背景滚动已由 .main-content overflow:hidden 锁定；
-           列表自身 overscroll-behavior:contain，不要在遮罩上 preventDefault 滚轮，
-           否则结果列表也无法滚轮滚动 -->
       <div v-if="open" class="gs-overlay" @click.self="close">
-        <div class="gs-panel" role="dialog" aria-modal="true" aria-label="全局搜索">
+        <div ref="panelRef" class="gs-panel" role="dialog" aria-modal="true" aria-label="全局搜索">
           <div class="gs-input-row">
-            <i class="bi bi-search gs-input-icon" aria-hidden="true"></i>
+            <AppIcon name="search" class="gs-input-icon" aria-hidden="true" />
             <input
               ref="inputRef"
               v-model="query"
@@ -303,7 +312,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div ref="listRef" class="gs-list">
-            <template v-for="(row, i) in rows" :key="row.type + '-' + (row.app ? row.app.app_id || row.app.id : row.to || row.kw)">
+            <template v-for="(row, i) in rows" :key="row.type + '-' + (row.app ? row.app.app_id || row.app.id : row.collection?.id || row.to || row.kw)">
               <div v-if="row.header" class="gs-header">{{ row.header }}</div>
               <div
                 class="gs-row"
@@ -313,7 +322,7 @@ onBeforeUnmount(() => {
               >
                 <span class="gs-row__icon">
                   <img v-if="rowIconUrl(row)" :src="rowIconUrl(row)" alt="" />
-                  <i v-else :class="['bi', rowIcon(row)]" aria-hidden="true"></i>
+                  <AppIcon v-else :name="rowIcon(row)" />
                 </span>
                 <span class="gs-row__text">
                   <span class="gs-row__name line-clamp-1">{{ rowLabel(row) }}</span>
@@ -325,16 +334,16 @@ onBeforeUnmount(() => {
                   class="btn btn-sm btn-outline-primary gs-run"
                   @click="onRun(row, $event)"
                 >
-                  <i class="bi bi-play-fill" aria-hidden="true"></i>运行
+                  <AppIcon name="play-fill" aria-hidden="true" />运行
                 </button>
-                <i class="bi bi-arrow-right-short gs-row__go" aria-hidden="true"></i>
+                <AppIcon name="arrow-right-short" class="gs-row__go" aria-hidden="true" />
               </div>
             </template>
 
-            <div v-if="rows.length === 0" class="gs-empty">
-              <i class="bi bi-inboxes" aria-hidden="true"></i>
-              <p class="mb-0">{{ searching ? '搜索中…' : '没有匹配的结果' }}</p>
-            </div>
+            <p v-if="searching" class="gs-status" role="status">正在检索应用和应用集…</p>
+            <span v-else class="visually-hidden" role="status">
+              {{ rows[highlightIndex] ? rowLabel(rows[highlightIndex]) : '' }}
+            </span>
           </div>
 
           <div class="gs-footer">
@@ -353,8 +362,7 @@ onBeforeUnmount(() => {
   position: fixed;
   inset: 0;
   z-index: 1080;
-  background: rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(2px);
+  background: rgba(30, 22, 16, 0.53);
   display: flex;
   justify-content: center;
   align-items: flex-start;
@@ -363,10 +371,10 @@ onBeforeUnmount(() => {
 
 .gs-panel {
   width: min(640px, 100%);
-  background: var(--bs-body-bg);
-  border: 1px solid var(--bs-border-color);
-  border-radius: 1rem;
-  box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.3);
+  background: var(--fp-surface);
+  border: 1px solid var(--fp-rule);
+  border-radius: var(--fp-panel-radius);
+  box-shadow: var(--fp-sheet-shadow);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -409,13 +417,12 @@ onBeforeUnmount(() => {
   max-height: 50vh;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0.375rem;
+  padding: 0;
 }
 
 .gs-header {
   /* 分组之间的间隔加大（组内行保持紧凑），让分组边界更清晰 */
-  margin-top: 0.875rem;
-  padding: 0.5rem 0.625rem 0.25rem;
+  padding: 0.55rem 1rem 0.35rem;
   font-size: 0.6875rem;
   font-weight: 600;
   text-transform: uppercase;
@@ -427,14 +434,14 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 0.625rem;
-  padding: 0.5rem 0.625rem;
-  border-radius: 0.625rem;
+  padding: 0.5rem 1rem;
+  border-top: 1px solid var(--fp-guide);
   cursor: pointer;
 }
 
 .gs-row.is-highlight {
-  /* 主题蓝淡底（约 12% 不透明度），比灰底更显眼且与主色呼应 */
-  background: rgba(var(--app-primary-rgb), 0.12);
+  background: var(--fp-tint);
+  box-shadow: inset 2px 0 var(--fp-accent);
 }
 
 .gs-row__icon {
@@ -486,17 +493,11 @@ onBeforeUnmount(() => {
   font-size: 1.1rem;
 }
 
-.gs-empty {
-  text-align: center;
-  padding: 2.5rem 1rem;
-  color: var(--bs-secondary-color);
-}
-
-.gs-empty .bi {
-  font-size: 2rem;
-  display: block;
-  margin-bottom: 0.5rem;
-  opacity: 0.5;
+.gs-status {
+  margin: 0;
+  padding: 0.55rem 1rem;
+  color: var(--fp-muted);
+  font-size: 0.75rem;
 }
 
 .gs-footer {
@@ -516,12 +517,12 @@ onBeforeUnmount(() => {
 /* 渐入动画 */
 .gs-enter-active,
 .gs-leave-active {
-  transition: opacity 0.15s ease;
+  transition: opacity var(--fp-motion);
 }
 
 .gs-enter-active .gs-panel,
 .gs-leave-active .gs-panel {
-  transition: transform 0.15s ease;
+  transition: transform var(--fp-motion);
 }
 
 .gs-enter-from,
@@ -531,6 +532,6 @@ onBeforeUnmount(() => {
 
 .gs-enter-from .gs-panel,
 .gs-leave-to .gs-panel {
-  transform: translateY(-8px) scale(0.98);
+  transform: translateY(-4px);
 }
 </style>

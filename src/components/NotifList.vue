@@ -10,7 +10,7 @@
         @click="openNotification(n)"
       >
         <img v-if="n.actor?.avatar" :src="n.actor.avatar" alt="" class="notif-avatar">
-        <i v-else :class="['bi', n.type === 'mention' ? 'bi-at' : 'bi-chat-left-text', 'notif-icon']" aria-hidden="true"></i>
+        <AppIcon v-else :name="n.type === 'mention' ? 'bi-at' : 'bi-chat-left-text'" class="notif-icon" />
         <div class="notif-body">
           <div class="notif-text">
             <strong>{{ n.actor?.displayName || '有人' }}</strong>{{ n.type === 'mention' ? ' 在评论中提到了你' : ' 回复了你的评论' }}
@@ -32,6 +32,7 @@
 
 <script setup>
 import { useRouter } from 'vue-router';
+import AppIcon from './AppIcon.vue';
 import { notifications, notificationsLoaded, markNotificationsRead } from '../services/notifications.js';
 
 const emit = defineEmits(['navigate']);

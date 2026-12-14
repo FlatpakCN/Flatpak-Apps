@@ -2,6 +2,7 @@
 import { onMounted, ref, watch } from 'vue';
 import AppModal from './AppModal.vue';
 import { siteNotice, siteNoticeActive } from '../services/notice.js';
+import AppIcon from './AppIcon.vue';
 
 const props = defineProps({
   deferPopup: { type: Boolean, default: false },
@@ -34,7 +35,7 @@ function closeDetails() {
     class="alert alert-warning rounded-0 mb-0 d-flex flex-wrap align-items-center justify-content-center column-gap-2 row-gap-0 py-2 small"
   >
     <span class="d-inline-flex align-items-baseline gap-2">
-      <i class="bi bi-info-circle-fill flex-shrink-0" aria-hidden="true"></i>
+      <AppIcon name="info-circle-fill" class="flex-shrink-0" aria-hidden="true" />
       <span>{{ siteNotice.text }}</span>
     </span>
     <button

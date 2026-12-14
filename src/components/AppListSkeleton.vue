@@ -1,108 +1,160 @@
 <script setup>
-/**
- * 单列列表骨架屏（管理页的应用 / 远程仓库列表使用）
- *
- * 行高与真实卡片一致，避免加载时页面高度塌陷导致跳动。
- * 观感对齐管理页真实卡片：无边框、圆角、常驻阴影，末行为徽章占位。
- */
 defineProps({
   count: { type: Number, default: 4 },
-  /** 紧凑版：与 AppCard 的 compact 变体对齐 */
-  compact: { type: Boolean, default: false },
-  /** 扁平化：根节点不生成盒子，骨架卡片直接参与父级的网格布局（详情页侧栏使用） */
-  flat: { type: Boolean, default: false },
+  kind: { type: String, default: 'apps' },
+  selecting: { type: Boolean, default: false },
 });
+
+const kinds = {
+  apps: { label: '已安装的应用', actions: 3, badges: 4 },
+  runtimes: { label: '运行时', actions: 1, badges: 3 },
+  remotes: { label: '远程仓库', actions: 2, badges: 3 },
+};
 </script>
 
 <template>
-  <div :class="flat ? 'skeleton-list--flat' : 'd-flex flex-column gap-2'" aria-busy="true">
-    <div v-for="n in count" :key="n" class="card" :class="{ 'card--compact': compact }">
-      <div class="card-body d-flex align-items-center gap-3">
-        <div class="app-skeleton skeleton-icon flex-shrink-0"></div>
-        <div class="app-skeleton-text flex-grow-1">
-          <!-- 名称（.app-name 1rem / 行高 1.4）与 ID（0.75rem）占位 -->
-          <div class="app-skeleton skeleton-line"></div>
-          <div class="app-skeleton skeleton-line-xs mt-1"></div>
-          <!-- 徽章行：与真实卡片 app-meta 徽章同高（0.9375rem 文本 + 上下 padding） -->
-          <div class="skeleton-badge-row d-flex gap-1 mt-1">
-            <div class="app-skeleton skeleton-badge"></div>
-            <div class="app-skeleton skeleton-badge"></div>
-            <div class="app-skeleton skeleton-badge skeleton-badge--sm"></div>
+  <div class="list-skeleton" :class="`list-skeleton--${kind}`" aria-busy="true">
+    <div v-for="n in count" :key="n" class="card" aria-hidden="true">
+      <div class="card-body list-skeleton__body d-flex align-items-center gap-3">
+        <span v-if="selecting" class="app-skeleton list-skeleton__check"></span>
+        <span v-if="kind !== 'remotes'" class="app-skeleton list-skeleton__icon"></span>
+        <div class="list-skeleton__text">
+          <div class="list-skeleton__name">
+            <span v-if="kind === 'remotes'" class="app-skeleton list-skeleton__remote-icon"></span>
+            <span class="app-skeleton list-skeleton__title-bar"></span>
           </div>
+          <div class="list-skeleton__id">
+            <span class="app-skeleton list-skeleton__id-bar"></span>
+          </div>
+          <div v-if="kind === 'apps'" class="list-skeleton__summary">
+            <span class="app-skeleton list-skeleton__summary-bar"></span>
+          </div>
+          <div class="list-skeleton__meta mt-1">
+            <span v-for="badge in kinds[kind].badges" :key="badge" class="app-skeleton list-skeleton__badge"></span>
+          </div>
+        </div>
+        <div v-if="!selecting" class="list-skeleton__actions">
+          <span v-for="action in kinds[kind].actions" :key="action" class="app-skeleton list-skeleton__action"></span>
         </div>
       </div>
     </div>
-    <span class="visually-hidden">加载中...</span>
+    <span class="visually-hidden" role="status">正在加载{{ kinds[kind].label }}</span>
   </div>
 </template>
 
 <style scoped>
-/* 扁平化：自身不生成盒子，让内部骨架卡片成为父容器的直接网格项 */
-.skeleton-list--flat {
-  display: contents;
+.list-skeleton__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
 }
 
-/* 卡片观感对齐管理页真实列表卡片：无边框、圆角、常驻阴影 */
-.card {
-  border: 0;
-  border-radius: var(--app-radius);
-  box-shadow: var(--app-shadow);
-}
-
-/* 紧凑版：与 AppCard compact 的内边距、图标尺寸一致 */
-.card--compact .card-body {
-  padding: 0.5rem 0.75rem;
-  gap: 0.625rem;
-}
-
-.card--compact .skeleton-icon {
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: 0.5rem;
-}
-
-.card--compact .skeleton-badge-row {
-  display: none;
-}
-
-.skeleton-icon {
+.list-skeleton__icon {
+  flex: none;
   width: 3rem;
   height: 3rem;
   border-radius: 0.75rem;
 }
 
-/* 管理页卡片是单行徽章 + 文本三行，行高与真实元素对齐（不再用 min-height 硬撑） */
-.app-skeleton-text {
-  min-height: 0;
-}
-
-/* 名称行：与 .app-name（1rem / 1.4）一致 */
-.skeleton-line {
-  height: 1.4rem;
-}
-
-/* ID 行：与 .app-id-text（0.75rem / 1.5 Bootstrap 默认）一致 */
-.skeleton-line-xs {
-  height: 1.125rem;
-}
-
-/* 紧凑版保留原有两行结构 */
-.card--compact .skeleton-line {
+.list-skeleton__check {
+  flex: none;
+  width: 1rem;
   height: 1rem;
+  margin-inline-end: 0.25rem;
+  border-radius: var(--fp-control-radius);
 }
 
-.card--compact .skeleton-line-xs {
+.list-skeleton__name,
+.list-skeleton__id,
+.list-skeleton__summary,
+.list-skeleton__meta,
+.list-skeleton__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.list-skeleton__name {
+  min-height: 1.5rem;
+}
+
+.list-skeleton__id {
+  min-height: 1.125rem;
+}
+
+.list-skeleton__summary {
+  min-height: calc(0.8125rem * 1.4);
+  margin-top: 0.125rem;
+}
+
+.list-skeleton__meta {
+  flex-wrap: wrap;
+  min-height: 1.275rem;
+}
+
+.list-skeleton__title-bar {
+  width: min(64%, 11rem);
   height: 0.875rem;
 }
 
-/* 徽章行：与真实卡片 app-meta 徽章同高（Bootstrap badge 文本 0.9375rem + 上下 0.35em padding） */
-.skeleton-badge {
-  width: 4rem;
-  height: 1.5rem;
+.list-skeleton__id-bar {
+  width: min(85%, 16rem);
+  height: 0.625rem;
+}
+
+.list-skeleton__summary-bar {
+  width: min(75%, 19rem);
+  height: 0.75rem;
+}
+
+.list-skeleton__badge {
+  width: 2.125rem;
+  height: 0.8125rem;
   border-radius: 50rem;
 }
 
-.skeleton-badge--sm {
-  width: 2.75rem;
+.list-skeleton__badge:first-child {
+  width: 3.25rem;
+}
+
+.list-skeleton__actions {
+  flex: none;
+}
+
+.list-skeleton__action {
+  width: 4.25rem;
+  height: 2.25rem;
+  border-radius: var(--fp-control-radius);
+}
+
+.list-skeleton--remotes .list-skeleton__text {
+  gap: 0.25rem;
+}
+
+.list-skeleton--remotes .list-skeleton__id {
+  min-height: 1.3125rem;
+}
+
+.list-skeleton__remote-icon {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: var(--fp-control-radius);
+}
+
+@media (max-width: 767.98px) {
+  .list-skeleton__body {
+    flex-wrap: wrap;
+  }
+
+  .list-skeleton__text {
+    flex-basis: 0%;
+  }
+
+  .list-skeleton__actions {
+    width: 100%;
+    justify-content: center;
+  }
 }
 </style>

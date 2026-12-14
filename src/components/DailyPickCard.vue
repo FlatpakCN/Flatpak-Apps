@@ -1,103 +1,106 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
-import { resolveUrl } from '../services/config.js';
+import StoreAppIcon from './StoreAppIcon.vue';
+import { appId } from '../services/catalog.js';
+import AppIcon from './AppIcon.vue';
 
-const props = defineProps({
+defineProps({
   pick: { type: Object, default: null },
   loading: { type: Boolean, default: false },
 });
-
-const resolvedIcon = computed(() => resolveUrl(props.pick?.icon || ''));
-const iconFailed = ref(false);
-const showIcon = computed(() => !iconFailed.value && /^(https?:\/\/|\/)/.test(resolvedIcon.value));
-
-watch(resolvedIcon, () => { iconFailed.value = false; });
 </script>
 
 <template>
   <component
-    :is="pick?.app_id ? 'router-link' : 'div'"
-    :to="pick?.app_id ? { name: 'app-detail', params: { appId: pick.app_id } } : undefined"
-    class="card fp-panel daily-pick fp-focus h-100"
+    :is="pick && appId(pick) ? 'RouterLink' : 'div'"
+    :to="pick && appId(pick) ? { name: 'app-detail', params: { appId: appId(pick) } } : undefined"
+    class="daily-pick fp-focus"
     :aria-busy="loading || undefined"
   >
-    <div class="card-body daily-pick__body">
-      <h2 class="daily-pick__label">每日应用</h2>
-      <div v-if="loading" class="d-flex align-items-center gap-2" role="status">
-        <span class="app-skeleton daily-pick__icon" aria-hidden="true"></span>
-        <span class="app-skeleton daily-pick__placeholder" aria-hidden="true"></span>
-        <span class="visually-hidden">正在加载每日应用</span>
-      </div>
-
-      <div v-else-if="pick" class="d-flex align-items-center gap-2">
-        <span class="daily-pick__icon">
-          <img v-if="showIcon" :src="resolvedIcon" alt="" @error="iconFailed = true" />
-          <i v-else class="bi bi-box-seam" aria-hidden="true"></i>
-        </span>
-        <div class="min-w-0">
-          <h3 class="h6 fw-semibold mb-1 line-clamp-1">{{ pick.name || pick.app_id }}</h3>
-          <p v-if="pick.summary" class="small mb-0 line-clamp-2">{{ pick.summary }}</p>
-        </div>
-      </div>
+    <div class="daily-pick__text">
+      <p class="daily-pick__label">每日应用</p>
+      <template v-if="loading">
+        <h3 aria-hidden="true"><span class="app-skeleton daily-pick__skeleton"></span></h3>
+        <p class="daily-pick__summary" aria-hidden="true">
+          <span class="app-skeleton daily-pick__skeleton daily-pick__skeleton--summary"></span>
+        </p>
+        <span class="visually-hidden" role="status">正在加载每日应用</span>
+      </template>
+      <template v-else-if="pick">
+        <h3 class="line-clamp-1">{{ pick.name || appId(pick) }}</h3>
+        <p v-if="pick.summary" class="daily-pick__summary line-clamp-1">{{ pick.summary }}</p>
+      </template>
     </div>
+    <StoreAppIcon v-if="pick || loading" :icon="pick?.icon || ''" :loading="loading" />
+    <span v-if="loading" class="app-skeleton daily-pick__arrow daily-pick__skeleton--arrow" aria-hidden="true"></span>
+    <AppIcon name="arrow-up-right" v-if="pick" class="daily-pick__arrow" aria-hidden="true" />
   </component>
 </template>
 
 <style scoped>
 .daily-pick {
+  --store-icon-size: 3.5rem;
+  display: flex;
+  align-items: center;
+  gap: var(--fp-space-2);
+  min-width: 0;
+  min-height: 6.5rem;
+  padding: var(--fp-space-3) var(--fp-card-pad);
   color: var(--fp-ink);
+  background: var(--fp-surface);
   text-decoration: none;
+  transition: background-color var(--fp-motion);
 }
 
 a.daily-pick:hover {
-  border-color: var(--fp-accent);
+  color: var(--fp-ink);
+  background: var(--fp-tint);
 }
 
-.daily-pick__body {
-  display: grid;
-  align-content: start;
-  gap: 0.5rem;
-  padding: 0.75rem 0.875rem;
+.daily-pick__text {
+  flex: 1;
+  min-width: 0;
 }
 
 .daily-pick__label {
+  margin: 0 0 0.2rem;
+  color: var(--fp-accent);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.daily-pick h3 {
   margin: 0;
-  color: var(--fp-accent);
-  font-size: 0.8125rem;
-  font-weight: 600;
+  font-size: 1rem;
+  font-weight: 680;
 }
 
-.daily-pick__icon {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  inline-size: 2.625rem;
-  block-size: 2.625rem;
-  overflow: hidden;
-  border-radius: var(--fp-control-radius);
-  color: var(--fp-accent);
-  font-size: 1.25rem;
-}
-
-.daily-pick__icon img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-.daily-pick__body p {
+.daily-pick__summary {
+  margin: 0.25rem 0 0;
   color: var(--fp-muted);
+  font-size: 0.8125rem;
 }
 
-.daily-pick__placeholder {
-  inline-size: min(65%, 8rem);
-  block-size: 0.875rem;
+.daily-pick__arrow {
+  margin-inline-start: var(--fp-space-1);
+  color: var(--fp-muted);
+  font-size: 0.875rem;
 }
 
-@media (min-width: 576px) {
-  .daily-pick__body {
-    align-content: center;
-    padding: 1rem;
-  }
+.daily-pick__skeleton {
+  display: inline-block;
+  width: min(65%, 6rem);
+  height: 0.875rem;
+  vertical-align: middle;
+}
+
+.daily-pick__skeleton--summary {
+  width: min(85%, 9rem);
+  height: 0.625rem;
+}
+
+.daily-pick__skeleton--arrow {
+  flex: none;
+  width: 0.875rem;
+  height: 0.625rem;
 }
 </style>

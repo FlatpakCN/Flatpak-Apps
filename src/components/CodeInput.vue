@@ -7,6 +7,7 @@
  * 无法着色、且长命令无法换行/滚动的问题。
  */
 import { computed, ref } from 'vue';
+import AppIcon from './AppIcon.vue';
 
 const props = defineProps({
   /** 要展示与复制的命令 */
@@ -128,7 +129,7 @@ async function copyCode() {
       :aria-label="copied ? '已复制' : '复制'"
       @click="copyCode"
     >
-      <i :class="copied ? 'bi bi-check-lg' : 'bi bi-clipboard'" aria-hidden="true"></i>
+      <AppIcon :name="copied ? 'bi-check-lg' : 'bi-clipboard'" />
       <span class="copy-text">{{ copied ? '已复制' : '复制' }}</span>
     </button>
   </div>

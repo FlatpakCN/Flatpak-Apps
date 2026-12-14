@@ -13,13 +13,9 @@
 
 - 明暗模式：`<html data-bs-theme="light|dark">`，由 `src/services/theme.js` 的 `applyTheme()` 维护，
   配置项 `theme` 支持 `light` / `dark` / `auto`（auto 跟随系统）。
-- 主色：**`#00449e`（FlatpakCN 品牌蓝，取自官网 Flatpak-Website）**，在 `theme.js` 的 `DEFAULT_PRIMARY`
-  与 `style.css` 的 `:root --app-primary` 两处定义（改色时两处一起改）。
-  `style.css` 已把 `.btn-primary`、`.form-control:focus`、`.nav-pills`、`.progress`、`.text-primary`
-  等组件重定向到该变量，因此**不要直接写死 `btn-primary` 的颜色**。
-- 局部着色：`applyPrimaryColor(color, el)` 可只作用于某个元素（如轮播单张幻灯片）。
-- 导航栏使用 `flatpak-theme.css` 的 `--fp-surface`、`--fp-border` 和 `--fp-accent`，选中项用淡色背景。
-  首页与官网共用这组样式变量，两个仓库各自构建。调整变量时同步两个仓库的 `src/flatpak-theme.css`。
+- 应用商店的明暗、文字、网格与间距变量在 `src/flatpak-theme.css` 中。默认纸色为 `#F8F3E8`，深色背景为 `#302822`，默认主色为 `#A44935`。
+- 运行时主色由 `src/services/theme.js` 的 `applyPrimaryColor()` 写入 `--app-primary` 系列变量。交互文字和强调线使用 `--fp-accent`，实体按钮使用 `--fp-action` 与 `--fp-action-text`。
+- `src/catalog.css` 提供页宽、标题、可延伸格线和空状态。目录中的长条应用卡片通过 `CatalogGrid` 复用，图标通过 `StoreAppIcon` 保留原尺寸比例。
 
 ## 常用颜色 / 表面变量对照
 
@@ -106,10 +102,9 @@
 
 ## 页面结构约定
 
-- `App.vue` 已经提供了 `<main class="main-content">` + `<div class="container-xl">` 外层容器，
-  页面组件**不要**再设置 `min-height: 100vh` 或 `max-width/margin: auto`。
-- 页面根元素加 `app-page` 类（纵向 flex + `gap: 1rem`）。
-- 栅格使用 Bootstrap 的 `row` / `col` / `g-3`，间距使用 `g-*`、`p-*`、`m-*`、`gap-*` 工具类。
+- `App.vue` 通过 `.main-content` 提供页面滚动容器，通过 `.fp-shell` 统一导航、主内容和页脚的宽度。
+- 内容页标题使用 `.fp-page-head`，段落标题使用 `.fp-section-head`。目录列表按实际可用宽度切换为三列、两列或一列。
+- 表单、管理列表和对话框继续使用 Bootstrap 组件与工具类。
 - 空状态统一写法：
   ```html
   <div class="empty-state text-center py-5">
@@ -140,9 +135,8 @@
 
 | 用途 | 类名 | 过渡 |
 | --- | --- | --- |
-| 卡片悬浮/按下 | `.app-card` | 0.18s 背景/边框/阴影 |
+| 卡片悬浮/按下 | `.app-card` | `--fp-motion` 背景过渡 |
 | 轻提示出现消失 | `.toast-enter-active` / `.toast-leave-active` / `.toast-move` | 0.22s 淡入上浮 |
-| 首页精选淡入淡出 | `.banner-fade-enter-active` / `.banner-fade-leave-active` | 0.22s opacity |
 | 详情页截图轮播切换 | `.carousel-track` | 0.5s translateX |
 
 轮播的"跨多张直接跳转"通过临时挂 `--no-transition` 类关掉过渡实现；

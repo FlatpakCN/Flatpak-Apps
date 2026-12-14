@@ -27,6 +27,7 @@ import RuntimeErrorMessage from './RuntimeErrorMessage.vue';
 import { fetchPlatform, submitFlatpakPlatformTask, fetchTaskDetail } from '../services/runtimeApi.js';
 import { snackbar } from '../services/toast.js';
 import { friendlyErrorMessage } from '../services/errorText.js';
+import AppIcon from './AppIcon.vue';
 
 // ===== Flatpak 平台（系统 flatpak 本体）=====
 const platform = ref(null); // { installed, flatpak_version, package_manager }
@@ -37,6 +38,7 @@ const platformPwdOpen = ref(false);
 const platformPwd = ref('');
 const platformPwdError = ref('');
 const platformAction = ref('install');
+const credentialChecking = ref(true);
 let platformPoller = null;
 
 async function loadPlatform() {
@@ -97,7 +99,7 @@ onMounted(() => {
   checkRuntimeVersion();
   loadPlatform();
   // 健康检查是公开接口，凭证状态需要单独探测
-  probeRuntimeAuth();
+  probeRuntimeAuth().finally(() => { credentialChecking.value = false; });
 });
 
 // 离开页面时停止平台任务轮询，避免后台空转
@@ -226,14 +228,14 @@ function resetAll() {
 </script>
 
 <template>
-  <div class="manage-settings app-page settings-wrap">
+  <div class="manage-settings settings-wrap fp-lattice">
     <!-- 服务连接状态：以下两个区块依赖本地服务，未连接时隐藏并显示提示 -->
     <template v-if="runtimeVersionState.status !== 'unknown'">
       <!-- Flatpak 平台 -->
       <div class="card">
       <div class="card-body">
         <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
-          <i class="bi bi-box" aria-hidden="true"></i>Flatpak 平台
+          <AppIcon name="box" aria-hidden="true" />Flatpak 平台
         </h2>
         <p class="text-body-secondary small mb-3">系统 Flatpak 本体的安装与更新（需要提权）。</p>
 
@@ -281,7 +283,13 @@ function resetAll() {
         <p v-else-if="platformError" class="small text-warning-emphasis mb-0">
           <RuntimeErrorMessage :message="platformError" />
         </p>
-        <p v-else class="small text-body-secondary mb-0">正在获取平台状态…</p>
+        <div v-else class="d-flex align-items-center gap-2 mb-2 flex-wrap" role="status">
+          <span class="fw-medium">当前状态</span>
+          <span class="app-skeleton settings-skel-badge settings-skel-badge--platform" aria-hidden="true"></span>
+          <span class="app-skeleton settings-skel-manager" aria-hidden="true"></span>
+          <span class="app-skeleton settings-skel-action ms-auto" aria-hidden="true"></span>
+          <span class="visually-hidden">正在获取平台状态</span>
+        </div>
       </div>
     </div>
 
@@ -289,7 +297,7 @@ function resetAll() {
     <div class="card">
       <div class="card-body">
         <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
-          <i class="bi bi-shield-check" aria-hidden="true"></i>服务版本
+          <AppIcon name="shield-check" aria-hidden="true" />服务版本
         </h2>
         <p class="text-body-secondary small mb-3">
           FlatpakCN 服务的当前版本与兼容状态（最低兼容 {{ MIN_RUNTIME_VERSION }}）。
@@ -305,6 +313,7 @@ function resetAll() {
               ? 'text-warning-emphasis bg-warning-subtle'
               : 'text-body-secondary bg-body-tertiary'"
           >{{ runtimeVersionState.version }}</span>
+          <span v-else-if="runtimeVersionState.status === 'checking'" class="app-skeleton settings-skel-badge" aria-hidden="true"></span>
           <span v-else class="text-body-secondary">未知</span>
           <button
             type="button"
@@ -322,7 +331,7 @@ function resetAll() {
         </div>
 
         <p v-if="runtimeVersionState.status === 'outdated'" class="small text-warning-emphasis mb-1">
-          <i class="bi bi-exclamation-triangle-fill me-1" aria-hidden="true"></i>
+          <AppIcon name="exclamation-triangle-fill" class="me-1" aria-hidden="true" />
           版本过旧，缺少安装范围与提权能力，建议更新。
           <a
             href="https://cnb.cool/FlatpakCN/Flatpakcn-service"
@@ -330,20 +339,21 @@ function resetAll() {
             rel="noopener"
           >获取新版 FlatpakCN 服务</a>
         </p>
-        <p v-else-if="runtimeVersionState.status === 'checking'" class="small text-body-secondary mb-0">
-          正在检测…
+        <p v-else-if="runtimeVersionState.status === 'checking'" class="small text-body-secondary mb-0" role="status">
+          <span class="app-skeleton settings-skel-note" aria-hidden="true"></span>
+          <span class="visually-hidden">正在检测服务版本</span>
         </p>
         <p v-else-if="runtimeUpdateAvailable" class="small text-info-emphasis mb-1">
-          <i class="bi bi-arrow-up-circle-fill me-1" aria-hidden="true"></i>
+          <AppIcon name="arrow-up-circle-fill" class="me-1" aria-hidden="true" />
           有新版本 v{{ LATEST_RUNTIME_VERSION }} 可用，建议更新。
           <a :href="RUNTIME_RELEASES_URL" target="_blank" rel="noopener">查看更新</a>
         </p>
         <p v-else-if="runtimeVersionState.status === 'ok'" class="small text-body-secondary mb-0">
-          <i class="bi bi-check-circle-fill text-success me-1" aria-hidden="true"></i>
+          <AppIcon name="check-circle-fill" class="text-success me-1" aria-hidden="true" />
           已是最新版本，全部功能可用<span v-if="runtimeVersionState.flatpakVersion">（Flatpak {{ runtimeVersionState.flatpakVersion }}）</span>。
         </p>
         <p v-else class="small text-body-secondary mb-0">
-          <i class="bi bi-question-circle me-1" aria-hidden="true"></i>
+          <AppIcon name="question-circle" class="me-1" aria-hidden="true" />
           未连接 FlatpakCN 服务或无法识别版本号。
         </p>
       </div>
@@ -353,7 +363,7 @@ function resetAll() {
     <div :id="RUNTIME_CREDENTIALS_ID" class="card credential-card fp-focus" tabindex="-1">
       <div class="card-body">
         <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
-          <i class="bi bi-key" aria-hidden="true"></i>访问凭证
+          <AppIcon name="key" aria-hidden="true" />访问凭证
         </h2>
         <p class="text-body-secondary small mb-3">
           新版 FlatpakCN 服务除健康检查与版本外，所有接口都要求 Bearer 凭证。
@@ -364,7 +374,11 @@ function resetAll() {
 
         <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
           <span class="fw-medium">当前状态</span>
-          <span class="badge rounded-pill fw-normal" :class="authStatusClass">{{ authStatusText }}</span>
+          <span v-if="credentialChecking && !runtimeAuthState.checked" role="status">
+            <span class="app-skeleton settings-skel-badge settings-skel-badge--credential" aria-hidden="true"></span>
+            <span class="visually-hidden">正在检测访问凭证</span>
+          </span>
+          <span v-else class="badge rounded-pill fw-normal" :class="authStatusClass">{{ authStatusText }}</span>
           <span v-if="maskedToken" class="small text-body-secondary font-monospace">{{ maskedToken }}</span>
         </div>
 
@@ -386,7 +400,7 @@ function resetAll() {
             :aria-label="tokenVisible ? '隐藏凭证' : '显示凭证'"
             @click="tokenVisible = !tokenVisible"
           >
-            <i :class="['bi', tokenVisible ? 'bi-eye-slash' : 'bi-eye']" aria-hidden="true"></i>
+            <AppIcon :name="tokenVisible ? 'bi-eye-slash' : 'bi-eye'" />
           </button>
           <button
             type="button"
@@ -443,7 +457,7 @@ function resetAll() {
     </template>
     <p v-else class="card">
       <span class="card-body d-flex align-items-center gap-2 text-body-secondary small mb-0">
-        <i class="bi bi-plug" aria-hidden="true"></i>
+        <AppIcon name="plug" aria-hidden="true" />
         未连接 FlatpakCN 服务，无法获取平台与服务版本状态。请检查服务是否已启动，或在下方「服务地址」中修改连接地址。
       </span>
     </p>
@@ -452,7 +466,7 @@ function resetAll() {
     <div class="card">
       <div class="card-body">
         <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
-          <i class="bi bi-palette" aria-hidden="true"></i>外观
+          <AppIcon name="palette" aria-hidden="true" />外观
         </h2>
         <p class="text-body-secondary small mb-3">选择应用的明暗模式</p>
 
@@ -465,7 +479,7 @@ function resetAll() {
               :aria-pressed="config.theme === opt.value"
               @click="onThemeChange(opt.value)"
             >
-              <i :class="['bi', opt.icon]" aria-hidden="true"></i>
+              <AppIcon :name="opt.icon" />
               {{ opt.label }}
             </button>
           </li>
@@ -477,13 +491,13 @@ function resetAll() {
     <div class="card">
       <div class="card-body">
         <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
-          <i class="bi bi-hdd-network" aria-hidden="true"></i>服务地址
+          <AppIcon name="hdd-network" aria-hidden="true" />服务地址
         </h2>
         <p class="text-body-secondary small mb-3">设置 FlatpakCN 服务的连接地址，用于管理本地 Flatpak 安装。</p>
 
         <label class="form-label" for="runtime-api-url">FlatpakCN 本地服务 URL</label>
         <div class="input-group">
-          <span class="input-group-text"><i class="bi bi-ethernet" aria-hidden="true"></i></span>
+          <span class="input-group-text"><AppIcon name="ethernet" aria-hidden="true" /></span>
           <input
             id="runtime-api-url"
             v-model="runtimeApiUrl"
@@ -497,13 +511,14 @@ function resetAll() {
     </div>
 
     <!-- 全局恢复默认 -->
-    <div class="d-flex justify-content-end">
+    <div class="settings-reset">
       <button
         type="button"
-        class="btn btn-danger"
+        class="btn fp-focus"
+        :class="resetConfirm ? 'btn-danger' : 'btn-outline-danger'"
         @click="resetAll"
       >
-        <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>
+        <AppIcon name="arrow-counterclockwise" class="me-1" aria-hidden="true" />
         {{ resetConfirm ? '确认恢复默认？' : '恢复默认设置' }}
       </button>
     </div>
@@ -512,13 +527,75 @@ function resetAll() {
 
 <style scoped>
 .settings-wrap {
-  max-width: 600px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 
-/* 设置项卡片：与全站统一，去掉 Bootstrap 默认边框，使用统一阴影 */
-.card {
+.settings-wrap > .card {
+  min-width: 0;
+  margin: 0;
   border: 0;
-  box-shadow: var(--app-shadow);
+  border-inline-end: 1px solid var(--fp-border);
+  border-block-end: 1px solid var(--fp-border);
+  border-radius: 0;
+}
+
+.settings-wrap > .card .card-body {
+  padding: var(--fp-space-4);
+  overflow-wrap: anywhere;
+}
+
+.settings-skel-badge,
+.settings-skel-manager,
+.settings-skel-note {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.settings-skel-badge {
+  width: 5.5rem;
+  height: 1.125rem;
+  border-radius: 50rem;
+}
+
+.settings-skel-badge--platform {
+  width: 8.375rem;
+}
+
+.settings-skel-badge--credential {
+  width: 8rem;
+}
+
+.settings-skel-manager {
+  width: 5.75rem;
+  height: 0.625rem;
+}
+
+.settings-skel-note {
+  width: min(70%, 16rem);
+  height: 0.75rem;
+}
+
+.settings-skel-action {
+  width: 6.0625rem;
+  height: 1.9375rem;
+}
+
+.settings-reset {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--fp-space-3) var(--fp-space-4);
+}
+
+@media (min-width: 900px) {
+  .settings-wrap {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .settings-wrap > .card:has(+ .settings-reset):nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 }
 
 .credential-card {

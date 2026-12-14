@@ -5,6 +5,7 @@ import AppModal from './AppModal.vue';
 import AppListSkeleton from './AppListSkeleton.vue';
 import { fetchAllRemotes, addRemote, deleteRemote, modifyRemote, runSpeedTest, fetchVersion, verifyElevation } from '../services/runtimeApi.js';
 import { friendlyErrorMessage } from '../services/errorText.js';
+import AppIcon from './AppIcon.vue';
 import {
   applyRuntimeVersion,
   MIN_USER_REMOTES_VERSION,
@@ -22,7 +23,7 @@ import {
 } from '../services/flathubSource.js';
 
 const remotes = ref([]);
-const loading = ref(false);
+const loading = ref(true);
 
 // 添加仓库对话框
 const addDialog = ref(false);
@@ -455,10 +456,14 @@ async function doEdit() {
   <div class="app-page">
     <!-- 操作栏 -->
     <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
-      <h2 class="h5 mb-0">远程仓库 ({{ remotes.length }})</h2>
+      <h2 class="h5 mb-0">
+        远程仓库
+        <span v-if="loading" class="app-skeleton catalog-count-skeleton" aria-hidden="true"></span>
+        <template v-else>({{ remotes.length }})</template>
+      </h2>
       <div class="manage-toolbar" role="group" aria-label="远程仓库操作">
         <button type="button" class="btn btn-sm btn-outline-secondary fp-focus" @click="loadRemotes">
-          <i class="bi bi-arrow-clockwise" :class="{ spinning: loading }" aria-hidden="true"></i>
+          <AppIcon name="arrow-clockwise" :class="{ spinning: loading }" />
           刷新
         </button>
         <button
@@ -467,11 +472,11 @@ async function doEdit() {
           :disabled="speedTesting"
           @click="doSpeedTest"
         >
-          <i class="bi bi-speedometer2" :class="{ spinning: speedTesting }" aria-hidden="true"></i>
+          <AppIcon name="speedometer2" :class="{ spinning: speedTesting }" />
           {{ speedTesting ? '测速中…' : '测速' }}
         </button>
         <button type="button" class="btn btn-sm btn-primary fp-focus" @click="openAddDialog">
-          <i class="bi bi-plus-lg" aria-hidden="true"></i>
+          <AppIcon name="plus-lg" aria-hidden="true" />
           添加仓库
         </button>
       </div>
@@ -483,7 +488,7 @@ async function doEdit() {
       class="alert alert-warning small d-flex align-items-start gap-2 mb-0"
       role="status"
     >
-      <i class="bi bi-exclamation-triangle mt-1" aria-hidden="true"></i>
+      <AppIcon name="exclamation-triangle" class="mt-1" aria-hidden="true" />
       <span>
         当前 FlatpakCN 服务{{ runtimeVersionState.version ? `（v${runtimeVersionState.version}）` : '' }}低于
         {{ MIN_USER_REMOTES_VERSION }}，不支持同时读取系统级与用户级仓库，列表可能只显示当前默认范围。
@@ -497,7 +502,7 @@ async function doEdit() {
       class="alert alert-info small d-flex align-items-start gap-2 mb-0"
       role="status"
     >
-      <i class="bi bi-info-circle mt-1" aria-hidden="true"></i>
+      <AppIcon name="info-circle" class="mt-1" aria-hidden="true" />
       <span>
         flathub 正在使用官方源（{{ officialFlathubRemotes.map((r) => scopeLabel(remoteScope(r))).join('、') }}），国内下载可能较慢。
         可到
@@ -507,17 +512,22 @@ async function doEdit() {
     </div>
 
     <!-- 加载中：骨架屏占位，保持与列表一致的高度 -->
-    <AppListSkeleton v-if="loading" :count="3" />
+    <AppListSkeleton
+      v-if="loading"
+      class="app-remote-list fp-lattice"
+      kind="remotes"
+      :count="Math.min(remotes.length || 3, 3)"
+    />
 
     <!-- 空状态 -->
-    <div v-else-if="remotes.length === 0" class="empty-state text-center py-5 text-body-secondary">
-      <i class="bi bi-link-45deg d-block mb-2 fs-1 opacity-50" aria-hidden="true"></i>
+    <div v-else-if="remotes.length === 0" class="empty-state fp-empty fp-lattice">
+      <AppIcon name="link-45deg" class="d-block mb-2 fs-1 opacity-50" aria-hidden="true" />
       <p class="mb-1">暂无远程仓库</p>
       <p class="small opacity-75 mb-0">添加 Flatpak 远程仓库后可搜索和安装应用</p>
     </div>
 
     <!-- 远程仓库列表 -->
-    <div v-else class="d-flex flex-column gap-2 app-remote-list">
+    <div v-else class="app-remote-list fp-lattice">
       <div
         v-for="remote in remotes"
         :key="`${remote.installation || ''}|${remote.name}`"
@@ -526,7 +536,7 @@ async function doEdit() {
         <div class="card-body d-flex justify-content-between align-items-center gap-3">
           <div class="d-flex flex-column gap-1 flex-grow-1 overflow-hidden">
             <div class="d-flex align-items-center gap-1 fw-medium">
-              <i class="bi bi-link-45deg fs-5" aria-hidden="true"></i>
+              <AppIcon name="link-45deg" class="fs-5" aria-hidden="true" />
               {{ remote.name }}
             </div>
             <div class="small text-body-secondary font-monospace text-break">{{ remote.url }}</div>
@@ -551,11 +561,11 @@ async function doEdit() {
               <template v-if="speedResultFor(remote.url)">
                 <template v-if="speedResultFor(remote.url).ok">
                   <span v-if="remote.url === fastestSpeedUrl" class="badge text-success bg-success-subtle" title="当前可达的最优源">
-                    <i class="bi bi-trophy me-1" aria-hidden="true"></i>最快
+                    <AppIcon name="trophy" class="me-1" aria-hidden="true" />最快
                   </span>
                   <span class="badge text-info bg-info-subtle">延迟 {{ speedResultFor(remote.url).ttfb_ms }} ms</span>
                   <span v-if="speedResultFor(remote.url).ping_ms" class="badge text-body-secondary bg-body-tertiary" title="ICMP 平均延迟">
-                    <i class="bi bi-wifi me-1" aria-hidden="true"></i>{{ speedResultFor(remote.url).ping_ms }} ms
+                    <AppIcon name="wifi" class="me-1" aria-hidden="true" />{{ speedResultFor(remote.url).ping_ms }} ms
                   </span>
                   <span v-if="speedResultFor(remote.url).speed_bps" class="badge text-success bg-success-subtle" :title="`下载测速（${Math.round(speedResultFor(remote.url).bytes / 1024)} KB 样本）`">
                     {{ fmtSpeed(speedResultFor(remote.url).speed_bps) }}
@@ -569,7 +579,7 @@ async function doEdit() {
                 >不可达</span>
               </template>
               <span v-else-if="speedTesting" class="badge text-body-secondary bg-body-tertiary">
-                <i class="bi bi-speedometer2 me-1" aria-hidden="true"></i>测速中…
+                <AppIcon name="speedometer2" class="me-1" aria-hidden="true" />测速中…
               </span>
             </div>
           </div>
@@ -582,10 +592,10 @@ async function doEdit() {
                 @click="doDelete(remote)"
               >
                 <span v-if="deleting" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-                <i v-else class="bi bi-trash me-1" aria-hidden="true"></i>删除
+                <AppIcon name="trash" v-else class="me-1" aria-hidden="true" />删除
               </button>
               <button type="button" class="btn btn-secondary app-action-btn" @click="cancelDelete">
-                <i class="bi bi-x-lg me-1" aria-hidden="true"></i>取消
+                <AppIcon name="x-lg" class="me-1" aria-hidden="true" />取消
               </button>
             </div>
             <div v-else class="btn-group">
@@ -594,7 +604,7 @@ async function doEdit() {
                 class="btn btn-primary app-action-btn"
                 @click="openEditDialog(remote)"
               >
-                <i class="bi bi-pencil me-1" aria-hidden="true"></i>
+                <AppIcon name="pencil" class="me-1" aria-hidden="true" />
                 编辑
               </button>
               <button
@@ -602,7 +612,7 @@ async function doEdit() {
                 class="btn btn-danger app-action-btn"
                 @click="promptDelete(remote)"
               >
-                <i class="bi bi-trash me-1" aria-hidden="true"></i>
+                <AppIcon name="trash" class="me-1" aria-hidden="true" />
                 删除
               </button>
             </div>
@@ -628,7 +638,7 @@ async function doEdit() {
               :aria-pressed="presetState(preset) === 'current'"
               @click="applyPreset(preset)"
             >
-              <i class="bi me-1" :class="presetIcon(preset)" aria-hidden="true"></i>
+              <AppIcon :name="presetIcon(preset)" class="me-1" />
               {{ preset.label }}
               <span class="preset-chip__state ms-1">{{ presetActionLabel(preset) }}</span>
             </button>
@@ -897,10 +907,12 @@ async function doEdit() {
 
 <style scoped>
 /* 列表卡片：对齐 AppCard 观感（无边框、圆角、常驻阴影） */
-.app-remote-list .card {
+.app-remote-list .card,
+.app-remote-list :deep(.card) {
   border: 0;
-  border-radius: var(--app-radius);
-  box-shadow: var(--app-shadow);
+  border-radius: 0;
+  border-block-end: 1px solid var(--fp-border);
+  box-shadow: none;
 }
 
 /* 卡片操作/确认按钮：与应用页操作组同高（2.25rem），带图标与文字 */
@@ -913,7 +925,7 @@ async function doEdit() {
 
 /* 预设推荐 chip：与表单风格一致的轻量按钮 */
 .preset-chip {
-  border-radius: 50rem;
+  border-radius: var(--fp-control-radius);
   display: inline-flex;
   align-items: center;
 }

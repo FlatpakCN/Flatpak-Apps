@@ -61,6 +61,7 @@ async function apiFetch(path, options = {}) {
     }
     return await res.json();
   } catch (err) {
+    if (request.signal?.aborted) throw err;
     // 公告生效期间，网络错误 / 服务端错误的提示换成维护说明；其余错误原样抛出
     throw withNoticeHint(err);
   }
@@ -217,7 +218,7 @@ export async function fetchAppSummaries(appIds) {
  * @param {string} [params.sort='name']     - name / created / updated
  * @returns {Promise<{ list: object[], total: number, page: number, pageSize: number }>}
  */
-export async function fetchSearch(params = {}) {
+export async function fetchSearch(params = {}, { signal } = {}) {
   const qs = new URLSearchParams();
   if (params.keyword) qs.set('keyword', params.keyword);
   if (params.category) qs.set('category', params.category);
@@ -231,7 +232,8 @@ export async function fetchSearch(params = {}) {
   if (params.page) qs.set('page', params.page);
   qs.set('pageSize', String(params.pageSize ?? 24));
   if (params.sort) qs.set('sort', params.sort);
-  const data = await apiFetch(`/search${qs.toString() ? '?' + qs : ''}`);
+  const data = await apiFetch(`/search?${qs}`, { signal });
+  if (data?.code !== 0) throw new Error(data?.message || '搜索应用失败');
   return unwrap(data, null, { list: [], total: 0, page: params.page || 1, pageSize: parseInt(qs.get('pageSize')) });
 }
 

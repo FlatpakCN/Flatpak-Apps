@@ -25,12 +25,13 @@ import { resolveUrl } from '../services/config.js';
 import { friendlyErrorMessage } from '../services/errorText.js';
 import { rankInstallSources } from '../services/flathubSource.js';
 import { MIN_USER_REMOTES_VERSION, userRemotesSupported } from '../services/runtimeVersion.js';
+import AppIcon from './AppIcon.vue';
 
 // 已安装应用列表
 const installedApps = ref([]);
 const appstreamMap = ref({}); // app_id -> 应用摘要
 const userDataMap = ref({}); // app_id -> 用户数据占用字节数
-const loading = ref(false);
+const loading = ref(true);
 
 // 操作状态
 const operating = ref(false);
@@ -639,7 +640,8 @@ async function doImport() {
       <div class="d-flex align-items-center gap-3">
         <h2 class="h5 fw-medium mb-0">
           {{ pageMode === 'apps' ? '已安装的应用' : '运行时' }}
-          <template v-if="searchQuery.trim() || scopeFilter !== 'all'">
+          <span v-if="loading" class="app-skeleton catalog-count-skeleton" aria-hidden="true"></span>
+          <template v-else-if="searchQuery.trim() || scopeFilter !== 'all'">
             ({{ filteredList.length }}/{{ pageMode === 'apps' ? installedApps.length : runtimes.length }})
           </template>
           <template v-else>({{ pageMode === 'apps' ? installedApps.length : runtimes.length }})</template>
@@ -653,11 +655,10 @@ async function doImport() {
             :disabled="batchMode || checkingUpdates || updating"
             @click="checkUpdates()"
           >
-            <i
-              class="bi bi-arrow-down-up-circle"
+            <AppIcon
+              name="arrow-down-up-circle"
               :class="{ spinning: checkingUpdates }"
-              aria-hidden="true"
-            ></i>
+            />
             {{ checkingUpdates ? '检查中…' : '检查更新' }}
           </button>
           <div class="btn-group" role="group" aria-label="应用列表迁移">
@@ -668,7 +669,7 @@ async function doImport() {
               :disabled="batchMode || installedApps.length === 0"
               @click="exportApps"
             >
-              <i class="bi bi-box-arrow-up" aria-hidden="true"></i>
+              <AppIcon name="box-arrow-up" aria-hidden="true" />
               导出
             </button>
             <button
@@ -678,7 +679,7 @@ async function doImport() {
               :disabled="batchMode"
               @click="triggerImport"
             >
-              <i class="bi bi-box-arrow-in-down" aria-hidden="true"></i>
+              <AppIcon name="box-arrow-in-down" aria-hidden="true" />
               导入
             </button>
           </div>
@@ -697,16 +698,15 @@ async function doImport() {
             title="批量勾选后一键卸载"
             @click="toggleBatchMode"
           >
-            <i class="bi bi-check2-square" aria-hidden="true"></i>
+            <AppIcon name="check2-square" aria-hidden="true" />
             批量
           </button>
         </template>
         <button type="button" class="btn btn-sm btn-outline-secondary fp-focus" :disabled="batchMode" @click="loadApps">
-          <i
-            class="bi bi-arrow-clockwise"
+          <AppIcon
+            name="arrow-clockwise"
             :class="{ spinning: loading }"
-            aria-hidden="true"
-          ></i>
+          />
           刷新
         </button>
       </div>
@@ -733,7 +733,7 @@ async function doImport() {
         </li>
       </ul>
       <div class="input-group manage-search">
-        <span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
+        <span class="input-group-text"><AppIcon name="search" aria-hidden="true" /></span>
         <input
           v-model="searchQuery"
           type="text"
@@ -748,7 +748,7 @@ async function doImport() {
           aria-label="清除搜索"
           @click="searchQuery = ''"
         >
-          <i class="bi bi-x-lg" aria-hidden="true"></i>
+          <AppIcon name="x-lg" aria-hidden="true" />
         </button>
       </div>
       <ul class="nav nav-pills gap-1 manage-scope-tabs">
@@ -834,7 +834,7 @@ async function doImport() {
       <div class="card-body d-flex flex-column gap-2">
         <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
           <span class="fw-medium">
-            <i class="bi bi-arrow-down-up-circle text-primary me-1" aria-hidden="true"></i>
+            <AppIcon name="arrow-down-up-circle" class="text-primary me-1" aria-hidden="true" />
             {{ updates.length }} 个应用有更新
           </span>
           <button
@@ -862,7 +862,7 @@ async function doImport() {
             v-for="u in updates"
             :key="`${u.app_id}:${u.branch}`"
             type="button"
-            class="btn btn-sm btn-secondary rounded-pill"
+            class="btn btn-sm btn-outline-secondary"
             :disabled="updating"
             :title="`更新 ${u.app_id}`"
             @click="startUpdate([u.app_id])"
@@ -879,14 +879,14 @@ async function doImport() {
     >
       <div class="card-body d-flex flex-column gap-2">
         <span class="fw-medium">
-          <i class="bi bi-eraser text-warning-emphasis me-1" aria-hidden="true"></i>
+          <AppIcon name="eraser" class="text-warning-emphasis me-1" aria-hidden="true" />
           发现 {{ orphanData.length }} 个已卸载应用的残留数据
         </span>
         <div class="d-flex flex-wrap gap-2">
           <span
             v-for="o in orphanData"
             :key="o.app_id"
-            class="btn btn-sm btn-secondary rounded-pill"
+            class="btn btn-sm btn-outline-secondary"
             role="button"
             :title="`点击清理 ${o.app_id} 的残留数据（${humanSize(o.size_bytes)}）`"
             @click="removeOrphanData(o.app_id)"
@@ -898,23 +898,29 @@ async function doImport() {
     </div>
 
     <!-- 加载中：骨架屏占位，保持与列表一致的高度 -->
-    <AppListSkeleton v-if="loading" :count="4" />
+    <AppListSkeleton
+      v-if="loading"
+      class="app-list fp-lattice"
+      :kind="pageMode"
+      :selecting="batchMode && pageMode === 'apps'"
+      :count="Math.min(filteredList.length || 4, 4)"
+    />
 
     <!-- 空状态（区分「没有安装」与「筛选无结果」） -->
     <div
       v-else-if="filteredList.length === 0 && (pageMode === 'apps' ? installedApps.length : runtimes.length) > 0"
-      class="empty-state text-center py-5"
+      class="empty-state fp-empty fp-lattice"
     >
-      <i class="bi bi-funnel empty-icon d-block mb-2" aria-hidden="true"></i>
+      <AppIcon name="funnel" class="empty-icon d-block mb-2" aria-hidden="true" />
       <p class="mb-0">没有符合筛选条件的应用</p>
     </div>
-    <div v-else-if="filteredList.length === 0" class="empty-state text-center py-5">
-      <i class="bi bi-grid-3x3-gap empty-icon d-block mb-2" aria-hidden="true"></i>
+    <div v-else-if="filteredList.length === 0" class="empty-state fp-empty fp-lattice">
+      <AppIcon name="grid-3x3-gap" class="empty-icon d-block mb-2" aria-hidden="true" />
       <p class="mb-0">{{ pageMode === 'apps' ? '暂无已安装的应用' : '暂无已安装的运行时' }}</p>
     </div>
 
     <!-- 应用列表 -->
-    <div v-else-if="pageMode === 'apps'" class="app-list d-flex flex-column gap-2">
+    <div v-else-if="pageMode === 'apps'" class="app-list d-flex flex-column fp-lattice">
       <div
         v-for="app in filteredList"
         :key="appKey(app)"
@@ -924,7 +930,7 @@ async function doImport() {
         :aria-checked="batchMode ? !!batchSelected[appKey(app)] : undefined"
         :tabindex="batchMode ? 0 : undefined"
         @click="batchMode && toggleBatchSelected(app)"
-        @keydown.space.prevent="batchMode && toggleBatchSelected(app)"
+        @keydown.space.self.prevent="batchMode && toggleBatchSelected(app)"
       >
         <div class="card-body d-flex align-items-center gap-3">
           <!-- 批量模式下的勾选框 -->
@@ -938,23 +944,23 @@ async function doImport() {
             @click.stop
           />
           <!-- 图标是进详情页的站内真实链接（批量模式下点击等同勾选，阻止跳转） -->
-          <router-link
+          <component
+            :is="batchMode ? 'span' : 'RouterLink'"
             class="app-icon-wrapper"
-            :to="{ name: 'app-detail', params: { appId: app.app_id } }"
-            @click.prevent="batchMode && toggleBatchSelected(app)"
+            :to="batchMode ? undefined : { name: 'app-detail', params: { appId: app.app_id } }"
           >
             <img
               v-if="appIcon(app.app_id)"
               :src="appIcon(app.app_id)"
               :alt="app.name || app.app_id"
-              class="app-icon"
+              class="app-logo"
               loading="lazy"
               @error="$event.target.style.display = 'none'"
             />
             <div v-else class="app-icon-placeholder">
-              <i class="bi bi-box-seam" aria-hidden="true"></i>
+              <AppIcon name="box-seam" aria-hidden="true" />
             </div>
-          </router-link>
+          </component>
           <div class="app-info d-flex flex-column flex-grow-1 min-w-0">
             <div class="app-name fw-medium line-clamp-1">{{ app.name || app.app_id }}<span v-if="appstreamMap[app.app_id]?.name && appstreamMap[app.app_id]?.name !== (app.name || app.app_id)" class="localized-name">（{{ appstreamMap[app.app_id].name }}）</span></div>
             <div class="app-id-text text-body-secondary font-monospace text-truncate">{{ app.app_id }}</div>
@@ -964,8 +970,8 @@ async function doImport() {
               <span v-if="app.branch" class="badge fw-normal text-body-secondary bg-body-tertiary">{{ app.branch }}</span>
               <span v-if="app.origin" class="badge fw-normal text-body-secondary bg-body-tertiary">{{ app.origin }}</span>
               <span v-if="app.installation" class="badge fw-normal text-body-secondary bg-body-tertiary">{{ app.installation === 'user' ? '用户' : '系统' }}</span>
-              <span v-if="app.size" class="badge fw-normal text-body-secondary bg-body-tertiary" title="安装占用"><i class="bi bi-hdd me-1" aria-hidden="true"></i>{{ app.size }}</span>
-              <span v-if="userDataMap[app.app_id]" class="badge fw-normal text-body-secondary bg-body-tertiary" title="用户数据占用"><i class="bi bi-database me-1" aria-hidden="true"></i>数据 {{ humanSize(userDataMap[app.app_id]) }}</span>
+              <span v-if="app.size" class="badge fw-normal text-body-secondary bg-body-tertiary" title="安装占用"><AppIcon name="hdd" class="me-1" aria-hidden="true" />{{ app.size }}</span>
+              <span v-if="userDataMap[app.app_id]" class="badge fw-normal text-body-secondary bg-body-tertiary" title="用户数据占用"><AppIcon name="database" class="me-1" aria-hidden="true" />数据 {{ humanSize(userDataMap[app.app_id]) }}</span>
             </div>
           </div>
           <!-- 批量模式下隐藏操作按钮，避免与勾选框冲突 -->
@@ -983,7 +989,7 @@ async function doImport() {
                   class="spinner-border spinner-border-sm me-1"
                   aria-hidden="true"
                 ></span>
-                <i v-else class="bi bi-trash me-1" aria-hidden="true"></i>卸载
+                <AppIcon name="trash" v-else class="me-1" aria-hidden="true" />卸载
               </button>
               <button
                 v-if="userDataMap[app.app_id]"
@@ -993,10 +999,10 @@ async function doImport() {
                 :disabled="operating && operatingAppId === appKey(app)"
                 @click="doRemove(app, true)"
               >
-                <i class="bi bi-eraser me-1" aria-hidden="true"></i>卸载并删数据
+                <AppIcon name="eraser" class="me-1" aria-hidden="true" />卸载并删数据
               </button>
               <button type="button" class="btn btn-secondary app-action-btn" @click="cancelRemove">
-                <i class="bi bi-x-lg me-1" aria-hidden="true"></i>取消
+                <AppIcon name="x-lg" class="me-1" aria-hidden="true" />取消
               </button>
             </div>
             <!-- 操作按钮组：统一主题色 -->
@@ -1008,7 +1014,7 @@ async function doImport() {
                 :disabled="operating"
                 @click="doRun(app)"
               >
-                <i class="bi bi-play-fill me-1" aria-hidden="true"></i>运行
+                <AppIcon name="play-fill" class="me-1" aria-hidden="true" />运行
               </button>
               <button
                 type="button"
@@ -1016,7 +1022,7 @@ async function doImport() {
                 title="应用设置（信息 / 权限 / 数据）"
                 @click="openSettings(app)"
               >
-                <i class="bi bi-gear me-1" aria-hidden="true"></i>设置
+                <AppIcon name="gear" class="me-1" aria-hidden="true" />设置
               </button>
               <button
                 type="button"
@@ -1025,7 +1031,7 @@ async function doImport() {
                 :disabled="operating"
                 @click="promptRemove(app)"
               >
-                <i class="bi bi-trash me-1" aria-hidden="true"></i>卸载
+                <AppIcon name="trash" class="me-1" aria-hidden="true" />卸载
               </button>
             </div>
           </div>
@@ -1034,11 +1040,11 @@ async function doImport() {
     </div>
 
     <!-- 运行时列表（runtime 模式）：轻量卡片，仅提供查看与卸载 -->
-    <div v-else-if="pageMode === 'runtimes'" class="app-list d-flex flex-column gap-2">
+    <div v-else-if="pageMode === 'runtimes'" class="app-list d-flex flex-column fp-lattice">
       <div v-for="rt in filteredList" :key="appKey(rt)" class="card app-card">
         <div class="card-body d-flex align-items-center gap-3">
           <div class="app-icon-placeholder">
-            <i class="bi bi-layers" aria-hidden="true"></i>
+            <AppIcon name="layers" aria-hidden="true" />
           </div>
           <div class="app-info d-flex flex-column flex-grow-1 min-w-0">
             <div class="app-name fw-medium line-clamp-1">{{ rt.name || rt.app_id }}</div>
@@ -1047,7 +1053,7 @@ async function doImport() {
               <span v-if="rt.branch" class="badge fw-normal text-body-secondary bg-body-tertiary">{{ rt.branch }}</span>
               <span v-if="rt.origin" class="badge fw-normal text-body-secondary bg-body-tertiary">{{ rt.origin }}</span>
               <span v-if="rt.installation" class="badge fw-normal text-body-secondary bg-body-tertiary">{{ rt.installation === 'user' ? '用户' : '系统' }}</span>
-              <span v-if="rt.size" class="badge fw-normal text-body-secondary bg-body-tertiary" title="安装占用"><i class="bi bi-hdd me-1" aria-hidden="true"></i>{{ rt.size }}</span>
+              <span v-if="rt.size" class="badge fw-normal text-body-secondary bg-body-tertiary" title="安装占用"><AppIcon name="hdd" class="me-1" aria-hidden="true" />{{ rt.size }}</span>
             </div>
           </div>
           <div class="app-actions d-flex align-items-center flex-shrink-0">
@@ -1063,10 +1069,10 @@ async function doImport() {
                   class="spinner-border spinner-border-sm me-1"
                   aria-hidden="true"
                 ></span>
-                <i v-else class="bi bi-trash me-1" aria-hidden="true"></i>卸载
+                <AppIcon name="trash" v-else class="me-1" aria-hidden="true" />卸载
               </button>
               <button type="button" class="btn btn-secondary app-action-btn" @click="cancelRemove">
-                <i class="bi bi-x-lg me-1" aria-hidden="true"></i>取消
+                <AppIcon name="x-lg" class="me-1" aria-hidden="true" />取消
               </button>
             </div>
             <button
@@ -1077,7 +1083,7 @@ async function doImport() {
               :disabled="operating"
               @click="promptRemove(rt)"
             >
-              <i class="bi bi-trash me-1" aria-hidden="true"></i>卸载
+              <AppIcon name="trash" class="me-1" aria-hidden="true" />卸载
             </button>
           </div>
         </div>
@@ -1092,7 +1098,7 @@ async function doImport() {
       size="modal-sm"
     >
       <p class="mb-0 d-flex align-items-center gap-2">
-        <i class="bi bi-check-circle-fill text-success fs-4" aria-hidden="true"></i>
+        <AppIcon name="check-circle-fill" class="text-success fs-4" aria-hidden="true" />
         所有应用均为最新
       </p>
 
@@ -1181,7 +1187,7 @@ async function doImport() {
               :aria-selected="settingsTab === 'info'"
               @click="settingsTab = 'info'"
             >
-              <i class="bi bi-info-circle me-1" aria-hidden="true"></i>信息
+              <AppIcon name="info-circle" class="me-1" aria-hidden="true" />信息
             </button>
           </li>
           <li class="nav-item" role="presentation">
@@ -1193,7 +1199,7 @@ async function doImport() {
               :aria-selected="settingsTab === 'perm'"
               @click="settingsTab = 'perm'"
             >
-              <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>权限
+              <AppIcon name="shield-lock" class="me-1" aria-hidden="true" />权限
             </button>
           </li>
           <li class="nav-item" role="presentation">
@@ -1205,7 +1211,7 @@ async function doImport() {
               :aria-selected="settingsTab === 'data'"
               @click="settingsTab = 'data'"
             >
-              <i class="bi bi-database me-1" aria-hidden="true"></i>数据
+              <AppIcon name="database" class="me-1" aria-hidden="true" />数据
             </button>
           </li>
         </ul>
@@ -1246,7 +1252,7 @@ async function doImport() {
           <div v-else class="tab-pane show active" role="tabpanel">
             <div class="d-flex flex-column gap-3">
               <div class="d-flex align-items-center gap-2">
-                <i class="bi bi-database fs-4 text-body-secondary" aria-hidden="true"></i>
+                <AppIcon name="database" class="fs-4 text-body-secondary" aria-hidden="true" />
                 <div class="min-w-0">
                   <div class="font-monospace small text-truncate">{{ settingsApp.app_id }}</div>
                   <div class="small text-body-secondary">
@@ -1256,7 +1262,7 @@ async function doImport() {
               </div>
 
               <div class="alert alert-warning mb-0 small d-flex gap-2" role="alert">
-                <i class="bi bi-exclamation-triangle flex-shrink-0" aria-hidden="true"></i>
+                <AppIcon name="exclamation-triangle" class="flex-shrink-0" aria-hidden="true" />
                 <span>清除将删除该应用的全部本地数据（配置、缓存等，位于 <span class="font-monospace">~/.var/app/{{ settingsApp.app_id }}</span>），操作不可恢复；应用本身不会被卸载。</span>
               </div>
 
@@ -1277,7 +1283,7 @@ async function doImport() {
                   :disabled="clearingData"
                   @click="clearDataArmed = null"
                 >
-                  <i class="bi bi-x-lg me-1" aria-hidden="true"></i>取消
+                  <AppIcon name="x-lg" class="me-1" aria-hidden="true" />取消
                 </button>
               </div>
               <button
@@ -1287,7 +1293,7 @@ async function doImport() {
                 :disabled="!userDataMap[settingsApp.app_id]"
                 @click="clearDataArmed = settingsApp.app_id"
               >
-                <i class="bi bi-eraser me-1" aria-hidden="true"></i>清除数据
+                <AppIcon name="eraser" class="me-1" aria-hidden="true" />清除数据
               </button>
             </div>
           </div>
@@ -1330,7 +1336,7 @@ async function doImport() {
   cursor: pointer;
 }
 
-.app-icon,
+.app-logo,
 .app-icon-placeholder {
   width: 3rem;
   height: 3rem;
@@ -1338,7 +1344,7 @@ async function doImport() {
   background: var(--bs-secondary-bg);
 }
 
-.app-icon {
+.app-logo {
   object-fit: contain;
 }
 
@@ -1355,7 +1361,7 @@ async function doImport() {
 }
 
 .app-card {
-  border-radius: var(--app-radius);
+  border-radius: 0;
 }
 
 /* 批量模式：卡片可点击选择，选中时描边高亮 */
@@ -1363,12 +1369,6 @@ async function doImport() {
   cursor: pointer;
   user-select: none;
   transition: box-shadow 0.15s ease, border-color 0.15s ease;
-}
-
-/* 批量选中态：淡红背景高亮 */
-.app-card--selected {
-  background: color-mix(in srgb, var(--bs-danger) 10%, var(--bs-body-bg));
-  box-shadow: var(--app-shadow);
 }
 
 /* 文本排版 */
@@ -1404,17 +1404,6 @@ async function doImport() {
 
 .empty-hint {
   opacity: 0.7;
-}
-
-/* 骨架屏 */
-.skeleton-icon {
-  width: 3rem;
-  height: 3rem;
-  flex-shrink: 0;
-}
-
-.skeleton-line {
-  height: 0.75rem;
 }
 
 /* 对话框内容 */
@@ -1458,15 +1447,18 @@ async function doImport() {
 }
 
 /* 列表卡片：对齐 AppCard 观感（无边框、圆角、常驻阴影） */
-.app-list .card {
+.app-list .card,
+.app-list :deep(.card) {
   border: 0;
-  border-radius: var(--app-radius);
-  box-shadow: var(--app-shadow);
+  border-radius: 0;
+  border-block-end: 1px solid var(--fp-border);
+  box-shadow: none;
 }
 
-/* 批量选中态：淡红背景高亮 */
+/* 批量选择沿用目录筛选的选中底色。 */
 .app-list .card.app-card--selected {
-  background: color-mix(in srgb, var(--bs-danger) 10%, var(--bs-body-bg));
+  background: var(--fp-selection);
+  box-shadow: inset 2px 0 var(--fp-accent);
 }
 
 /* 搜索框与范围筛选 tab：与列表头部协调的紧凑尺寸 */
@@ -1486,8 +1478,17 @@ async function doImport() {
 
 /* 移动端：操作按钮组换行到卡片底部独占一行，logo 与文字信息保持同一行 */
 @media (max-width: 767.98px) {
-  /* 列表头部：标题独占一行，工具按钮组占满第二行、每颗等宽 */
-  .list-header .btn-group {
+  /* 列表头部：宽度不足时标题独占一行（保持居左），操作按钮整体换到下一行铺满 */
+  .list-header {
+    flex-direction: column;
+  }
+
+  /* Bootstrap 的 align-items-center 带 !important，标题行需显式占满才能居左 */
+  .list-header > div:first-child {
+    width: 100%;
+  }
+
+  .list-header .manage-toolbar {
     width: 100%;
   }
 
@@ -1498,7 +1499,7 @@ async function doImport() {
     font-size: 0.8125rem;
   }
 
-  .list-header .btn-group .btn i {
+  .list-header .btn-group .btn .app-icon {
     margin-inline-end: 0 !important;
   }
 

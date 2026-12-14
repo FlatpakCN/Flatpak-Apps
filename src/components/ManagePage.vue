@@ -5,6 +5,8 @@ import ManageApps from './ManageApps.vue';
 import ManageRemotes from './ManageRemotes.vue';
 import ManageSettings from './ManageSettings.vue';
 import CodeInput from './CodeInput.vue';
+import CatalogSegments from './CatalogSegments.vue';
+import AppIcon from './AppIcon.vue';
 import {
   RUNTIME_INSTALL_COMMAND,
   RUNTIME_REPO_URL,
@@ -20,9 +22,9 @@ const runtimeStatus = useRuntimeStatus();
 // 页签始终全部保留：运行时离线（未安装 / 浏览器拦截本地网络请求）时
 // 由页内提示卡说明原因，不再强制重定向到设置页（那会让用户觉得「页面点不开」）
 const tabs = [
-  { value: 'apps', label: '应用', icon: 'bi-box-seam' },
-  { value: 'remotes', label: '远程仓库', icon: 'bi-hdd-network' },
-  { value: 'settings', label: '设置', icon: 'bi-gear' },
+  { value: 'apps', label: '应用', icon: 'bi-box-seam', to: '/manage/apps' },
+  { value: 'remotes', label: '远程仓库', icon: 'bi-hdd-network', to: '/manage/remotes' },
+  { value: 'settings', label: '设置', icon: 'bi-gear', to: '/manage/settings' },
 ];
 
 const activeTab = computed(() => {
@@ -34,25 +36,20 @@ const activeTab = computed(() => {
 
 <template>
   <div class="manage-page app-page">
-    <ul class="nav nav-pills flex-nowrap overflow-auto manage-tabs">
-      <li v-for="tab in tabs" :key="tab.value" class="nav-item">
-        <router-link
-          class="nav-link d-flex align-items-center gap-2 text-nowrap"
-          :class="{ active: activeTab === tab.value }"
-          :to="`/manage/${tab.value}`"
-        >
-          <i :class="['bi', tab.icon]" aria-hidden="true"></i>
-          {{ tab.label }}
-        </router-link>
-      </li>
-    </ul>
+    <header class="fp-page-head">
+      <div>
+        <h1>本机管理</h1>
+        <p>管理已安装的 Flatpak 应用、软件源和商店设置。</p>
+      </div>
+      <CatalogSegments :items="tabs" :selected="activeTab" label="本机管理导航" />
+    </header>
 
     <div class="tab-content d-flex flex-column gap-3">
       <!-- 未安装服务 / 浏览器拦截本地网络：提示卡片，宽度与设置页卡片一致 -->
-      <div v-if="runtimeKnownDown" class="card runtime-missing">
+      <div v-if="runtimeKnownDown" class="card runtime-missing fp-lattice">
         <div class="card-body d-flex flex-column gap-3">
           <div class="d-flex align-items-center gap-2">
-            <i class="bi bi-exclamation-circle fs-5 text-warning" aria-hidden="true"></i>
+            <AppIcon name="exclamation-circle" class="fs-5 text-warning" aria-hidden="true" />
             <span v-if="runtimeStatus.blocked" class="fw-medium">浏览器已拦截本地网络请求</span>
             <span v-else class="fw-medium">
               尚未安装
@@ -66,7 +63,7 @@ const activeTab = computed(() => {
             </p>
             <div>
               <button type="button" class="btn btn-sm btn-outline-primary" @click="checkRuntime({ immediate: true })">
-                <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>重新检测
+                <AppIcon name="arrow-clockwise" class="me-1" aria-hidden="true" />重新检测
               </button>
             </div>
           </template>
@@ -90,21 +87,20 @@ const activeTab = computed(() => {
 </template>
 
 <style scoped>
-.manage-tabs {
-  gap: 0.5rem;
+.manage-page {
+  gap: var(--fp-space-4);
 }
 
-/* 运行时缺失提示卡片：宽度与设置页卡片（.settings-wrap）一致 */
 .runtime-missing {
-  width: 100%;
-  max-width: 600px;
-  /* 与设置项卡片一致：无边框 + 统一阴影 */
+  width: min(100%, 46rem);
   border: 0;
-  border-radius: var(--app-radius);
-  box-shadow: var(--app-shadow);
+  border-radius: 0;
 }
 
-/* 各标签页内容高度差异较大，给一个高度下限避免切换时页面塌陷、跳动 */
+.runtime-missing .card-body {
+  padding: var(--fp-space-4);
+}
+
 .tab-content {
   min-height: 26rem;
 }

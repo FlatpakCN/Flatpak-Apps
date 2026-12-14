@@ -1,683 +1,570 @@
 <script setup>
-import { ref, computed, watch, onMounted, onActivated, nextTick } from 'vue';
+import { computed, nextTick, onActivated, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import AppCard from './AppCard.vue';
-import AppCardSkeleton from './AppCardSkeleton.vue';
+import CatalogGrid from './CatalogGrid.vue';
+import CatalogSegments from './CatalogSegments.vue';
 import Pagination from './Pagination.vue';
-import { useCategories, useCategoryApps, useAppList } from '../composables/useApi.js';
-import * as api from '../services/api.js';
-import { alert } from '../services/dialog.js';
-import { matchSensitiveWord } from '../services/sensitiveWords.js';
-import { CATEGORY_NAMES, CATEGORY_ICONS, firstCategoryLabel } from '../services/categories.js';
-import { getScrollPosition, getMainContentEl } from '../services/scrollMemory.js';
+import { fetchCategories } from '../services/api.js';
+import { fetchCatalogPage } from '../services/catalog.js';
+import config from '../services/config.js';
+import { CATALOG_TAGS, CATEGORY_ICONS, CATEGORY_NAMES, SUBCATEGORIES } from '../services/categories.js';
+import { getMainContentEl, getScrollPosition } from '../services/scrollMemory.js';
+import AppIcon from './AppIcon.vue';
 
-// keep-alive 按组件名缓存（App.vue 的 router-view include），
-// 从详情页返回搜索结果 / 分类浏览时保留列表与滚动位置
 defineOptions({ name: 'FilterPage' });
 
-const router = useRouter();
 const route = useRoute();
+const router = useRouter();
+const pageSize = 42;
+const number = new Intl.NumberFormat('zh-CN');
+const alternateSorts = [
+  ['popular', '热门优先'],
+  ['created', '最新上架'],
+  ['updated', '最近更新'],
+];
+const catalog = ref({ list: [], total: 0, page: 1, pageSize });
+const loading = ref(true);
+const error = ref('');
+const categoryNav = ref(null);
+/** 分类页不展示的分类 */
+const HIDDEN_CATEGORIES = new Set(['healthfitness']);
+const categories = ref(Object.keys(CATEGORY_NAMES).filter(name => name !== 'all' && !HIDDEN_CATEGORIES.has(name)));
 
-/** 分类侧栏图标（接口若返回未知分类则用兜底图标） */
-const DEFAULT_CATEGORY_ICON = 'bi-box-seam';
+const category = computed(() => typeof route.params.category === 'string'
+  ? route.params.category.toLowerCase() || 'all'
+  : 'all');
+const categoryName = computed(() => CATEGORY_NAMES[category.value] || category.value);
+const subcategories = computed(() => SUBCATEGORIES[category.value] || []);
+const tags = computed(() => CATALOG_TAGS[category.value] || []);
+const subcategory = computed(() => subcategories.value.some(([value]) => value === route.query.subcategory)
+  ? route.query.subcategory
+  : '');
+const tag = computed(() => typeof route.query.keyword_tag === 'string' ? route.query.keyword_tag.trim() : '');
+const scope = computed(() => route.query.scope === 'recommended' ? 'recommended' : 'all');
+const sorts = computed(() => scope.value === 'recommended'
+  ? [['default', '推荐顺序'], ...alternateSorts, ['name', '按名称']]
+  : [['default', '按名称'], ...alternateSorts]);
+const sort = computed(() => sorts.value.some(([value]) => value === route.query.sort) ? route.query.sort : 'default');
+const page = computed(() => {
+  const value = Number(route.query.page);
+  return Number.isSafeInteger(value) && value > 0 ? value : 1;
+});
 
-function categoryIcon(cat) {
-  return CATEGORY_ICONS[cat] || DEFAULT_CATEGORY_ICON;
+const totalPages = computed(() => Math.ceil(catalog.value.total / (catalog.value.pageSize || pageSize)));
+const hasFilters = computed(() => !!(subcategory.value || tag.value || scope.value !== 'all' || sort.value !== 'default'));
+const hasCustomTag = computed(() => tag.value && !tags.value.some(([value]) => value === tag.value));
+const requestKey = computed(() => route.name === 'filter' ? JSON.stringify([route.fullPath, config.apiBase]) : '');
+
+function toFilter(patch = {}) {
+  const state = {
+    category: category.value, subcategory: subcategory.value, keyword_tag: tag.value, scope: scope.value,
+    sort: sort.value, page: 1, ...patch,
+  };
+  const query = {};
+  if (state.subcategory) query.subcategory = state.subcategory;
+  if (state.keyword_tag) query.keyword_tag = state.keyword_tag;
+  if (state.scope !== 'all') query.scope = state.scope;
+  if (state.sort !== 'default') query.sort = state.sort;
+  if (state.page > 1) query.page = state.page;
+  return { name: 'filter', params: { category: state.category }, query };
 }
 
-const ALL_CATEGORY = 'all';
-
-// API 封装
-const {
-  data: categories, loading: catLoading, fetchCategories: loadCategories
-} = useCategories();
-
-const {
-  data: catResult, loading: catResultLoading, error: catResultError, fetchCategoryApps: loadCategoryApps
-} = useCategoryApps();
-
-const {
-  data: appListData, loading: appListLoading, error: appListError, fetchAppList: loadAppList
-} = useAppList();
-
-// 图标预加载状态
-const catIconLoading = ref(false);
-const searchIconLoading = ref(false);
-
-// 列表加载失败提示（分类/标签/搜索通道共用展示位；失败必须可见、可重试，
-// 否则要么残留上一个关键词的旧结果、要么被误读成"该分类下没有应用"）
-const listError = ref('');
-const searchError = ref('');
-
-/** 预加载图标图片，确保图片下载完再展示 */
-function preloadIcons(list) {
-  const urls = list
-    .map((app) => app.icon)
-    .filter((icon) => icon && (icon.startsWith('http://') || icon.startsWith('https://')));
-
-  if (urls.length === 0) return;
-
-  return Promise.allSettled(
-    urls.map(
-      (url) =>
-        new Promise((resolve) => {
-          const img = new Image();
-          img.onload = resolve;
-          img.onerror = resolve; // 加载失败也不阻塞
-          img.src = url;
-        }),
-    ),
-  );
+function categoryTo(value) {
+  return toFilter({ category: value, subcategory: '', keyword_tag: '' });
 }
 
-// 分类浏览
-const selectedCategory = ref(ALL_CATEGORY);
-const catResults = ref([]);
-const catPage = ref(1);
-const catTotalPages = ref(0);
-const catTotalHits = ref(0);
+const scopeItems = computed(() => [
+  { value: 'all', label: '全部应用', to: toFilter({ scope: 'all' }) },
+  { value: 'recommended', label: '推荐应用', to: toFilter({ scope: 'recommended' }) },
+]);
+const resetTo = computed(() => ({ name: 'filter', params: { category: category.value } }));
+const pageTo = value => toFilter({ page: value });
 
-// 标签筛选（/filter?keyword_tag=xxx）：复用搜索通道，结果与分类浏览共用展示区
-const activeKeywordTag = ref('');
+let request = 0;
+let renderedKey = '';
 
-/** 按标签检索应用（AppStream keywords 精确 ILIKE 匹配，后端已排除隐藏应用） */
-// 分类/标签通道竞态守卫：快速切分类/翻页时旧响应晚到不得覆盖新状态
-let catSeq = 0;
+async function loadCatalog(force = false) {
+  const key = requestKey.value;
+  if (!key || !force && key === renderedKey) return;
 
-async function doTagSearch(page = 1, tag) {
-  const t = tag || activeKeywordTag.value;
-  if (!t) return;
-  const seq = ++catSeq;
-  catResultLoading.value = true;
-  listError.value = '';
+  const seq = ++request;
+  loading.value = true;
+  error.value = '';
   try {
-    const data = await api.fetchSearch({ keyword_tag: t, page, pageSize: BROWSE_PAGE_SIZE, sort: 'name' });
-    if (seq !== catSeq) return; // 已有更新的分类/翻页请求，丢弃本次结果
-    catResults.value = data.list || [];
-    catTotalHits.value = data.total || 0;
-    catTotalPages.value = Math.ceil((data.total || 0) / (data.pageSize || BROWSE_PAGE_SIZE)) || 0;
-    catPage.value = data.page || page;
-    preloadIcons(catResults.value);
-  } catch (e) {
-    if (seq !== catSeq) return;
-    catResults.value = [];
-    catTotalHits.value = 0;
-    catTotalPages.value = 0;
-    listError.value = e?.message || '加载失败';
-  } finally {
-    if (seq === catSeq) catResultLoading.value = false;
-  }
-}
-
-// 搜索
-const keyword = ref('');
-
-// 敏感词合规提醒：命中词表时弹模态框提醒遵守法律法规，不拦截搜索
-let lastComplianceKeyword = '';
-
-/** 同一关键词只提醒一次，避免翻页 / 重复搜索时反复打扰 */
-function maybeAlertCompliance(kw) {
-  if (!kw || kw === lastComplianceKeyword) return;
-  if (matchSensitiveWord(kw)) {
-    lastComplianceKeyword = kw;
-    alert({
-      headline: '温馨提示',
-      description:
-        '您搜索的内容涉及敏感词。根据国家相关法律法规，请自觉遵守法律法规，文明上网，合理使用搜索功能。',
+    const data = await fetchCatalogPage({
+      category: category.value === 'all' ? '' : category.value,
+      subcategory: subcategory.value,
+      keyword_tag: tag.value,
+      scope: scope.value,
+      sort: sort.value,
+      page: page.value,
+      pageSize,
     });
-  }
-}
-
-// ===== 搜索请求 =====
-let searchSeq = 0;
-let renderedKeyword = ''; // 页面当前已渲染结果的搜索词
-let renderedPage = 1;
-
-/** 显式触发搜索（点击搜索按钮 / 回车）：交由路由驱动请求 */
-function submitSearch() {
-  const kw = keyword.value.trim();
-  if (!kw) return;
-  const target = { path: '/search', query: { keyword: kw, page: 1 } };
-  // 重复提交同一搜索时 URL 不变、不会触发路由同步，直接按当前路由重新拉取
-  if (route.fullPath === router.resolve(target).fullPath) {
-    syncFromRoute();
-    return;
-  }
-  router.push(target);
-}
-
-/** 回车搜索：输入法组字中的回车（确认候选词）不触发 */
-function onSearchEnter(e) {
-  if (e.isComposing) return;
-  submitSearch();
-}
-
-/** 清空输入框：回到未搜索的初始态（结果区由路由同步清空） */
-function clearSearch() {
-  keyword.value = '';
-  router.replace({ path: '/search' });
-  searchInputRef.value?.focus();
-}
-
-/** 分类 / 全部应用每页条数（24 = 3 列 × 8 行） */
-const BROWSE_PAGE_SIZE = 24;
-
-/** 搜索每页条数（与卡片网格一致：xl/xxl 均 3 列，3 行 = 9） */
-const SEARCH_PAGE_SIZE = 9;
-
-const searchInputRef = ref(null);
-const searchResults = ref([]);
-const searchPage = ref(1);
-const searchTotal = ref(0);
-const searchPageSize = ref(SEARCH_PAGE_SIZE);
-
-// 从路由读取状态
-const activeTab = computed(() => {
-  if (route.path.startsWith('/search')) return 'search';
-  return 'category';
-});
-
-/** 已提交的搜索词（以路由为准）：输入框里未提交的内容不参与结果区渲染 */
-const submittedKeyword = computed(() => (route.query.keyword || '').trim());
-
-// 加载分类列表
-onMounted(() => {
-  loadCategories();
-  syncFromRoute();
-});
-
-// 返回本页时恢复离开前的滚动位置（保存由 router.afterEach 在重置前完成）
-onActivated(() => {
-  const el = getMainContentEl();
-  if (el) el.scrollTop = getScrollPosition(route.path);
-});
-
-// 路由变化时同步状态
-watch(() => route.fullPath, () => {
-  syncFromRoute();
-});
-
-function syncFromRoute() {
-  if (route.path.startsWith('/search')) {
-    const q = route.query.keyword || '';
-    if (keyword.value !== q) {
-      keyword.value = q;
-    }
-    const p = parseInt(route.query.page) || 1;
-    if (q) {
-      maybeAlertCompliance(q);
-      // 已渲染过同样的关键词与页码（重复提交同一搜索）：跳过重复请求
-      if (q === renderedKeyword && p === renderedPage) {
-        return;
-      }
-      doSearch(p, q);
-    } else {
-      searchResults.value = [];
-      searchTotal.value = 0;
-      searchError.value = '';
-      renderedKeyword = '';
-      renderedPage = 1;
-    }
-    // 自动聚焦搜索输入框
-    nextTick(() => {
-      searchInputRef.value?.focus();
-    });
-  } else if (route.path.startsWith('/filter')) {
-    // 标签筛选：/filter?keyword_tag=xxx，复用搜索通道按 keyword_tag 检索
-    const tag = route.query.keyword_tag || '';
-    if (tag) {
-      activeKeywordTag.value = tag;
-      selectedCategory.value = ''; // 清除分类导航高亮（当前处于标签筛选模式）
-      const p = parseInt(route.query.page) || 1;
-      doTagSearch(p, tag);
-      document.title = `「${tag}」标签 - 筛选 - Flatpak Apps - Linux应用商店`;
+    if (seq !== request || key !== requestKey.value) return;
+    const maxPage = Math.max(1, Math.ceil(data.total / (data.pageSize || pageSize)));
+    if (page.value > maxPage) {
+      router.replace(pageTo(maxPage));
       return;
     }
-    activeKeywordTag.value = '';
-    const cat = route.params.category || ALL_CATEGORY;
-    selectedCategory.value = cat;
-    const p = parseInt(route.query.page) || 1;
-    doCategoryBrowse(p, cat);
-    // 设置页面标题：分类名称 + 页码 + 筛选
-    const catLabel = CATEGORY_NAMES[cat] || cat;
-    const pageStr = p > 1 ? ` - 第 ${p} 页` : '';
-    document.title = `${catLabel}${pageStr} - 筛选 - Flatpak Apps - Linux应用商店`;
-  }
-}
-
-// 按分类浏览
-async function doCategoryBrowse(page = 1, cat) {
-  const c = cat || selectedCategory.value || ALL_CATEGORY;
-  const seq = ++catSeq;
-  catIconLoading.value = true;
-  listError.value = '';
-  try {
-    if (c === ALL_CATEGORY) {
-      await loadAppList({ page, pageSize: BROWSE_PAGE_SIZE, detail: 1 });
-      if (seq !== catSeq) return;
-      // useAppList 失败时不重置 data——必须检查 error，否则会把上一页的旧列表当成本页结果
-      if (appListError.value) {
-        listError.value = appListError.value;
-        catResults.value = [];
-        catTotalHits.value = 0;
-        catTotalPages.value = 0;
-        return;
-      }
-      catResults.value = appListData.value.list || [];
-      catTotalHits.value = appListData.value.total || 0;
-      catTotalPages.value =
-        Math.ceil(appListData.value.total / (appListData.value.pageSize || BROWSE_PAGE_SIZE)) || 0;
-      catPage.value = appListData.value.page || page;
-    } else {
-      await loadCategoryApps(c, page);
-      if (seq !== catSeq) return;
-      if (catResultError.value) {
-        listError.value = catResultError.value;
-        return; // useCategoryApps 失败时已把 data 重置为空结构
-      }
-      catResults.value = catResult.value.hits || [];
-      catTotalPages.value = catResult.value.totalPages || 0;
-      catTotalHits.value = catResult.value.totalHits || 0;
-      catPage.value = catResult.value.page || page;
-    }
-    // 等待所有图标下载完再展示
-    await preloadIcons(catResults.value);
-  } catch (e) {
-    if (seq !== catSeq) return;
-    listError.value = e?.message || '加载失败';
-    catResults.value = [];
+    catalog.value = data;
+    renderedKey = key;
+  } catch (cause) {
+    if (seq !== request || key !== requestKey.value) return;
+    error.value = cause.message || '读取应用目录失败';
+    catalog.value = { list: [], total: 0, page: 1, pageSize };
   } finally {
-    if (seq === catSeq) catIconLoading.value = false;
+    if (seq === request) loading.value = false;
   }
 }
 
-// 搜索（路由驱动：URL 直达 / 分页 / 前进后退）
-async function doSearch(page = 1, q) {
-  const kw = q ?? keyword.value.trim();
-  if (!kw) {
-    searchResults.value = [];
-    searchTotal.value = 0;
+watch(requestKey, (key) => {
+  if (!key) {
+    if (loading.value) {
+      ++request;
+      loading.value = false;
+    }
     return;
   }
-  // 已渲染过同样的关键词与页码：跳过重复请求
-  if (kw === renderedKeyword && page === renderedPage) {
-    return;
+  if (key !== renderedKey) {
+    renderedKey = '';
+    loadCatalog();
   }
-  const seq = ++searchSeq; // 竞态守卫：连续提交 / 翻页时只采纳最后一次响应
-  searchIconLoading.value = true;
-  try {
-    const data = await api.fetchSearch({ keyword: kw, page, pageSize: SEARCH_PAGE_SIZE });
-    if (seq !== searchSeq) return; // 已有更新的搜索，丢弃本次结果
-    searchError.value = '';
-    searchResults.value = data.list || [];
-    searchTotal.value = data.total || 0;
-    searchPage.value = data.page || page;
-    searchPageSize.value = data.pageSize || SEARCH_PAGE_SIZE;
-    renderedKeyword = kw;
-    renderedPage = page;
-    // 等待所有图标下载完再展示
-    await preloadIcons(searchResults.value);
-  } catch (e) {
-    if (seq !== searchSeq) return;
-    searchError.value = e?.message || '搜索失败';
-    searchResults.value = [];
-    searchTotal.value = 0;
-  } finally {
-    if (seq === searchSeq) searchIconLoading.value = false;
-  }
+}, { immediate: true });
+
+watch([category, tag, page], () => {
+  if (route.name !== 'filter') return;
+  const pageSuffix = page.value > 1 ? ` - 第 ${page.value} 页` : '';
+  const title = tag.value ? `「${tag.value}」标签` : categoryName.value;
+  document.title = `${title}${pageSuffix} - Flatpak Apps - Linux 应用商店`;
+}, { immediate: true, flush: 'post' });
+
+function revealActiveCategory() {
+  if (!window.matchMedia('(max-width: 899.98px)').matches) return;
+  const nav = categoryNav.value;
+  const active = nav?.querySelector('[aria-current="page"]');
+  if (nav && active) nav.scrollLeft = active.offsetLeft - nav.offsetLeft - (nav.clientWidth - active.clientWidth) / 2;
 }
 
-/** 重试当前通道的加载（错误横幅按钮）：重新按当前路由触发 */
-function retryLoad() {
-  searchError.value = '';
-  listError.value = '';
-  // 失败路径没有更新 renderedKeyword/renderedPage，syncFromRoute 会重新发起请求
-  syncFromRoute();
-}
+watch(category, () => nextTick(revealActiveCategory));
 
-// 搜索分页
-const searchTotalPages = computed(() => Math.ceil(searchTotal.value / searchPageSize.value) || 0);
+onMounted(() => {
+  fetchCategories()
+    .then((list) => {
+      if (list.length) {
+        categories.value = [...new Set(list.map(value => value.toLowerCase()))]
+          .filter(value => value !== 'all' && !HIDDEN_CATEGORIES.has(value));
+      }
+    })
+    .catch(() => {});
+  revealActiveCategory();
+});
 
-// 翻页（跳页对话框等程序化跳转走这里；分页条上的页码由 Pagination 渲染成真实链接）
-function goToPage(page) {
-  router.push(pageTo(page));
-}
-
-/** 分页条每一页的链接目标：翻页后由路由变化统一驱动数据加载 */
-function pageTo(p) {
-  if (activeTab.value === 'category') {
-    // 标签筛选模式：翻页保留 keyword_tag 参数
-    if (activeKeywordTag.value) {
-      return { path: route.path, query: { keyword_tag: activeKeywordTag.value, page: p } };
-    }
-    return { path: route.path, query: { page: p } };
-  }
-  return { path: '/search', query: { keyword: submittedKeyword.value, page: p } };
-}
+onActivated(() => {
+  const el = getMainContentEl();
+  if (el) el.scrollTop = getScrollPosition(route.fullPath);
+});
 </script>
 
 <template>
-  <div class="filter-page app-page">
-    <!-- ===== 分类浏览 ===== -->
-    <template v-if="activeTab === 'category'">
-      <!-- 桌面端：左侧分类栏 + 右侧结果；移动端：分类条在结果上方 -->
-      <div class="filter-layout">
-        <nav class="filter-sidebar" aria-label="应用分类">
-          <ul class="nav nav-pills category-chips">
-            <li class="nav-item">
-              <!-- 分类切换是站内真实链接：分类页可被爬虫顺着链接发现 -->
-              <router-link
-                class="nav-link d-flex align-items-center gap-2"
-                :class="{ active: selectedCategory === ALL_CATEGORY }"
-                :aria-current="selectedCategory === ALL_CATEGORY ? 'page' : undefined"
-                :to="`/filter/${ALL_CATEGORY}`"
-              >
-                <i :class="['bi', categoryIcon(ALL_CATEGORY)]" aria-hidden="true"></i>
-                {{ CATEGORY_NAMES[ALL_CATEGORY] }}
-              </router-link>
-            </li>
-            <li v-for="cat in categories" :key="cat" class="nav-item">
-              <router-link
-                class="nav-link d-flex align-items-center gap-2"
-                :class="{ active: selectedCategory === cat }"
-                :aria-current="selectedCategory === cat ? 'page' : undefined"
-                :to="`/filter/${cat}`"
-              >
-                <i :class="['bi', categoryIcon(cat)]" aria-hidden="true"></i>
-                {{ CATEGORY_NAMES[cat] || cat }}
-              </router-link>
-            </li>
-          </ul>
-        </nav>
+  <div class="category-page app-page">
+    <div class="category-layout">
+      <aside class="category-index">
+        <div class="fp-section-head">
+          <h2>应用类别</h2>
+        </div>
+        <div class="fp-lattice">
+          <nav ref="categoryNav" class="category-index__links" aria-label="一级应用分类">
+            <RouterLink
+              v-for="item in ['all', ...categories]"
+              :key="item"
+              :to="categoryTo(item)"
+              class="fp-focus"
+              :class="{ 'is-active': category === item }"
+              :aria-current="category === item ? 'page' : undefined"
+            >
+              <AppIcon :name="CATEGORY_ICONS[item] || 'bi-box-seam'" />
+              <span>{{ CATEGORY_NAMES[item] || item }}</span>
+              <AppIcon name="chevron-right" class="category-index__arrow" aria-hidden="true" />
+            </RouterLink>
+          </nav>
+        </div>
+      </aside>
 
-        <div class="filter-results">
-          <!-- 标签筛选模式：显示当前标签与"清除筛选"入口 -->
-          <div v-if="activeKeywordTag" class="result-stats d-flex align-items-center gap-2">
-            <h1 class="h5 mb-0">
-              <i class="bi bi-tag me-1" aria-hidden="true"></i>{{ activeKeywordTag }}
-            </h1>
-            <router-link class="btn btn-sm btn-outline-secondary" to="/filter/all">
-              <i class="bi bi-x-lg me-1" aria-hidden="true"></i>清除筛选
-            </router-link>
+      <section class="category-results" aria-labelledby="category-results-title">
+        <header class="category-results__head">
+          <div class="category-results__heading">
+            <h1 id="category-results-title">{{ categoryName }}</h1>
+            <p class="category-results__count" role="status">
+              <template v-if="loading">
+                <span class="app-skeleton catalog-count-skeleton" aria-hidden="true"></span>
+                <span class="visually-hidden">正在加载应用数量</span>
+              </template>
+              <template v-else>{{ error ? '加载失败' : `${number.format(catalog.total)} 个应用` }}</template>
+            </p>
           </div>
-          <!-- 结果统计（加载中显示骨架） -->
-          <div v-else-if="catResultLoading || appListLoading || catIconLoading" class="result-stats">
-            <div class="app-skeleton stats-skeleton"></div>
+          <div class="category-results__controls">
+            <CatalogSegments :items="scopeItems" :selected="scope" label="应用范围" />
+            <div class="catalog-sort">
+              <label for="catalog-sort-order">排序</label>
+              <select id="catalog-sort-order" class="form-select fp-focus" :value="sort" @change="router.push(toFilter({ sort: $event.target.value }))">
+                <option v-for="[value, label] in sorts" :key="value" :value="value">{{ label }}</option>
+              </select>
+            </div>
           </div>
-          <div v-else-if="catTotalHits > 0" class="result-stats small text-body-secondary">
-            共 {{ catTotalHits }} 个应用，第 {{ catPage }} / {{ catTotalPages }} 页
-          </div>
+        </header>
 
-          <!-- 加载失败：明确提示 + 重试（区别于"该分类下暂无应用"） -->
-          <div v-if="listError" class="alert alert-danger d-flex align-items-center gap-2" role="alert">
-            <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
-            <span class="small">加载失败：{{ listError }}</span>
-            <button type="button" class="btn btn-sm btn-outline-danger ms-auto" @click="retryLoad">
-              <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>重试
-            </button>
-          </div>
-
-          <!-- 加载中用骨架屏占位，保持与加载完成后一致的高度（catResultLoading 用于非全部应用，appListLoading 用于全部应用） -->
-          <AppCardSkeleton
-            v-if="!listError && (catResultLoading || appListLoading || catIconLoading)"
-            :count="BROWSE_PAGE_SIZE"
-          />
-
-          <!-- 结果 -->
-          <div
-            v-else-if="catResults.length > 0"
-            class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-3 g-3"
-          >
-            <div v-for="app in catResults" :key="app.app_id || app.id" class="col">
-              <AppCard
-                :icon="app.icon || ''"
-                :title="app.name"
-                :desc="app.summary"
-                :app-id="app.app_id || app.id"
-                :recommended="!!app.is_recommended"
-                :developer="app.developer_name || ''"
-                :category="firstCategoryLabel(app)"
-              />
+        <div v-if="subcategories.length || tags.length || hasFilters" class="category-filters fp-lattice" aria-label="筛选条件">
+          <div v-if="subcategories.length" class="catalog-facet">
+            <span class="catalog-facet__label">子分类</span>
+            <div class="catalog-facet__options">
+              <RouterLink
+                v-for="[value, label] in subcategories"
+                :key="value"
+                :to="toFilter({ subcategory: value === subcategory ? '' : value })"
+                class="catalog-chip fp-focus"
+                :class="{ 'is-active': subcategory === value }"
+                :aria-current="subcategory === value ? 'true' : 'false'"
+                :aria-label="subcategory === value ? `取消子分类 ${label}` : label"
+              >{{ label }} <AppIcon name="x" v-if="subcategory === value" aria-hidden="true" /></RouterLink>
             </div>
           </div>
 
-          <!-- 空状态 -->
-          <div v-else-if="!listError" class="empty-state text-center py-5">
-            <i class="bi bi-grid-3x3-gap empty-icon d-block mb-2" aria-hidden="true"></i>
-            <p class="mb-0">该分类下暂无应用</p>
+          <div v-if="tags.length || tag" class="catalog-facet">
+            <span class="catalog-facet__label">标签</span>
+            <div class="catalog-facet__options">
+              <RouterLink
+                v-for="[value, label] in tags"
+                :key="value"
+                :to="toFilter({ keyword_tag: value === tag ? '' : value })"
+                class="catalog-chip fp-focus"
+                :class="{ 'is-active': tag === value }"
+                :aria-current="tag === value ? 'true' : 'false'"
+                :aria-label="tag === value ? `取消标签 ${label}` : label"
+              >{{ label }} <AppIcon name="x" v-if="tag === value" aria-hidden="true" /></RouterLink>
+              <RouterLink
+                v-if="hasCustomTag"
+                :to="toFilter({ keyword_tag: '' })"
+                class="catalog-chip fp-focus is-active"
+                aria-current="true"
+                :aria-label="`取消标签 ${tag}`"
+              >{{ tag }} <AppIcon name="x" aria-hidden="true" /></RouterLink>
+            </div>
           </div>
 
-          <!-- 分页（加载中由分页组件自己显示骨架） -->
-          <Pagination
-            :page="catPage"
-            :total-pages="catTotalPages"
-            :loading="catResultLoading || appListLoading || catIconLoading"
-            :page-to="pageTo"
-            @update:page="goToPage"
-          />
+          <RouterLink v-if="hasFilters" :to="resetTo" class="fp-section-link fp-focus category-filters__reset">
+            <AppIcon name="arrow-counterclockwise" aria-hidden="true" /> 重置筛选
+          </RouterLink>
         </div>
-      </div>
-    </template>
 
-    <!-- ===== 搜索页面 ===== -->
-    <template v-if="activeTab === 'search'">
-      <!-- 搜索框 -->
-      <div class="search-input">
-        <label class="form-label" for="filter-search-input">搜索应用</label>
-        <div class="input-group">
-          <span class="input-group-text">
-            <i class="bi bi-search" aria-hidden="true"></i>
-          </span>
-          <input
-            id="filter-search-input"
-            ref="searchInputRef"
-            v-model="keyword"
-            type="text"
-            class="form-control"
-            placeholder="输入关键词..."
-            autocomplete="off"
-            @keydown.enter="onSearchEnter"
-          />
-          <button
-            v-if="keyword"
-            type="button"
-            class="btn app-icon-btn"
-            aria-label="清除"
-            @click="clearSearch"
-          >
-            <i class="bi bi-x-lg" aria-hidden="true"></i>
-          </button>
-          <button type="button" class="btn btn-primary" @click="submitSearch">搜索</button>
+        <div v-if="error" class="fp-empty fp-lattice" role="alert">
+          <AppIcon name="exclamation-circle" aria-hidden="true" />
+          <h3>应用目录加载失败</h3>
+          <p>{{ error }}</p>
+          <button type="button" class="btn btn-outline-primary fp-focus" @click="loadCatalog(true)">重试</button>
         </div>
-      </div>
-
-      <!-- 结果统计（加载中显示骨架） -->
-      <div v-if="searchIconLoading" class="result-stats">
-        <div class="app-skeleton stats-skeleton"></div>
-      </div>
-      <div v-else-if="searchTotal > 0" class="result-stats small text-body-secondary">
-        共 {{ searchTotal }} 个结果，第 {{ searchPage }} / {{ searchTotalPages }} 页
-      </div>
-
-      <!-- 加载失败：明确提示 + 重试（区别于"未找到匹配的应用"） -->
-      <div v-if="searchError" class="alert alert-danger d-flex align-items-center gap-2" role="alert">
-        <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
-        <span class="small">搜索失败：{{ searchError }}</span>
-        <button type="button" class="btn btn-sm btn-outline-danger ms-auto" @click="retryLoad">
-          <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>重试
-        </button>
-      </div>
-
-      <!-- 加载中用骨架屏占位 -->
-      <AppCardSkeleton v-if="!searchError && searchIconLoading" :count="SEARCH_PAGE_SIZE" />
-
-      <!-- 空状态 -->
-      <div v-else-if="!searchError && submittedKeyword && searchResults.length === 0" class="empty-state text-center py-5">
-        <i class="bi bi-search empty-icon d-block mb-2" aria-hidden="true"></i>
-        <p class="mb-0">未找到匹配的应用</p>
-      </div>
-
-      <!-- 未搜索 -->
-      <div v-else-if="!searchError && !submittedKeyword" class="empty-state text-center py-5">
-        <i class="bi bi-search empty-icon d-block mb-2" aria-hidden="true"></i>
-        <p class="mb-0">输入关键词后按回车或点击「搜索」</p>
-        <router-link to="/me" class="btn btn-outline-primary btn-sm mt-3">
-          <i class="bi bi-heart me-1" aria-hidden="true"></i>看看我的收藏
-        </router-link>
-      </div>
-
-      <!-- 结果 -->
-      <div v-else-if="!searchError" class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-3 g-3">
-        <div v-for="app in searchResults" :key="app.app_id || app.id" class="col">
-          <AppCard
-            :icon="app.icon || ''"
-            :title="app.name"
-            :desc="app.summary"
-            :app-id="app.app_id || app.id"
-            :recommended="!!app.is_recommended"
-            :developer="app.developer_name || ''"
-            :category="firstCategoryLabel(app)"
-          />
+        <CatalogGrid v-else-if="loading || catalog.list.length" :apps="catalog.list" :loading="loading" :count="pageSize" />
+        <div v-else class="fp-empty fp-lattice" role="status">
+          <AppIcon name="grid" aria-hidden="true" />
+          <h3>该条件下暂无应用</h3>
+          <RouterLink
+            v-if="hasFilters || category !== 'all'"
+            :to="hasFilters ? resetTo : '/filter/all'"
+            class="btn btn-outline-primary fp-focus"
+          >{{ hasFilters ? '重置筛选' : '查看全部应用' }}</RouterLink>
         </div>
-      </div>
 
-      <!-- 分页（加载中由分页组件自己显示骨架） -->
+      </section>
+
       <Pagination
-        :page="searchPage"
-        :total-pages="searchTotalPages"
-        :loading="searchIconLoading"
+        class="category-pager"
+        :page="catalog.page"
+        :total-pages="totalPages"
+        :loading="loading"
         :page-to="pageTo"
-        @update:page="goToPage"
+        @update:page="router.push(pageTo($event))"
       />
-    </template>
+    </div>
   </div>
 </template>
 
 <style scoped>
-/* 分类切换：与首页/管理的标签保持同一套样式（Bootstrap 原生 nav-pills）。
-   方向由这里控制，不要用 Bootstrap 的 .flex-column —— 那个工具类带 !important，
-   会让移动端媒体查询里的 flex-direction 失效 */
-.category-chips {
-  flex-direction: column;
-  gap: 0.25rem;
+.category-page {
+  gap: var(--fp-space-4);
 }
 
-/* 侧栏中的分类按钮等宽（button 默认按内容宽度收缩，长短会不一致） */
-.category-chips .nav-link {
-  width: 100%;
+.category-layout {
+  --category-head-height: calc(2.125rem + 2px);
+  /* 与 .app-content 的上内边距一致，滚动时停在初始位置 */
+  --category-sticky-top: clamp(1.75rem, 3.3vw, 3rem);
+  display: grid;
+  grid-template-columns: 11.75rem minmax(0, 1fr) 3.5rem;
+  align-items: start;
+  gap: clamp(1.25rem, 2.3vw, 2.125rem);
 }
 
-/* 分类页布局：桌面端左栏分类（纵向）+ 右侧结果 */
-.filter-layout {
+/* 分页在右侧一列内垂直居中悬浮（4rem 为分页自身高度的一半） */
+@media (min-width: 768px) {
+  .category-layout > .category-pager {
+    align-self: start;
+    top: calc((100dvh - var(--fp-nav-height)) / 2 - 4rem);
+    bottom: auto;
+  }
+}
+
+.category-index {
   display: flex;
-  align-items: flex-start;
-  gap: 1.25rem;
-}
-
-.filter-sidebar {
-  flex: 0 0 11rem;
+  flex-direction: column;
+  gap: var(--fp-space-2);
   position: sticky;
-  top: 0.5rem;
-  max-height: calc(100vh - var(--app-navbar-height) - 1rem);
-  overflow-y: auto;
+  top: var(--category-sticky-top);
 }
 
-.filter-results {
-  flex: 1;
+.category-index .fp-section-head {
+  align-items: flex-end;
+  min-height: var(--category-head-height);
+  margin-bottom: 0;
+}
+
+/* 小节标题字号比页面大标题小，视觉上会偏低：整体上移补齐顶部间距 */
+.category-index .fp-section-head,
+.category-results__head {
+  margin-block-start: calc(-1 * 0.875rem);
+}
+
+.category-index__links {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(
+    100dvh - var(--fp-nav-height) - var(--category-sticky-top)
+    - var(--category-head-height) - var(--fp-space-2) - var(--fp-space-3)
+  );
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.category-index__links a {
+  display: flex;
+  align-items: center;
+  gap: var(--fp-space-2);
+  min-height: 2.625rem;
+  padding: 0.4rem 0.875rem;
+  color: var(--fp-ink);
+  font-size: 0.875rem;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color var(--fp-motion);
+}
+
+.category-index__links a + a {
+  border-top: 1px solid var(--fp-guide);
+}
+
+.category-index__links a:hover {
+  background: var(--fp-tint);
+}
+
+.category-index__links a.is-active {
+  font-weight: 650;
+  box-shadow: inset 2px 0 var(--fp-accent);
+  background: var(--fp-tint);
+}
+
+.category-index__links a .app-icon {
+  color: var(--fp-accent);
+  font-size: 0.9375rem;
+}
+
+.category-index__links a:focus-visible,
+.catalog-facet a:focus-visible {
+  outline-offset: -2px;
+}
+
+.category-index__links .category-index__arrow {
+  margin-inline-start: auto;
+  color: var(--fp-muted);
+  font-size: 0.625rem;
+}
+
+.category-results {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1rem;
 }
 
-/* 移动端：分类移到结果上方，改成按自然宽度换行的标签条 */
-@media (max-width: 767.98px) {
-  .filter-layout {
-    flex-direction: column;
-    /* 桌面端用 flex-start 防止侧栏被拉伸；改成纵向后必须恢复 stretch，
-       否则子项会按内容宽度收缩，空状态之类的居中内容会跑到左边 */
-    align-items: stretch;
-    gap: 1rem;
+.category-results > * + * {
+  margin-top: var(--fp-space-3);
+}
+
+.category-results > .category-results__head + * {
+  margin-top: var(--fp-space-2);
+}
+
+.category-results__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: var(--fp-space-2);
+  min-height: var(--category-head-height);
+}
+
+.category-results__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fp-space-2);
+  min-width: 0;
+}
+
+.category-results__head h1 {
+  margin: 0;
+  color: var(--fp-ink);
+  font-size: 1.1875rem;
+  font-weight: 680;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+
+.category-results__count {
+  margin: 0;
+  color: var(--fp-muted);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.category-results__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fp-space-2);
+}
+
+.catalog-sort {
+  display: flex;
+  align-items: center;
+  gap: var(--fp-space-1);
+  font-size: 0.8125rem;
+  color: var(--fp-muted);
+}
+
+.catalog-sort select {
+  height: calc(2.125rem + 2px);
+  max-width: 10rem;
+  border-color: var(--fp-rule);
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+  font-size: inherit;
+}
+
+.catalog-sort label {
+  flex: none;
+  white-space: nowrap;
+}
+
+.category-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.15rem var(--fp-space-3);
+}
+
+.catalog-facet {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: baseline;
+  gap: var(--fp-space-2);
+  min-width: 0;
+  padding-block: 0.65rem;
+}
+
+.catalog-facet + .catalog-facet {
+  border-top: 1px solid var(--fp-guide);
+}
+
+.catalog-facet__label {
+  flex: none;
+  min-width: 2.75rem;
+  color: var(--fp-muted);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.catalog-facet__options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.catalog-chip {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.25rem;
+  min-height: 1.875rem;
+  max-width: 100%;
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--fp-border);
+  border-radius: var(--fp-control-radius);
+  color: var(--fp-muted);
+  font-size: 0.8125rem;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.catalog-chip:hover {
+  color: var(--fp-accent);
+  border-color: var(--fp-rule);
+}
+
+.catalog-chip.is-active {
+  color: var(--fp-ink);
+  background: var(--fp-selection);
+  border-color: var(--fp-rule);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--fp-ink) 12%, transparent);
+}
+
+.category-filters__reset {
+  margin-left: auto;
+}
+
+@media (max-width: 899.98px) {
+  .category-layout {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .filter-sidebar {
-    flex: none;
-    width: 100%;
-    position: static;
-    max-height: none;
-    overflow: visible;
+  .category-index {
+    position: relative;
+    top: 0;
   }
 
-  /* 分类按自然宽度一排排换行，全部可见，不用横向滚动 */
-  .category-chips {
+  .category-index__links {
     flex-direction: row;
-    flex-wrap: wrap;
-    gap: 0.5rem;
   }
 
-  .category-chips .nav-link {
-    width: auto;
-    white-space: nowrap;
+  .category-index__links a + a {
+    border-top: 0;
+    border-inline-start: 1px solid var(--fp-guide);
+  }
+
+  .category-index__links a.is-active {
+    box-shadow: inset 0 -2px var(--fp-accent);
+  }
+
+  .category-index__arrow {
+    display: none;
   }
 }
 
-/* 搜索框：限宽居中（PC 上铺满整行太长），加高并加一点阴影 */
-.search-input {
-  width: 100%;
-  max-width: 40rem;
-  margin-inline: auto;
-}
+/* PC：标题到内容/列表的间距与右侧推荐应用一致（space-4） */
+@media (min-width: 768px) {
+  .category-index {
+    gap: var(--fp-space-4);
+  }
 
-.search-input .form-label {
-  /* 只让标签居中，不影响输入内容的对齐 */
-  text-align: center;
-}
-
-.search-input .input-group {
-  /* input-group 自身默认没有圆角，直接加阴影会露出直角，这里补上 */
-  border-radius: var(--bs-border-radius);
-  box-shadow: var(--app-shadow);
-}
-
-/* 加高：输入框与两侧的图标、清除按钮一起抬 */
-.search-input .form-control,
-.search-input .input-group-text,
-.search-input .btn {
-  padding-top: 0.625rem;
-  padding-bottom: 0.625rem;
-}
-
-/* 清除按钮跟随搜索框高度：.app-icon-btn 固定 2.25rem，
-   在抬高后的输入框里会矮一截且顶部对齐；
-   配色与左侧的 input-group-text 保持一致（浅底 + 常规文字色） */
-.search-input .app-icon-btn {
-  align-self: stretch;
-  width: 2.75rem;
-  height: auto;
-  padding: 0;
-  background-color: var(--bs-tertiary-bg);
-  border: var(--bs-border-width) solid var(--bs-border-color);
-  /* 与左侧 input-group-text 共用同一个文字色变量 */
-  color: var(--app-input-addon-color);
-}
-
-.search-input .app-icon-btn:hover {
-  background-color: var(--bs-secondary-bg);
-  color: var(--app-input-addon-color);
-}
-
-/* 结果统计的骨架：与一行小字同高 */
-.stats-skeleton {
-  width: 12rem;
-  height: 1rem;
-}
-
-.empty-state {
-  color: var(--bs-secondary-color);
-}
-
-.empty-icon {
-  font-size: 3rem;
-  opacity: 0.4;
+  .category-results > .category-results__head + * {
+    margin-top: var(--fp-space-4);
+  }
 }
 </style>

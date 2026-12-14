@@ -10,6 +10,7 @@ import { snackbar } from '../services/toast.js';
 import { friendlyErrorMessage } from '../services/errorText.js';
 import AppModal from './AppModal.vue';
 import { fetchAllRemotes, fetchVersion, modifyRemote, runSpeedTest } from '../services/runtimeApi.js';
+import AppIcon from './AppIcon.vue';
 import {
   FLATHUB_MIRRORS,
   classifyFlathubUrl,
@@ -345,13 +346,13 @@ async function doSubmit(password) {
     <div class="card-body d-flex flex-column gap-2">
       <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
         <span class="fw-medium">
-          <i class="bi me-1" :class="icon" aria-hidden="true"></i>
+          <AppIcon :name="icon" class="me-1" />
           {{ headline }}
         </span>
         <div class="d-flex gap-2 flex-wrap">
           <template v-if="cardState === 'official'">
             <button type="button" class="btn btn-sm btn-primary" @click="openSwitch(primarySource)">
-              <i class="bi bi-speedometer2 me-1" aria-hidden="true"></i>测速并切换
+              <AppIcon name="speedometer2" class="me-1" aria-hidden="true" />测速并切换
             </button>
             <button type="button" class="btn btn-sm btn-outline-secondary" @click="snooze">
               暂不提醒
@@ -359,12 +360,12 @@ async function doSubmit(password) {
           </template>
           <template v-else-if="cardState === 'missing'">
             <router-link to="/manage/remotes" class="btn btn-sm btn-primary">
-              <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>添加国内镜像
+              <AppIcon name="plus-lg" class="me-1" aria-hidden="true" />添加国内镜像
             </router-link>
           </template>
           <template v-else-if="cardState === 'compat'">
             <router-link to="/manage/settings" class="btn btn-sm btn-outline-primary">
-              <i class="bi bi-arrow-up-circle me-1" aria-hidden="true"></i>查看更新方式
+              <AppIcon name="arrow-up-circle" class="me-1" aria-hidden="true" />查看更新方式
             </router-link>
           </template>
           <template v-else>

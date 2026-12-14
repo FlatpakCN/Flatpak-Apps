@@ -6,6 +6,7 @@ import { saveScrollPosition } from '../services/scrollMemory.js';
 import { RUNTIME_CREDENTIALS_ID, RUNTIME_CREDENTIALS_ROUTE } from '../services/runtimeAuth.js';
 
 const FilterPage = () => import('../components/FilterPage.vue');
+const SearchPage = () => import('../components/SearchPage.vue');
 const ManagePage = () => import('../components/ManagePage.vue');
 const AppDetail = () => import('../components/AppDetail.vue');
 const NotFoundPage = () => import('../components/NotFoundPage.vue');
@@ -15,7 +16,7 @@ const routes = [
     path: '/',
     name: 'browse',
     component: BrowsePage,
-    meta: { title: '浏览' },
+    meta: { title: '首页' },
   },
   {
     path: '/filter',
@@ -27,12 +28,12 @@ const routes = [
     path: '/filter/:category?',
     name: 'filter',
     component: FilterPage,
-    meta: { title: '筛选' },
+    meta: { title: '分类' },
   },
   {
     path: '/search',
     name: 'search',
-    component: FilterPage,
+    component: SearchPage,
     meta: { title: '搜索' },
   },
   {
@@ -116,7 +117,7 @@ router.afterEach((to, from) => {
   if (!isHomeInnerNavigation) {
     const el = document.querySelector('.main-content');
     if (el) {
-      saveScrollPosition(from.path, el.scrollTop);
+      saveScrollPosition(from.fullPath, el.scrollTop);
       el.scrollTop = 0;
     }
   }

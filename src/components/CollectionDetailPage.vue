@@ -23,6 +23,8 @@ import {
   deleteUserCollection,
 } from '../services/api.js';
 import { isCollectionFavorite, toggleCollectionFavorite } from '../services/userFavorites.js';
+import { firstCategoryLabel } from '../services/categories.js';
+import AppIcon from './AppIcon.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -161,11 +163,6 @@ async function onRemoveApp(app) {
   }
 }
 
-function goBack() {
-  if (window.history.length > 1) router.back();
-  else router.push('/me?tab=collections');
-}
-
 function onLogin() {
   signIn();
 }
@@ -173,109 +170,118 @@ function onLogin() {
 
 <template>
   <div class="collection-page app-page">
-    <!-- 加载中：页面骨架（返回条 + 名称 + 说明卡 + 卡片网格），与真实布局同构 -->
-    <div v-if="loading" aria-busy="true">
-      <div class="d-flex align-items-center gap-2 mb-3">
-        <div class="app-skeleton collection-skel-btn"></div>
-        <div class="app-skeleton collection-skel-title"></div>
+    <template v-if="loading">
+      <header class="fp-page-head collection-header" aria-busy="true">
+        <div class="collection-header__copy collection-skel-copy" aria-hidden="true">
+          <div class="collection-skel-title"><span class="app-skeleton"></span></div>
+          <div class="collection-header__meta">
+            <span class="owner-avatar app-skeleton"></span>
+            <span class="app-skeleton collection-skel-owner"></span>
+            <span><span class="app-skeleton collection-skel-count"></span></span>
+          </div>
+          <p v-if="!info || info.description || info.isOwner" class="description-text">
+            <span class="app-skeleton collection-skel-description"></span>
+          </p>
+        </div>
+        <div class="d-flex align-items-center gap-2" aria-hidden="true">
+          <span class="app-skeleton collection-skel-action"></span>
+          <span class="app-skeleton collection-skel-action"></span>
+        </div>
+        <span class="visually-hidden" role="status">正在加载应用集</span>
+      </header>
+      <div
+        v-if="authState.ready && !authState.authenticated"
+        class="alert alert-info d-flex align-items-center gap-2 py-2 small"
+        aria-hidden="true"
+      >
+        <span class="app-skeleton collection-skel-notice-icon"></span>
+        <span class="collection-skel-notice-copy flex-grow-1">
+          <span class="app-skeleton collection-skel-notice"></span>
+          <span class="app-skeleton collection-skel-notice collection-skel-notice--short"></span>
+        </span>
+        <span class="app-skeleton collection-skel-login"></span>
       </div>
-      <div class="app-skeleton collection-skel-desc mb-3"></div>
-      <AppCardSkeleton :count="8" />
-      <span class="visually-hidden">加载中...</span>
-    </div>
+      <div class="catalog-grid-wrap"><AppCardSkeleton :count="9" /></div>
+    </template>
 
     <!-- 不存在 / 加载失败 -->
-    <div v-else-if="loadError" class="empty-state text-center py-5">
-      <i class="bi bi-cloud-slash empty-icon d-block mb-2" aria-hidden="true"></i>
-      <p class="mb-2">{{ loadError }}</p>
-      <button type="button" class="btn btn-outline-primary btn-sm" @click="load">重试</button>
+    <div v-else-if="loadError" class="fp-empty fp-lattice" role="alert">
+      <AppIcon name="cloud-slash" aria-hidden="true" />
+      <h1 class="h5 mb-2">应用集暂时不可用</h1>
+      <p>{{ loadError }}</p>
+      <button type="button" class="btn btn-outline-primary fp-focus" @click="load">重试</button>
     </div>
 
     <template v-else-if="info">
-      <!-- 头部：返回 + 名称 + 作者 + 分享 + 收藏 -->
-      <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
-        <button type="button" class="btn back-btn" aria-label="返回" @click="goBack">
-          <i class="bi bi-arrow-left" aria-hidden="true"></i>
-        </button>
-        <h1 class="h5 mb-0 text-truncate">{{ info.name }}</h1>
-        <span class="text-body-secondary small">{{ apps.length }} 个应用</span>
-        <div class="d-flex align-items-center gap-1 ms-auto">
+      <header class="fp-page-head collection-header">
+        <div class="collection-header__copy">
+          <h1>{{ info.name }}</h1>
+          <div class="collection-header__meta">
+            <span class="owner-avatar" aria-hidden="true">
+              <img v-if="owner?.avatar" :src="owner.avatar" alt="" />
+              <AppIcon name="person-circle" v-else />
+            </span>
+            <span>{{ owner?.displayName || owner?.username || '未知作者' }} 的应用集</span>
+            <span>{{ apps.length }} 个应用</span>
+          </div>
+          <p v-if="info.description" class="description-text">{{ info.description }}</p>
+          <p v-else-if="info.isOwner">添加说明，告诉访客这个应用集适合哪些场景。</p>
+        </div>
+
+        <div class="d-flex align-items-center gap-2">
           <button
             type="button"
-            class="btn icon-btn"
+            class="fp-key-button fp-focus"
             :class="{ 'is-fav': isFav }"
-            :title="isFav ? '取消收藏该应用集' : '收藏该应用集'"
-            :aria-label="isFav ? `取消收藏应用集 ${info.name}` : `收藏应用集 ${info.name}`"
+            :aria-label="`收藏应用集 ${info.name}`"
+            :aria-pressed="isFav"
             @click="onToggleFavorite"
           >
-            <i class="bi" :class="isFav ? 'bi-heart-fill' : 'bi-heart'" aria-hidden="true"></i>
+            <AppIcon :name="isFav ? 'bi-heart-fill' : 'bi-heart'" />
+            {{ isFav ? '已收藏' : '收藏' }}
           </button>
-          <button
-            type="button"
-            class="btn icon-btn"
-            title="分享应用集"
-            aria-label="分享应用集"
-            @click="openShare"
-          >
-            <i class="bi bi-share" aria-hidden="true"></i>
+          <button type="button" class="fp-key-button fp-focus" aria-label="分享应用集" @click="openShare">
+            <AppIcon name="share" aria-hidden="true" /> 分享
           </button>
         </div>
-      </div>
-
-      <!-- 作者行 -->
-      <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-        <span class="d-inline-flex align-items-center gap-2 text-body-secondary small">
-          <span class="owner-avatar">
-            <img v-if="owner?.avatar" :src="owner.avatar" alt="" />
-            <i v-else class="bi bi-person-circle" aria-hidden="true"></i>
-          </span>
-          {{ owner?.displayName || owner?.username || '未知作者' }} 的应用集
-        </span>
-        <span class="text-body-secondary small">·</span>
-        <span class="text-body-secondary small">任何人可以通过链接查看并收藏此应用集</span>
-      </div>
-
-      <!-- 应用集说明（作者未填写时对非作者隐藏；作者可见填写引导） -->
-      <div v-if="info.description || info.isOwner" class="description-card">
-        <p v-if="info.description" class="mb-0 description-text">{{ info.description }}</p>
-        <p v-else class="mb-0 text-body-secondary small">
-          还没有应用集说明，点击下方「编辑」介绍一下这个应用集吧。
-        </p>
-      </div>
+      </header>
 
       <!-- 作者管理条：编辑（模态框）/ 删除 -->
       <div v-if="info.isOwner" class="d-flex flex-wrap align-items-center gap-2 mb-3">
         <button type="button" class="btn btn-sm btn-link text-decoration-none" @click="openEdit">
-          <i class="bi bi-pencil me-1" aria-hidden="true"></i>编辑
+          <AppIcon name="pencil" class="me-1" aria-hidden="true" />编辑
         </button>
         <button type="button" class="btn btn-sm btn-outline-danger ms-sm-auto" @click="onDelete">
-          <i class="bi bi-trash me-1" aria-hidden="true"></i>删除应用集
+          <AppIcon name="trash" class="me-1" aria-hidden="true" />删除应用集
         </button>
       </div>
 
       <!-- 未登录提示条（可浏览，收藏需登录） -->
       <div v-if="authState.ready && !authState.authenticated" class="alert alert-info d-flex align-items-center gap-2 py-2 small">
-        <i class="bi bi-info-circle" aria-hidden="true"></i>
+        <AppIcon name="info-circle" aria-hidden="true" />
         <span class="flex-grow-1">登录后可以收藏此应用集，并把自己的收藏同步到账户</span>
         <button type="button" class="btn btn-sm btn-primary text-nowrap" @click="onLogin">登录</button>
       </div>
 
       <!-- 应用列表 -->
-      <div v-if="apps.length === 0" class="empty-state text-center py-5">
-        <i class="bi bi-inboxes empty-icon d-block mb-2" aria-hidden="true"></i>
+      <div v-if="apps.length === 0" class="fp-empty fp-lattice">
+        <AppIcon name="inboxes" aria-hidden="true" />
         <p class="mb-0">应用集还是空的</p>
         <p v-if="info.isOwner" class="small text-body-secondary mb-0">在应用详情页点击「应用集」即可把应用加进来</p>
       </div>
-      <div v-else class="row row-cols-1 row-cols-md-2 row-cols-xl-3 row-cols-xxl-3 g-3">
-        <div v-for="app in apps" :key="app.app_id" class="col">
+      <div v-else class="catalog-grid-wrap">
+        <div class="app-grid fp-lattice fp-lattice--cells">
           <AppCard
+            v-for="app in apps"
+            :key="app.app_id"
+            class="fp-cell"
             :icon="app.icon || ''"
             :title="app.name"
             :desc="app.summary"
             :app-id="app.app_id"
             :recommended="!!app.is_recommended"
             :developer="app.developer_name || ''"
-            :show-favorite="false"
+            :category="firstCategoryLabel(app)"
           >
             <template v-if="info.isOwner" #action>
               <button
@@ -285,7 +291,7 @@ function onLogin() {
                 :aria-label="`从应用集移除 ${app.name}`"
                 @click.prevent.stop="onRemoveApp(app)"
               >
-                <i class="bi bi-dash-circle" aria-hidden="true"></i>
+                <AppIcon name="dash-circle" aria-hidden="true" />
               </button>
             </template>
           </AppCard>
@@ -310,7 +316,7 @@ function onLogin() {
               @focus="$event.target.select()"
             />
             <button type="button" class="btn btn-sm btn-primary text-nowrap flex-shrink-0" @click="copyShareUrl">
-              <i class="bi bi-clipboard me-1" aria-hidden="true"></i>复制
+              <AppIcon name="clipboard" class="me-1" aria-hidden="true" />复制
             </button>
           </div>
           <div class="share-qr mx-auto">
@@ -360,88 +366,93 @@ function onLogin() {
 </template>
 
 <style scoped>
-/* 页面加载骨架尺寸：对齐真实头部（返回按钮 2rem 高）与说明卡 */
-.collection-skel-btn {
-  width: 4.5rem;
-  height: 2rem;
-  border-radius: 0.5rem;
+.collection-skel-copy {
+  flex: 1 1 14rem;
+  max-width: 25rem;
 }
 
 .collection-skel-title {
-  width: 12rem;
-  height: 1.5rem;
+  font-size: var(--fp-title-size);
+  line-height: 1.2;
 }
 
-.collection-skel-desc {
-  height: 4.5rem;
-  border-radius: var(--app-radius);
+.collection-skel-title > .app-skeleton {
+  display: inline-block;
+  width: min(70%, 12rem);
+  height: 0.68em;
+  vertical-align: middle;
 }
 
-/* 右上角圆形图标按钮（收藏 / 分享）：与 back-btn 同款交互 */
-.icon-btn {
-  display: inline-flex;
-  align-items: center;
+.collection-skel-owner,
+.collection-skel-count,
+.collection-skel-description,
+.collection-skel-notice {
+  display: inline-block;
+  height: 0.625rem;
+  vertical-align: middle;
+}
+
+.collection-skel-owner { width: 6rem; }
+.collection-skel-count { width: 3.5rem; }
+.collection-skel-description { width: min(100%, 18rem); height: 0.75rem; }
+.collection-skel-notice { width: min(100%, 19rem); }
+.collection-skel-notice-icon { width: 0.875rem; height: 0.875rem; }
+.collection-skel-login { width: 3.25rem; height: 1.9375rem; }
+.collection-skel-action { width: 4.25rem; height: 2.25rem; }
+
+.collection-skel-notice-copy {
+  display: flex;
+  flex-direction: column;
   justify-content: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  color: var(--bs-secondary-color);
-  background-color: transparent;
-  font-size: 1.05rem;
-  transition: background-color 0.15s ease-in-out, color 0.15s ease-in-out;
+  gap: 0.5rem;
 }
 
-.icon-btn:hover {
-  background-color: var(--bs-secondary-bg);
-  color: var(--bs-body-color);
+.collection-skel-notice--short {
+  display: none;
 }
 
-.icon-btn:active {
-  background-color: var(--bs-border-color);
-  color: var(--bs-body-color);
+@media (max-width: 575.98px) {
+  .collection-skel-notice-copy {
+    min-height: 3em;
+  }
+
+  .collection-skel-notice--short {
+    display: block;
+    width: 55%;
+  }
 }
 
-.icon-btn.is-fav {
-  color: #e6397e;
+.collection-header__meta > .app-skeleton {
+  flex: none;
 }
 
-.icon-btn.is-fav:hover {
-  color: #e6397e;
-  background: rgba(230, 57, 126, 0.08);
+.collection-page {
+  gap: var(--fp-space-4);
 }
 
-/* 返回按钮：与应用详情页同款（圆形、无边框，悬浮/按下用背景色体现） */
-.back-btn {
-  display: inline-flex;
+.collection-header__copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.collection-header__meta {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  color: var(--bs-body-color);
-  background-color: transparent;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.625rem;
+  margin-top: var(--fp-space-2);
+  color: var(--fp-muted);
+  font-size: 0.875rem;
 }
 
-.back-btn:hover {
-  background-color: var(--bs-secondary-bg);
+.collection-header__meta > span:last-child {
+  padding-inline-start: 0.625rem;
+  border-inline-start: 1px solid var(--fp-rule);
 }
 
-.back-btn:active {
-  background-color: var(--bs-border-color);
-  color: var(--bs-body-color);
-}
-
-.empty-state {
-  color: var(--bs-secondary-color);
-}
-
-.empty-icon {
-  font-size: 2.5rem;
-  opacity: 0.4;
+.collection-header .is-fav {
+  color: var(--fp-accent);
+  background: var(--fp-tint);
 }
 
 .owner-avatar {
@@ -450,7 +461,7 @@ function onLogin() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--bs-secondary-bg);
+  background-color: var(--bs-secondary-bg);
   border-radius: 50%;
   overflow: hidden;
   font-size: 1rem;
@@ -470,14 +481,6 @@ function onLogin() {
 
 .edit-desc-input {
   flex: 1 1 100%;
-}
-
-/* 应用集说明卡片：与 AppCard 同款质感 */
-.description-card {
-  padding: 0.75rem 1rem;
-  background: var(--bs-body-bg);
-  border-radius: var(--app-radius);
-  box-shadow: var(--app-shadow);
 }
 
 .description-text {

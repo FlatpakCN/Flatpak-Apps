@@ -1,7 +1,9 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted, onActivated, onDeactivated, onBeforeMount } from 'vue';
 import { fetchAppOfTheWeek } from '../services/api.js';
+import { screenshotCandidates } from '../services/catalog.js';
 import { resolveUrl } from '../services/config.js';
+import AppIcon from './AppIcon.vue';
 
 const props = defineProps({
   /**
@@ -20,6 +22,7 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  loading: { type: Boolean, default: false },
   /** 是否自动轮播（用户操作后暂停，5 秒无操作后恢复） */
   autoplay: {
     type: Boolean,
@@ -102,19 +105,22 @@ async function loadAppOfTheWeek() {
 // gallery 模式：把 appstream screenshots 规范为渲染用的幻灯片
 const gallerySlides = computed(() => {
   if (!Array.isArray(props.slides)) return [];
-  return props.slides
-    .map((s) => {
-      const size = pickShotSize(s?.sizes);
-      if (!size) return null;
-      return {
-        caption: s.caption || '',
-        src: resolveUrl(size.src),
-        shotWidth: size.width || 0,
-        shotHeight: size.height || 0,
-      };
-    })
-    .filter(Boolean);
+  return props.slides.flatMap((shot, index) => {
+    const sizes = screenshotCandidates(shot, SHOT_TARGET_WIDTH);
+    if (!sizes.length) return [];
+    const size = sizes.find(item => !failedImages.value.has(item.src));
+    return [{
+      index,
+      caption: shot.caption || '',
+      src: size?.src,
+      shotWidth: size?.width,
+      shotHeight: size?.height,
+    }];
+  });
 });
+
+const galleryUnavailable = computed(() => !isBanner.value && gallerySlides.value.length > 0
+  && gallerySlides.value.every(slide => !slide.src));
 
 // 统一的渲染数据源
 const carouselSlides = computed(() => (isBanner.value ? bannerSlides.value : gallerySlides.value));
@@ -336,7 +342,7 @@ function disableLeavingBanner(el) {
 </script>
 
 <template>
-  <div class="carousel" :class="`carousel--${mode}`">
+  <div class="carousel" :class="[`carousel--${mode}`, { 'carousel--unavailable': !loading && galleryUnavailable }]">
     <h2 v-if="isBanner" class="slide-label">本周精选</h2>
     <div v-if="isBanner && carouselLoading" class="carousel-loading">
       <div class="slide-content" role="status">
@@ -347,6 +353,23 @@ function disableLeavingBanner(el) {
         <span class="visually-hidden">正在加载本周精选</span>
       </div>
     </div>
+
+    <template v-else-if="!isBanner && loading">
+      <div class="app-skeleton gallery-skeleton" aria-hidden="true"></div>
+      <template v-if="realCount !== 1">
+        <div class="carousel-dots" aria-hidden="true">
+          <span v-for="n in realCount || 3" :key="n" class="carousel-dot gallery-skeleton__dot">
+            <span class="app-skeleton"></span>
+          </span>
+        </div>
+        <span class="carousel-nav carousel-nav--prev gallery-skeleton__nav" aria-hidden="true">
+          <span class="app-skeleton"></span>
+        </span>
+        <span class="carousel-nav carousel-nav--next gallery-skeleton__nav" aria-hidden="true">
+          <span class="app-skeleton"></span>
+        </span>
+      </template>
+    </template>
 
     <template v-else>
       <div
@@ -375,14 +398,14 @@ function disableLeavingBanner(el) {
                   class="slide-icon"
                   @error="markImageFailed($event.currentTarget.getAttribute('src'))"
                 />
-                <i v-else class="slide-icon slide-icon--fallback bi bi-box-seam" aria-hidden="true"></i>
+                <AppIcon name="box-seam" v-else class="slide-icon slide-icon--fallback" aria-hidden="true" />
                 <div class="min-w-0">
                   <h3 class="line-clamp-1">{{ currentBanner.title }}</h3>
                   <p v-if="currentBanner.desc" class="line-clamp-2">{{ currentBanner.desc }}</p>
                 </div>
               </div>
               <span v-if="currentBanner.app_id" class="slide-cta d-none d-md-inline">
-                查看应用 <i class="bi bi-arrow-right ms-1" aria-hidden="true"></i>
+                查看应用 <AppIcon name="arrow-right" class="ms-1" aria-hidden="true" />
               </span>
             </div>
             <div v-if="currentBanner.screenshot && !failedImages.has(currentBanner.screenshot)" class="slide-image">
@@ -400,6 +423,12 @@ function disableLeavingBanner(el) {
         </Transition>
       </div>
 
+      <div v-else-if="galleryUnavailable" class="img-placeholder" role="status">
+        <AppIcon name="image" aria-hidden="true" />
+        <span>截图暂时无法显示</span>
+        <button type="button" class="btn btn-outline-primary btn-sm fp-focus" @click="failedImages = new Set()">重新加载</button>
+      </div>
+
       <div
         v-else
         class="carousel-track"
@@ -412,7 +441,8 @@ function disableLeavingBanner(el) {
       >
         <div v-for="(slide, index) in galleryTrackSlides" :key="index" class="carousel-slide">
           <img
-            v-if="!failedImages.has(slide.src)"
+            v-if="slide.src"
+            :key="slide.src"
             :src="slide.src"
             :alt="slide.caption"
             class="slide-shot"
@@ -420,17 +450,17 @@ function disableLeavingBanner(el) {
             :height="slide.shotHeight || undefined"
             loading="lazy"
             decoding="async"
-            @error="markImageFailed(slide.src)"
+            @error="markImageFailed($event.currentTarget.getAttribute('src'))"
           />
           <div v-else class="img-placeholder">
-            <i class="bi bi-image" aria-hidden="true"></i>
-            <span>{{ slide.caption || '截图加载失败' }}</span>
+            <AppIcon name="image" aria-hidden="true" />
+            <span>这张截图暂时无法显示</span>
           </div>
         </div>
       </div>
 
       <!-- 指示器 -->
-      <div v-if="realCount > 1" class="carousel-dots">
+      <div v-if="realCount > 1 && !galleryUnavailable" class="carousel-dots">
         <button
           v-for="(_, i) in realCount"
           :key="i"
@@ -443,14 +473,14 @@ function disableLeavingBanner(el) {
         ></button>
       </div>
 
-      <template v-if="realCount > 1">
+      <template v-if="realCount > 1 && !galleryUnavailable">
         <button
           type="button"
           class="carousel-nav carousel-nav--prev"
           :aria-label="`上一张${itemLabel}`"
           @click.stop="onUserPrev"
         >
-          <i class="bi bi-chevron-left" aria-hidden="true"></i>
+          <AppIcon name="chevron-left" aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -458,7 +488,7 @@ function disableLeavingBanner(el) {
           :aria-label="`下一张${itemLabel}`"
           @click.stop="onUserNext"
         >
-          <i class="bi bi-chevron-right" aria-hidden="true"></i>
+          <AppIcon name="chevron-right" aria-hidden="true" />
         </button>
       </template>
     </template>
@@ -525,7 +555,7 @@ function disableLeavingBanner(el) {
   opacity: 0.75;
 }
 
-.img-placeholder i {
+.img-placeholder .app-icon {
   font-size: 2.5rem;
 }
 
@@ -782,7 +812,69 @@ function disableLeavingBanner(el) {
 .carousel--gallery {
   height: 360px;
   /* 与详情页原先的 rounded-3（--bs-border-radius-lg）一致 */
-  border-radius: var(--bs-border-radius-lg);
+  border: 1px solid var(--fp-border);
+  border-radius: var(--fp-panel-radius);
+  background: var(--fp-surface);
+  box-shadow: none;
+}
+
+.carousel--gallery .carousel-nav,
+.carousel--gallery .carousel-dots {
+  background: var(--fp-surface);
+  color: var(--fp-accent);
+  border: 1px solid var(--fp-border);
+  border-radius: var(--fp-control-radius);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.carousel--gallery .carousel-nav:is(:hover, :focus-visible) {
+  background: var(--fp-tint);
+}
+
+.carousel--gallery .carousel-dot::before {
+  background: var(--fp-muted);
+}
+
+.carousel--gallery .carousel-dot--active::before {
+  background: var(--fp-accent);
+}
+
+.gallery-skeleton {
+  height: 100%;
+  max-width: 100%;
+  margin-inline: auto;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--fp-control-radius);
+}
+
+.gallery-skeleton__dot,
+.gallery-skeleton__nav {
+  pointer-events: none;
+}
+
+.gallery-skeleton__dot::before {
+  display: none;
+}
+
+.gallery-skeleton__dot > .app-skeleton,
+.gallery-skeleton__nav > .app-skeleton {
+  width: 0.375rem;
+  height: 0.375rem;
+}
+
+.gallery-skeleton__dot:first-child > .app-skeleton {
+  width: 1rem;
+}
+
+.carousel.carousel--unavailable {
+  height: 9.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .carousel-track {
+    transition: none;
+  }
 }
 
 .carousel--gallery .carousel-slide {

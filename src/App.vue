@@ -1,7 +1,7 @@
 <script setup>
 import { snackbar } from './services/toast.js';
 import { useRouter, useRoute } from 'vue-router';
-import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, nextTick, provide, watch } from 'vue';
 import AppModal from './components/AppModal.vue';
 import AppFooter from './components/AppFooter.vue';
 import CodeInput from './components/CodeInput.vue';
@@ -29,6 +29,7 @@ import {
   fetchTasks as fetchTaskList,
   cancelTask as cancelRuntimeTask,
   fetchTaskDetail,
+  fetchInstalledList,
 } from './services/runtimeApi.js';
 import {
   authState as runtimeAuthState,
@@ -40,6 +41,9 @@ import ToastHost from './components/ToastHost.vue';
 import DialogHost from './components/DialogHost.vue';
 import GlobalSearch from './components/GlobalSearch.vue';
 import SiteNotice from './components/SiteNotice.vue';
+import { setTheme } from './services/config.js';
+import { useDarkMode } from './composables/useDarkMode.js';
+import AppIcon from './components/AppIcon.vue';
 import {
   checkRuntimeVersion,
   runtimeVersionState,
@@ -254,28 +258,22 @@ function dismissSystemNotice() {
   }
 }
 
-// ===== 导航 =====
 const navItems = [
-  { value: 'browse', label: '浏览', icon: 'bi-compass', to: '/' },
-  { value: 'filter', label: '筛选', icon: 'bi-funnel', to: '/filter/all' },
+  { value: 'browse', label: '首页', icon: 'bi-house', to: '/' },
+  { value: 'filter', label: '分类', icon: 'bi-grid', to: '/filter/all' },
   { value: 'search', label: '搜索', icon: 'bi-search', to: '/search' },
+  { value: 'collections', label: '应用集', icon: 'bi-collection', to: '/collections' },
   { value: 'me', label: '我的', icon: 'bi-person', to: '/me' },
   { value: 'manage', label: '管理', icon: 'bi-gear', to: '/manage/apps' },
 ];
-
+const desktopNavItems = navItems.filter(item => item.value !== 'search');
+const { isDark } = useDarkMode();
 const globalSearch = ref(null);
-
-function openGlobalSearch() {
-  globalSearch.value?.show();
-}
+const searchShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
 
 const activeNav = computed(() => {
-  if (route.path.startsWith('/filter')) return 'filter';
-  if (route.path.startsWith('/search')) return 'search';
-  if (route.path.startsWith('/me')) return 'me';
-  if (route.path === '/') return 'browse';
-  if (route.path.startsWith('/manage')) return 'manage';
-  return '';
+  if (route.name === 'user-collection') return 'collections';
+  return route.name;
 });
 
 const showLoading = ref(false);
@@ -331,13 +329,35 @@ const authIssue = computed(
     (runtimeAuthState.status === 'missing' || runtimeAuthState.status === 'invalid'),
 );
 
-/** 顶栏服务状态配色：版本过旧/需凭证用橙黄，未连接用红色。 */
-const statusButtonClass = computed(() => {
-  if (connectionStatus.value.checking) return 'btn-outline-secondary';
-  if (authIssue.value) return 'btn-warning';
-  if (runtimeVersionState.value.status === 'outdated') return 'btn-warning';
-  return connectionStatus.value.ok ? 'btn-success' : 'btn-danger';
+const serviceState = computed(() => {
+  if (connectionStatus.value.checking) return 'pending';
+  if (authIssue.value || runtimeVersionState.value.status === 'outdated') return 'attention';
+  return connectionStatus.value.ok ? 'online' : 'offline';
 });
+
+const installedAppIds = ref(new Set());
+provide('installedAppIds', installedAppIds);
+
+watch(
+  [() => connectionStatus.value.ok, () => runtimeAuthState.status, () => route.name],
+  async ([online, auth, page], _previous, onCleanup) => {
+    if (!online || auth === 'missing' || auth === 'invalid') {
+      installedAppIds.value = new Set();
+      return;
+    }
+    if (page === 'manage' || page === 'not-found') return;
+
+    let current = true;
+    onCleanup(() => { current = false; });
+    try {
+      const { apps = [] } = await fetchInstalledList({ app: true });
+      if (current) installedAppIds.value = new Set(apps.map(app => app.app_id));
+    } catch {
+      if (current) installedAppIds.value = new Set();
+    }
+  },
+  { immediate: true },
+);
 
 const statusIconName = computed(() => {
   if (connectionStatus.value.checking) return 'bi-arrow-repeat';
@@ -672,56 +692,88 @@ onUnmounted(() => {
 
 <template>
   <div class="app-layout d-flex flex-column">
-    <!-- 桌面端顶部导航 -->
-    <nav class="navbar fp-navbar app-navbar d-none d-md-flex" aria-label="应用商店导航">
-      <div class="container-xl flex-nowrap">
-        <router-link class="navbar-brand fp-focus d-flex align-items-center gap-2 fw-bold me-2 me-lg-4" to="/">
-          <span class="fp-brand-mark" aria-hidden="true"></span>
-          Flatpak Apps
-        </router-link>
+    <a href="#main-content" class="visually-hidden-focusable skip-link">跳到页面内容</a>
+    <header class="fp-navbar app-navbar d-none d-md-block">
+      <div class="fp-shell app-navbar__inner">
+        <RouterLink class="app-navbar__brand fp-focus" to="/" aria-label="Flatpak Apps 首页">
+          <span class="app-navbar__brand-box" aria-hidden="true"><span class="fp-brand-mark"></span></span>
+          <span>Flatpak Apps<small>Linux 应用商店</small></span>
+        </RouterLink>
 
-        <!-- 菜单居右：左侧为品牌，右侧依次为菜单与服务状态按钮 -->
-        <ul class="navbar-nav flex-row gap-1 gap-lg-2 ms-auto">
-          <li v-for="item in navItems" :key="item.value" class="nav-item">
-            <router-link
-              class="app-navbar__link nav-link fp-focus d-flex align-items-center gap-2"
-              :class="{ active: activeNav === item.value }"
-              :to="item.to"
-            >
-              <i :class="['bi', item.icon]" aria-hidden="true"></i>
-              {{ item.label }}
-            </router-link>
-          </li>
-        </ul>
+        <nav class="app-navbar__nav d-none d-md-flex" aria-label="应用商店导航">
+          <RouterLink
+            v-for="item in desktopNavItems"
+            :key="item.value"
+            class="app-navbar__link fp-focus"
+            :class="{ 'is-active': activeNav === item.value }"
+            :aria-current="activeNav === item.value ? 'page' : undefined"
+            :to="item.to"
+          >{{ item.label }}</RouterLink>
+        </nav>
 
-        <!-- 通知铃铛（已登录显示） -->
-        <div v-if="authState.authenticated && authState.user" ref="notifWrap" class="position-relative ms-3">
+        <div class="app-navbar__actions">
+          <div class="app-navbar__search d-none d-md-flex" :class="{ 'is-active': activeNav === 'search' }">
+            <RouterLink to="/search" class="app-navbar__search-link fp-focus" aria-label="搜索应用">
+              <AppIcon name="search" aria-hidden="true" />
+              <span>搜索应用</span>
+            </RouterLink>
+            <button
+              type="button"
+              class="fp-key fp-focus app-navbar__shortcut"
+              aria-label="打开快速搜索"
+              aria-haspopup="dialog"
+              @click="globalSearch?.show()"
+            >{{ searchShortcut }}</button>
+          </div>
           <button
             type="button"
-            class="btn btn-sm fp-focus app-navbar__bell d-flex align-items-center justify-content-center position-relative"
-            aria-label="通知"
-            @click="toggleNotif"
+            class="fp-icon-control fp-focus d-md-none"
+            aria-label="打开快速搜索"
+            aria-haspopup="dialog"
+            @click="globalSearch?.show()"
+          ><AppIcon name="search" aria-hidden="true" /></button>
+
+
+          <div v-if="authState.authenticated && authState.user" ref="notifWrap" class="position-relative d-none d-md-block">
+            <button
+              type="button"
+              class="fp-icon-control fp-focus app-navbar__bell position-relative"
+              aria-label="通知"
+              :aria-expanded="notifOpen"
+              @click="toggleNotif"
+            >
+              <AppIcon name="bell" aria-hidden="true" />
+              <span v-if="unreadCount > 0 && !notifOpen" class="badge rounded-pill bg-danger notif-badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
+            </button>
+            <NotifPanel v-if="notifOpen" class="notif-dropdown" @navigate="notifOpen = false" />
+          </div>
+
+          <button
+            type="button"
+            class="fp-icon-control fp-focus app-navbar__theme"
+            :aria-label="isDark ? '切换为浅色主题' : '切换为深色主题'"
+            :title="isDark ? '切换为浅色主题' : '切换为深色主题'"
+            @click="setTheme(isDark ? 'light' : 'dark')"
           >
-            <i class="bi bi-bell" aria-hidden="true"></i>
-            <span v-if="unreadCount > 0 && !notifOpen" class="badge rounded-pill bg-danger notif-badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
+            <AppIcon :name="isDark ? 'bi-sun' : 'bi-moon-stars'" />
           </button>
-          <NotifPanel v-if="notifOpen" class="notif-dropdown" @navigate="notifOpen = false" />
+
+          <button
+            type="button"
+            class="fp-key-button fp-focus app-navbar__service"
+            :data-state="serviceState"
+            :title="statusText"
+            :aria-label="statusText"
+            @click="openStatusDialog"
+          >
+            <AppIcon :name="statusIconName" :class="{ spinning: connectionStatus.checking }" />
+            <span>{{ statusLabel }}</span>
+          </button>
         </div>
-
-        <button
-          type="button"
-          class="btn btn-sm ms-2 d-flex align-items-center gap-2 text-nowrap fp-focus"
-          :class="statusButtonClass"
-          :title="statusText"
-          @click="openStatusDialog"
-        >
-          <i :class="['bi', statusIconName, { spinning: connectionStatus.checking }]" aria-hidden="true"></i>
-          <span>{{ statusLabel }}</span>
-        </button>
       </div>
-    </nav>
+    </header>
 
-    <main class="main-content flex-grow-1 overflow-auto">
+    <main id="main-content" class="main-content flex-grow-1 overflow-auto" tabindex="-1">
       <SiteNotice :defer-popup="systemNoticeDialog" />
       <!-- 运行时版本过旧：全局提示更新（不阻断使用，旧版功能照常） -->
       <div
@@ -729,7 +781,7 @@ onUnmounted(() => {
         class="alert alert-warning rounded-0 mb-0 d-flex align-items-center justify-content-center gap-2 py-2 small"
         role="alert"
       >
-        <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+        <AppIcon name="exclamation-triangle-fill" aria-hidden="true" />
         <span>
           检测到 FlatpakCN 服务版本
           <strong>{{ runtimeVersionState.version || '未知' }}</strong>
@@ -748,16 +800,17 @@ onUnmounted(() => {
           @click="dismissVersionWarning"
         ></button>
       </div>
-      <div class="app-content container-xl py-3 py-md-4">
+      <div class="app-content fp-shell" :class="{ 'app-content--floating-clearance': route.name !== 'browse' }">
         <!-- 列表页（首页/筛选/搜索）用 keep-alive 缓存：从详情页返回时
              保留列表数据与滚动位置，不必重新加载；按组件名匹配 -->
         <router-view v-slot="{ Component }">
-          <keep-alive :include="['BrowsePage', 'FilterPage']">
-            <component :is="Component" v-on="route.name === 'browse' ? { openSearch: openGlobalSearch } : {}" />
+          <keep-alive :include="['BrowsePage', 'FilterPage', 'SearchPage']">
+            <component :is="Component" />
           </keep-alive>
         </router-view>
       </div>
-      <AppFooter />
+      <!-- 页脚：移动端只在首页显示，其余页面隐藏（PC 端始终显示） -->
+      <AppFooter :class="{ 'd-none d-md-block': route.name !== 'browse' }" />
     </main>
 
     <!-- 移动端底部导航（与顶部导航同一套配色） -->
@@ -768,9 +821,10 @@ onUnmounted(() => {
           :key="item.value"
           class="app-bottom-nav__item d-flex flex-column align-items-center justify-content-center flex-fill text-decoration-none gap-1 fp-focus"
           :class="{ active: activeNav === item.value }"
+          :aria-current="activeNav === item.value ? 'page' : undefined"
           :to="item.to"
         >
-          <i :class="['bi', item.icon, 'fs-5']" aria-hidden="true"></i>
+          <AppIcon :name="item.icon" class="fs-5" />
           <span class="app-bottom-nav__label">{{ item.label }}</span>
         </router-link>
       </div>
@@ -784,19 +838,19 @@ onUnmounted(() => {
         <button type="button" class="fab-action" @click="openMobileTask">
           <span class="fab-action__label">任务</span>
           <span class="fab-action__icon position-relative">
-            <i class="bi bi-list-task" aria-hidden="true"></i>
+            <AppIcon name="list-task" aria-hidden="true" />
           </span>
         </button>
         <button type="button" class="fab-action" @click="openMobileNotif">
           <span class="fab-action__label">通知</span>
           <span class="fab-action__icon position-relative">
-            <i class="bi bi-bell" aria-hidden="true"></i>
+            <AppIcon name="bell" aria-hidden="true" />
             <span v-if="unreadCount > 0" class="badge rounded-pill bg-danger fab-notif-badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
           </span>
         </button>
       </div>
 
-      <!-- FAB 主按钮：品牌蓝，已登录展开时 + 旋转为 ×；未登录为任务列表图标 -->
+      <!-- FAB 主按钮：已登录展开时 + 旋转为 ×，未登录时打开任务列表 -->
       <button
         type="button"
         class="btn rounded-circle shadow status-fab"
@@ -804,8 +858,8 @@ onUnmounted(() => {
         :aria-label="authState.authenticated ? '快捷菜单' : '任务列表'"
         @click="toggleFabMenu"
       >
-        <i v-if="authState.authenticated" class="bi bi-plus-lg fab-icon" aria-hidden="true"></i>
-        <i v-else class="bi bi-list-task" aria-hidden="true"></i>
+        <AppIcon name="plus-lg" v-if="authState.authenticated" class="fab-icon" aria-hidden="true" />
+        <AppIcon name="list-task" v-else aria-hidden="true" />
       </button>
     </div>
 
@@ -819,7 +873,7 @@ onUnmounted(() => {
     >
       <!-- 抽屉头部 -->
       <div class="status-drawer__header d-flex align-items-center gap-2">
-        <i class="bi bi-hdd-stack" aria-hidden="true"></i>
+        <AppIcon name="hdd-stack" aria-hidden="true" />
         <span class="fw-semibold">服务状态</span>
         <button
           type="button"
@@ -836,10 +890,11 @@ onUnmounted(() => {
         class="connection-row rounded-3 p-3 d-flex align-items-center gap-3"
         :class="connectionStatus.checking ? 'state-checking' : connectionStatus.ok ? 'state-ok' : 'state-fail'"
       >
-        <i
-          :class="['bi', statusIconName, 'fs-3', { spinning: connectionStatus.checking }]"
-          aria-hidden="true"
-        ></i>
+        <AppIcon
+          :name="statusIconName"
+          class="fs-3"
+          :class="{ spinning: connectionStatus.checking }"
+        />
         <div class="flex-grow-1 min-w-0">
           <div class="fw-medium">
             <template v-if="connectionStatus.checking">正在连接 FlatpakCN 服务...</template>
@@ -859,7 +914,7 @@ onUnmounted(() => {
           class="btn btn-sm btn-outline-secondary flex-shrink-0"
           @click="checkConnection({ immediate: true })"
         >
-          <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>
+          <AppIcon name="arrow-clockwise" class="me-1" aria-hidden="true" />
           刷新
         </button>
       </div>
@@ -869,7 +924,7 @@ onUnmounted(() => {
         v-if="connectionStatus.ok && runtimeUpdateAvailable"
         class="mt-3 px-1 small text-body-secondary"
       >
-        <i class="bi bi-arrow-up-circle me-1 text-info" aria-hidden="true"></i>
+        <AppIcon name="arrow-up-circle" class="me-1 text-info" aria-hidden="true" />
         服务有新版本 <strong>v{{ LATEST_RUNTIME_VERSION }}</strong> 可用，
         <a :href="RUNTIME_RELEASES_URL" target="_blank" rel="noopener">查看更新</a>
       </div>
@@ -899,7 +954,7 @@ onUnmounted(() => {
       <!-- 服务在线但凭证缺失/失效：功能接口全部 401 -->
       <div v-if="authIssue" class="mt-3 p-3 rounded-3 bg-warning-subtle">
         <p class="fw-medium mb-1">
-          <i class="bi bi-key-fill me-1" aria-hidden="true"></i>
+          <AppIcon name="key-fill" class="me-1" aria-hidden="true" />
           {{ runtimeAuthState.status === 'invalid' ? '访问凭证无效' : '需要访问凭证' }}
         </p>
         <p class="small text-body-secondary mb-2">
@@ -930,7 +985,7 @@ onUnmounted(() => {
             class="btn btn-sm btn-link text-danger text-decoration-none ms-auto"
             @click="cleanupTasks"
           >
-            <i class="bi bi-trash3 me-1" aria-hidden="true"></i>
+            <AppIcon name="trash3" class="me-1" aria-hidden="true" />
             清理
           </button>
         </div>
@@ -944,10 +999,10 @@ onUnmounted(() => {
           :key="task.id"
           class="d-flex gap-3 py-2 border-bottom"
         >
-          <i
-            :class="['bi', taskTypeIconName(task.task_type), 'fs-5', 'opacity-75', 'mt-1']"
-            aria-hidden="true"
-          ></i>
+          <AppIcon
+            :name="taskTypeIconName(task.task_type)"
+            class="fs-5 opacity-75 mt-1"
+          />
           <div class="flex-grow-1 min-w-0 d-flex flex-column gap-1">
             <div class="d-flex align-items-center gap-2 flex-wrap">
               <span class="fw-medium">{{ taskAppName(task) }}</span>
@@ -956,10 +1011,10 @@ onUnmounted(() => {
                 class="small ms-auto d-flex align-items-center gap-1"
                 :class="'text-' + taskStatusColor(task.status)"
               >
-                <i
-                  :class="['bi', taskStatusIconName(task.status), { spinning: task.status === 'running' }]"
-                  aria-hidden="true"
-                ></i>
+                <AppIcon
+                  :name="taskStatusIconName(task.status)"
+                  :class="{ spinning: task.status === 'running' }"
+                />
                 {{ taskStatusLabel(task.status) }}
               </span>
             </div>
@@ -987,7 +1042,7 @@ onUnmounted(() => {
                 class="btn btn-sm btn-link text-decoration-none p-0 ms-auto"
                 @click="openTaskTerminal(task)"
               >
-                <i class="bi bi-eye me-1" aria-hidden="true"></i>
+                <AppIcon name="eye" class="me-1" aria-hidden="true" />
                 日志
               </button>
             </div>
@@ -1024,7 +1079,7 @@ onUnmounted(() => {
     >
       <!-- 抽屉头部 -->
       <div class="status-drawer__header d-flex align-items-center gap-2">
-        <i class="bi bi-bell" aria-hidden="true"></i>
+        <AppIcon name="bell" aria-hidden="true" />
         <span class="fw-semibold">通知</span>
         <div class="ms-auto d-flex align-items-center gap-3">
           <button
@@ -1079,7 +1134,7 @@ onUnmounted(() => {
     <div v-if="!cookieNoticeDismissed" class="alert alert-primary cookie-notice" role="alert">
       <div class="d-flex flex-wrap align-items-center gap-2">
         <span class="small">
-          <i class="bi bi-cookie me-1" aria-hidden="true"></i>我们使用 Cookie 与本地存储保持登录状态并改善浏览体验。
+          <AppIcon name="cookie" class="me-1" aria-hidden="true" />我们使用 Cookie 与本地存储保持登录状态并改善浏览体验。
           继续访问即表示同意<a href="https://flatpak.cn/privacy" target="_blank" rel="noopener" class="alert-link text-decoration-none">隐私政策</a>。
         </span>
         <button type="button" class="btn-close flex-shrink-0 ms-auto" aria-label="关闭" @click="dismissCookieNotice"></button>
@@ -1089,7 +1144,7 @@ onUnmounted(() => {
     <!-- 实时日志面板：从状态抽屉底部滑出（点击任务「日志」时展开） -->
     <div class="task-log-panel" :class="{ open: terminalOpen }" role="region" aria-label="任务日志">
       <div class="d-flex align-items-center gap-2 px-3 py-2 border-bottom flex-shrink-0">
-        <i class="bi bi-terminal" aria-hidden="true"></i>
+        <AppIcon name="terminal" aria-hidden="true" />
         <span class="fw-semibold">任务日志</span>
         <span v-if="selectedTask" class="small text-body-secondary text-truncate">
           #{{ selectedTask.id?.slice(0, 8) || '' }} {{ taskAppName(selectedTask) }}
@@ -1124,10 +1179,17 @@ onUnmounted(() => {
   min-width: 0;
 }
 
-/* 内容区最小高度 = 窗口高度 - 顶栏高度（.main-content 作为 flex 子项正好得到该高度）。
-   页脚排在内容区之后，不做贴底，需要滚动才能看到。 */
 .app-content {
+  position: relative;
   min-height: 100%;
+  padding-block: clamp(1.75rem, 3.3vw, 3rem) var(--fp-section-gap);
+}
+
+/* 移动端隐藏页脚的页面：底部为悬浮的分页组件与右下角按钮留出空间，最后一行内容不被遮挡 */
+@media (max-width: 767.98px) {
+  .app-content--floating-clearance {
+    padding-bottom: calc(var(--app-bottom-nav-height) + 1rem + 3rem + 1rem);
+  }
 }
 
 .app-layout {
@@ -1136,30 +1198,194 @@ onUnmounted(() => {
   --fp-logo: url('/logo-white.svg');
 }
 
-.app-navbar .nav-link {
-  white-space: nowrap;
+.skip-link {
+  position: absolute;
+  left: var(--fp-gutter);
+  top: var(--fp-space-1);
+  z-index: 1090;
+  padding: var(--fp-space-1) var(--fp-space-3);
+  color: var(--fp-ink);
+  background: var(--fp-surface);
+  border: 1px solid var(--fp-rule);
+}
+
+.app-navbar {
+  position: relative;
+  z-index: 3;
+}
+
+.app-navbar__inner {
+  min-height: var(--fp-nav-height);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: clamp(0.5rem, 2vw, 2rem);
+}
+
+.app-navbar__brand {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.65rem;
+  color: var(--fp-ink);
+  text-decoration: none;
+  font-size: 1.125rem;
+  font-weight: 750;
+  letter-spacing: -0.035em;
+  line-height: 1.12;
+}
+
+.app-navbar__brand small {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--fp-muted);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.app-navbar__brand-box {
+  width: 2.375rem;
+  height: 2.375rem;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--fp-brand) 78%, #302822);
+  border-radius: 5px;
+  background: var(--fp-brand);
+  box-shadow: inset 0 1px #ffffff34;
+}
+
+.app-navbar__brand-box .fp-brand-mark {
+  background: #fff6e5;
+  width: 1.625rem;
+  height: 1.625rem;
+}
+
+.app-navbar__nav {
+  align-self: stretch;
+  align-items: stretch;
+  gap: clamp(0.125rem, 1vw, 1rem);
 }
 
 .app-navbar__link {
-  padding: 0.5rem 0.625rem;
-}
-
-.app-navbar .app-navbar__link.active {
-  font-weight: 600;
-}
-
-.app-navbar__bell {
-  width: 2.25rem;
-  height: 2.25rem;
-  padding: 0;
-  border: 0;
-  border-radius: var(--fp-control-radius);
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding-inline: clamp(0.375rem, 0.9vw, 0.875rem);
   color: var(--fp-muted);
+  text-decoration: none;
+  white-space: nowrap;
+  font-size: 0.875rem;
 }
 
-.app-navbar__bell:hover {
-  color: var(--fp-accent);
-  background-color: var(--fp-tint);
+.app-navbar__link:is(:hover, .is-active) {
+  color: var(--fp-ink);
+}
+
+.app-navbar__link.is-active {
+  font-weight: 670;
+}
+
+.app-navbar__link.is-active::after {
+  content: '';
+  position: absolute;
+  height: 2px;
+  inset: auto 0 -1px;
+  background: var(--fp-accent);
+}
+
+.app-navbar__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--fp-space-1);
+}
+
+.app-navbar__search {
+  align-items: center;
+  width: clamp(7rem, 16vw, 15rem);
+  min-height: 2.25rem;
+  border: 1px solid var(--fp-rule);
+  border-radius: var(--fp-control-radius);
+  background: var(--fp-surface);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--fp-ink) 7%, transparent);
+}
+
+.app-navbar__search:is(:hover, .is-active, :focus-within) {
+  border-color: var(--fp-accent);
+}
+
+.app-navbar__search-link {
+  flex: 1;
+  align-self: stretch;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fp-space-1);
+  padding-inline: 0.625rem 0.25rem;
+  color: var(--fp-muted);
+  text-decoration: none;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.app-navbar__search-link:focus-visible {
+  outline-offset: -2px;
+}
+
+.app-navbar__shortcut {
+  flex: none;
+  margin-inline: 0.125rem 0.625rem;
+}
+
+.app-navbar__shortcut:hover {
+  background: var(--fp-tint);
+}
+
+.app-navbar__service {
+  white-space: nowrap;
+  color: var(--fp-muted);
+  font-size: 0.75rem;
+}
+
+.app-navbar__service[data-state="attention"] .app-icon { color: var(--fp-warning); }
+.app-navbar__service[data-state="online"] .app-icon { color: var(--fp-success); }
+.app-navbar__service[data-state="offline"] .app-icon { color: var(--fp-danger); }
+
+@media (max-width: 1099.98px) {
+  .app-navbar__shortcut {
+    display: none;
+  }
+}
+
+@media (max-width: 899.98px) {
+  .app-navbar__service {
+    width: 2.25rem;
+    padding-inline: 0;
+  }
+
+  .app-navbar__service span {
+    display: none;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .app-navbar__inner {
+    min-height: 3.75rem;
+  }
+
+  .app-navbar__brand {
+    font-size: 1rem;
+  }
+
+  .app-navbar__brand-box {
+    width: 2.125rem;
+    height: 2.125rem;
+  }
+
+  .app-navbar__actions {
+    gap: 0.375rem;
+  }
+
+
 }
 
 .notif-badge {
@@ -1189,7 +1415,8 @@ onUnmounted(() => {
 
 .app-bottom-nav {
   min-height: 0;
-  height: var(--app-bottom-nav-height);
+  height: calc(var(--app-bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px) !important;
   border-top: 1px solid var(--fp-border);
   border-bottom: 0;
 }
@@ -1227,7 +1454,7 @@ onUnmounted(() => {
   line-height: 1;
 }
 
-/* 浮动多功能按钮（移动端，位于底部导航之上）：品牌蓝入口，
+/* 浮动多功能按钮（移动端，位于底部导航之上）：
    点击弹出「任务 / 通知」菜单，展开时 + 旋转为 ×；连接状态在任务抽屉内查看 */
 .status-fab {
   position: fixed;
@@ -1241,14 +1468,14 @@ onUnmounted(() => {
   justify-content: center;
   padding: 0;
   font-size: 1.25rem;
-  background: var(--app-primary);
-  border-color: var(--app-primary);
-  color: #fff;
+  background: var(--fp-action);
+  border-color: var(--fp-action);
+  color: var(--fp-action-text);
 }
 .status-fab:hover {
-  background: var(--app-primary);
-  border-color: var(--app-primary);
-  color: #fff;
+  background: var(--fp-action);
+  border-color: var(--fp-action);
+  color: var(--fp-action-text);
   filter: brightness(1.08);
 }
 .status-fab .fab-icon {
@@ -1339,7 +1566,10 @@ onUnmounted(() => {
   right: 0.75rem;
   bottom: 0.75rem;
   z-index: 1035;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.16);
+  color: var(--fp-ink);
+  background: var(--fp-surface);
+  border-color: var(--fp-rule);
+  box-shadow: var(--fp-sheet-shadow);
 }
 
 @media (min-width: 768px) {

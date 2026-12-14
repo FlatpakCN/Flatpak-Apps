@@ -1,7 +1,7 @@
 <template>
   <div class="comments">
     <div class="comments-header d-flex align-items-center justify-content-between">
-      <h2 class="h6 fw-semibold mb-0">评论 <span v-if="total > 0" class="text-body-secondary comments-count">({{ total }})</span></h2>
+      <h2 class="h6 fw-semibold mb-0">评论 <span v-if="!loading && total > 0" class="text-body-secondary comments-count">({{ total }})</span></h2>
       <span v-if="!authState.ready" class="text-body-secondary small">检测登录中...</span>
     </div>
 
@@ -10,20 +10,20 @@
       <!-- Markdown 快捷工具栏 -->
       <div class="md-toolbar d-flex align-items-center justify-content-between flex-wrap gap-1">
         <div class="d-flex flex-wrap gap-1">
-          <button type="button" class="md-tool" title="加粗" @click="applyMd('bold', 'main')"><i class="bi bi-type-bold"></i></button>
-          <button type="button" class="md-tool" title="斜体" @click="applyMd('italic', 'main')"><i class="bi bi-type-italic"></i></button>
-          <button type="button" class="md-tool" title="删除线" @click="applyMd('strike', 'main')"><i class="bi bi-type-strikethrough"></i></button>
+          <button type="button" class="md-tool" title="加粗" @click="applyMd('bold', 'main')"><AppIcon name="type-bold" /></button>
+          <button type="button" class="md-tool" title="斜体" @click="applyMd('italic', 'main')"><AppIcon name="type-italic" /></button>
+          <button type="button" class="md-tool" title="删除线" @click="applyMd('strike', 'main')"><AppIcon name="type-strikethrough" /></button>
           <span class="md-sep"></span>
-          <button type="button" class="md-tool" title="行内代码" @click="applyMd('code', 'main')"><i class="bi bi-code-slash"></i></button>
-          <button type="button" class="md-tool" title="代码块" @click="applyMd('codeblock', 'main')"><i class="bi bi-file-earmark-code"></i></button>
-          <button type="button" class="md-tool" title="链接" @click="applyMd('link', 'main')"><i class="bi bi-link-45deg"></i></button>
-          <button type="button" class="md-tool" title="图片" @click="applyMd('image', 'main')"><i class="bi bi-image"></i></button>
+          <button type="button" class="md-tool" title="行内代码" @click="applyMd('code', 'main')"><AppIcon name="code-slash" /></button>
+          <button type="button" class="md-tool" title="代码块" @click="applyMd('codeblock', 'main')"><AppIcon name="file-earmark-code" /></button>
+          <button type="button" class="md-tool" title="链接" @click="applyMd('link', 'main')"><AppIcon name="link-45deg" /></button>
+          <button type="button" class="md-tool" title="图片" @click="applyMd('image', 'main')"><AppIcon name="image" /></button>
           <span class="md-sep"></span>
-          <button type="button" class="md-tool" title="引用" @click="applyMd('quote', 'main')"><i class="bi bi-quote"></i></button>
-          <button type="button" class="md-tool" title="列表" @click="applyMd('list', 'main')"><i class="bi bi-list-ul"></i></button>
+          <button type="button" class="md-tool" title="引用" @click="applyMd('quote', 'main')"><AppIcon name="quote" /></button>
+          <button type="button" class="md-tool" title="列表" @click="applyMd('list', 'main')"><AppIcon name="list-ul" /></button>
         </div>
         <button type="button" class="md-preview-toggle" :class="{ active: showPreview }" @click="showPreview = !showPreview">
-          <i class="bi" :class="showPreview ? 'bi-pencil' : 'bi-eye'"></i>
+          <AppIcon :name="showPreview ? 'bi-pencil' : 'bi-eye'" />
           {{ showPreview ? '编辑' : '预览' }}
         </button>
       </div>
@@ -55,9 +55,18 @@
     </div>
 
     <!-- 评论列表 -->
-    <div v-if="loading" class="text-center py-4 text-body-secondary">
-      <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
-      <span class="ms-2">加载评论中...</span>
+    <div v-if="loading" class="comments-list" aria-busy="true">
+      <span class="visually-hidden" role="status">正在加载评论</span>
+      <div v-for="index in 2" :key="index" class="comment-item" aria-hidden="true">
+        <div class="d-flex align-items-center gap-2 mb-1">
+          <span class="comment-avatar app-skeleton"></span>
+          <span class="app-skeleton comment-skeleton-author"></span>
+          <span class="app-skeleton comment-skeleton-time"></span>
+        </div>
+        <div class="comment-content comment-skeleton-content">
+          <div class="app-skeleton"></div>
+        </div>
+      </div>
     </div>
     <div v-else-if="comments.length === 0" class="comments-empty text-body-secondary">
       暂无评论，快来抢沙发吧
@@ -81,7 +90,7 @@
             >{{ avatarInitial(comment.author) }}</span>
             <span class="comment-author">{{ comment.author.displayName }}</span>
             <span v-if="comment.author.isAdmin" class="comment-admin-badge">管理员</span>
-            <span v-if="comment.isPinned" class="badge rounded-pill text-bg-primary">置顶</span>
+            <span v-if="comment.isPinned" class="comment-pin-badge">置顶</span>
             <span class="comment-time text-body-secondary">{{ formatTime(comment.createdAt) }}</span>
           </div>
           <div class="comment-content markdown-body" v-html="renderMarkdown(comment.content)"></div>
@@ -140,20 +149,20 @@
           <div class="cm-body">
             <div class="md-toolbar d-flex align-items-center justify-content-between flex-wrap gap-1">
               <div class="d-flex flex-wrap gap-1">
-                <button type="button" class="md-tool" title="加粗" @click="applyMd('bold', 'reply')"><i class="bi bi-type-bold"></i></button>
-                <button type="button" class="md-tool" title="斜体" @click="applyMd('italic', 'reply')"><i class="bi bi-type-italic"></i></button>
-                <button type="button" class="md-tool" title="删除线" @click="applyMd('strike', 'reply')"><i class="bi bi-type-strikethrough"></i></button>
+                <button type="button" class="md-tool" title="加粗" @click="applyMd('bold', 'reply')"><AppIcon name="type-bold" /></button>
+                <button type="button" class="md-tool" title="斜体" @click="applyMd('italic', 'reply')"><AppIcon name="type-italic" /></button>
+                <button type="button" class="md-tool" title="删除线" @click="applyMd('strike', 'reply')"><AppIcon name="type-strikethrough" /></button>
                 <span class="md-sep"></span>
-                <button type="button" class="md-tool" title="行内代码" @click="applyMd('code', 'reply')"><i class="bi bi-code-slash"></i></button>
-                <button type="button" class="md-tool" title="代码块" @click="applyMd('codeblock', 'reply')"><i class="bi bi-file-earmark-code"></i></button>
-                <button type="button" class="md-tool" title="链接" @click="applyMd('link', 'reply')"><i class="bi bi-link-45deg"></i></button>
-                <button type="button" class="md-tool" title="图片" @click="applyMd('image', 'reply')"><i class="bi bi-image"></i></button>
+                <button type="button" class="md-tool" title="行内代码" @click="applyMd('code', 'reply')"><AppIcon name="code-slash" /></button>
+                <button type="button" class="md-tool" title="代码块" @click="applyMd('codeblock', 'reply')"><AppIcon name="file-earmark-code" /></button>
+                <button type="button" class="md-tool" title="链接" @click="applyMd('link', 'reply')"><AppIcon name="link-45deg" /></button>
+                <button type="button" class="md-tool" title="图片" @click="applyMd('image', 'reply')"><AppIcon name="image" /></button>
                 <span class="md-sep"></span>
-                <button type="button" class="md-tool" title="引用" @click="applyMd('quote', 'reply')"><i class="bi bi-quote"></i></button>
-                <button type="button" class="md-tool" title="列表" @click="applyMd('list', 'reply')"><i class="bi bi-list-ul"></i></button>
+                <button type="button" class="md-tool" title="引用" @click="applyMd('quote', 'reply')"><AppIcon name="quote" /></button>
+                <button type="button" class="md-tool" title="列表" @click="applyMd('list', 'reply')"><AppIcon name="list-ul" /></button>
               </div>
               <button type="button" class="md-preview-toggle" :class="{ active: replyPreview }" @click="replyPreview = !replyPreview">
-                <i class="bi" :class="replyPreview ? 'bi-pencil' : 'bi-eye'"></i>
+                <AppIcon :name="replyPreview ? 'bi-pencil' : 'bi-eye'" />
                 {{ replyPreview ? '编辑' : '预览' }}
               </button>
             </div>
@@ -192,6 +201,7 @@ import config from '../services/config.js';
 import { resolveUrl } from '../services/config.js';
 import { authState, signIn, ensureBackendSession } from '../services/jumbotron.js';
 import { renderMarkdown } from '../utils/markdown.js';
+import AppIcon from './AppIcon.vue';
 
 // ===== 头像展示 =====
 // 相对路径头像（/uploads/...）需补全 API 域名
@@ -448,14 +458,8 @@ watch(() => [props.targetType, props.targetKey], load, { immediate: true });
 </script>
 
 <style scoped>
-.comments {
-  padding-top: 1rem;
-}
-
 .comments-header {
-  border-bottom: 1px solid var(--bs-border-color);
-  padding-bottom: 0.5rem;
-  margin-bottom: 1rem;
+  margin-bottom: var(--fp-space-2);
 }
 
 .comments-count {
@@ -476,31 +480,31 @@ watch(() => [props.targetType, props.targetKey], load, { immediate: true });
 
 /* ===== Markdown 快捷工具栏 ===== */
 .md-toolbar {
-  border: 1px solid var(--bs-border-color);
+  border: 1px solid var(--fp-border);
   border-bottom: none;
-  border-radius: 0.375rem 0.375rem 0 0;
-  background: var(--bs-tertiary-bg);
+  border-radius: var(--fp-control-radius) var(--fp-control-radius) 0 0;
+  background: var(--fp-surface);
   padding: 0.25rem 0.4rem;
 }
 
 .md-tool {
   border: none;
   background: transparent;
-  color: var(--bs-body-color);
-  border-radius: 4px;
+  color: var(--fp-ink);
+  border-radius: var(--fp-control-radius);
   padding: 0.15rem 0.45rem;
   font-size: 0.95rem;
   line-height: 1.4;
 }
 
 .md-tool:hover {
-  background: var(--bs-secondary-bg);
+  background: var(--fp-tint);
 }
 
 .md-sep {
   width: 1px;
   height: 1rem;
-  background: var(--bs-border-color);
+  background: var(--fp-guide);
   margin: 0 0.2rem;
   align-self: center;
 }
@@ -508,21 +512,21 @@ watch(() => [props.targetType, props.targetKey], load, { immediate: true });
 .md-preview-toggle {
   border: none;
   background: transparent;
-  color: var(--bs-primary);
+  color: var(--fp-accent);
   font-size: 0.8rem;
   padding: 0.15rem 0.5rem;
-  border-radius: 4px;
+  border-radius: var(--fp-control-radius);
 }
 
 .md-preview-toggle:hover,
 .md-preview-toggle.active {
-  background: var(--bs-secondary-bg);
+  background: var(--fp-tint);
 }
 
 .md-preview {
-  border: 1px solid var(--bs-border-color);
-  border-radius: 0.375rem;
-  background: var(--bs-body-bg);
+  border: 1px solid var(--fp-border);
+  border-radius: var(--fp-control-radius);
+  background: var(--fp-surface);
   min-height: 80px;
   padding: 0.6rem 0.8rem;
 }
@@ -536,7 +540,7 @@ watch(() => [props.targetType, props.targetKey], load, { immediate: true });
   position: fixed;
   inset: 0;
   z-index: 1055;
-  background: rgba(0, 0, 0, 0.5);
+  background: color-mix(in srgb, var(--fp-ink) 55%, transparent);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -545,12 +549,12 @@ watch(() => [props.targetType, props.targetKey], load, { immediate: true });
 }
 
 .cm-dialog {
-  background: var(--bs-body-bg);
-  border: 1px solid var(--bs-border-color);
-  border-radius: 0.75rem;
+  background: var(--fp-surface);
+  border: 1px solid var(--fp-border);
+  border-radius: var(--fp-panel-radius);
   width: 100%;
   max-width: 640px;
-  box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.2);
+  box-shadow: var(--fp-sheet-shadow);
   animation: cm-in 0.15s ease-out;
 }
 
@@ -567,7 +571,7 @@ watch(() => [props.targetType, props.targetKey], load, { immediate: true });
 
 .cm-header {
   padding: 0.8rem 1rem;
-  border-bottom: 1px solid var(--bs-border-color);
+  border-bottom: 1px solid var(--fp-guide);
 }
 
 .cm-title {
@@ -584,9 +588,9 @@ watch(() => [props.targetType, props.targetKey], load, { immediate: true });
 
 /* ===== 未登录引导 / 列表 ===== */
 .comments-login-hint {
-  background: var(--bs-tertiary-bg);
-  border: 1px solid var(--bs-border-color);
-  border-radius: 0.375rem;
+  background: var(--fp-tint);
+  border: 1px solid var(--fp-border);
+  border-radius: var(--fp-control-radius);
   padding: 0.75rem 1rem;
   font-size: 0.9rem;
   margin-bottom: 1.25rem;
@@ -605,7 +609,7 @@ watch(() => [props.targetType, props.targetKey], load, { immediate: true });
 }
 
 .comment-item {
-  border-bottom: 1px solid var(--bs-border-color);
+  border-bottom: 1px solid var(--fp-guide);
   padding-bottom: 0.75rem;
 }
 
@@ -639,10 +643,21 @@ watch(() => [props.targetType, props.targetKey], load, { immediate: true });
 .comment-admin-badge {
   font-size: 0.7rem;
   padding: 0.1rem 0.45rem;
-  border-radius: 999px;
-  color: #b8860b;
-  background: rgba(255, 193, 7, 0.18);
-  border: 1px solid rgba(255, 193, 7, 0.45);
+  border-radius: var(--fp-control-radius);
+  color: var(--fp-accent);
+  background: var(--fp-tint);
+  border: 1px solid var(--fp-rule);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+/* 置顶徽标：与主按钮同色，便于一眼识别 */
+.comment-pin-badge {
+  font-size: 0.7rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: var(--fp-control-radius);
+  color: var(--fp-action-text);
+  background: var(--fp-action);
   font-weight: 600;
   flex-shrink: 0;
 }
@@ -657,6 +672,30 @@ watch(() => [props.targetType, props.targetKey], load, { immediate: true });
   word-break: break-word;
 }
 
+.comment-skeleton-author,
+.comment-skeleton-time {
+  height: 0.75rem;
+}
+
+.comment-skeleton-author {
+  width: 4.5rem;
+}
+
+.comment-skeleton-time {
+  width: 3.5rem;
+}
+
+.comment-skeleton-content {
+  display: flex;
+  align-items: center;
+  min-height: 1.6em;
+}
+
+.comment-skeleton-content .app-skeleton {
+  width: 72%;
+  height: 0.75rem;
+}
+
 /* ===== Markdown 内容样式（v-html 渲染，需 :deep 穿透） ===== */
 
 /* 图片：限制尺寸避免撑爆版面，点击可看原图 */
@@ -664,24 +703,24 @@ watch(() => [props.targetType, props.targetKey], load, { immediate: true });
   max-width: 100%;
   max-height: 320px;
   width: auto;
-  border-radius: 6px;
-  border: 1px solid var(--bs-border-color);
+  border-radius: var(--fp-panel-radius);
+  border: 1px solid var(--fp-border);
   cursor: zoom-in;
 }
 
 /* 行内代码 */
 .comment-content :deep(code) {
-  background: var(--bs-tertiary-bg);
-  border-radius: 4px;
+  background: var(--fp-tint);
+  border-radius: var(--fp-control-radius);
   padding: 0.1em 0.4em;
   font-size: 0.85em;
 }
 
 /* 代码块 */
 .comment-content :deep(pre) {
-  background: var(--bs-tertiary-bg);
-  border: 1px solid var(--bs-border-color);
-  border-radius: 8px;
+  background: var(--fp-canvas);
+  border: 1px solid var(--fp-border);
+  border-radius: var(--fp-panel-radius);
   padding: 0.75rem 1rem;
   overflow-x: auto;
   font-size: 0.85rem;
@@ -697,12 +736,12 @@ watch(() => [props.targetType, props.targetKey], load, { immediate: true });
 
 /* 引用 */
 .comment-content :deep(blockquote) {
-  border-left: 3px solid var(--bs-primary);
-  background: var(--bs-tertiary-bg);
+  border-left: 3px solid var(--fp-accent);
+  background: var(--fp-tint);
   margin: 0.5rem 0;
   padding: 0.35rem 0.9rem;
-  border-radius: 0 6px 6px 0;
-  color: var(--bs-secondary-color);
+  border-radius: 0 var(--fp-control-radius) var(--fp-control-radius) 0;
+  color: var(--fp-muted);
 }
 
 /* 表格 */
@@ -716,12 +755,12 @@ watch(() => [props.targetType, props.targetKey], load, { immediate: true });
 
 .comment-content :deep(th),
 .comment-content :deep(td) {
-  border: 1px solid var(--bs-border-color);
+  border: 1px solid var(--fp-border);
   padding: 0.35rem 0.7rem;
 }
 
 .comment-content :deep(th) {
-  background: var(--bs-tertiary-bg);
+  background: var(--fp-tint);
 }
 
 /* 其他块级元素间距 */
@@ -752,7 +791,7 @@ watch(() => [props.targetType, props.targetKey], load, { immediate: true });
   margin-top: 0.75rem;
   margin-left: 1.25rem;
   padding-left: 0.75rem;
-  border-left: 2px solid var(--bs-border-color);
+  border-left: 1px solid var(--fp-guide);
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
