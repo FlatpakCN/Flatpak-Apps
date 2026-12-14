@@ -897,18 +897,28 @@ a.editor-topic:hover {
     border-inline-start: 1px solid var(--fp-border);
   }
 
-  .editor-lead__shot {
-    height: 7.75rem;
+  /* 移动端隐藏本周精选截图：文字占主宽度，右侧只保留应用图标 */
+  .editor-lead--weekly .editor-lead__link {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .editor-lead--weekly .editor-lead__shot {
+    display: none;
+  }
+
+  .editor-lead--weekly .editor-lead__art {
+    --store-icon-size: clamp(4rem, 15vw, 5rem);
+  }
+
+  .editor-lead--weekly .editor-lead__art .store-app-icon {
+    position: static;
+    inset: auto;
   }
 }
 
 @media (max-width: 479.98px) {
   .editor-lead {
     min-height: 10rem;
-  }
-
-  .editor-lead__link {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr);
   }
 
   .editor-side :deep(.daily-pick),
