@@ -191,6 +191,13 @@ const selectedRemoteKey = ref('');
 const remoteOptions = computed(() => rankInstallSources(remotes.value));
 const refUrl = computed(() => flatpakRefUrl(app.value));
 const isFlatPark = computed(() => app.value?.source === 'flatpark');
+/** 应用来源标签：Flathub 为默认来源不展示，其余来源（如 FlatPark）显示名称 */
+const SOURCE_LABELS = { flatpark: 'FlatPark' };
+const sourceLabel = computed(() => {
+  const source = app.value?.source;
+  if (!source || source === 'flathub') return '';
+  return SOURCE_LABELS[source] || source;
+});
 const sourceAvailable = computed(() => app.value?.source_available !== false);
 const refOptions = computed(() => refUrl.value && flatpakrefSupported.value && ['flathub', 'flatpark'].includes(app.value?.source)
   ? ['user', 'system'].map(scope => ({ key: `@ref|${scope}`, scope, ref: true, label: `使用安装链接（${scope === 'user' ? '用户级' : '系统级'}）` }))
@@ -882,7 +889,10 @@ async function onRunClick() {
           <div class="d-flex gap-3 align-items-center flex-grow-1 min-w-0">
             <StoreAppIcon class="detail-app-icon" :icon="app.icon || app.icons?.[0]?.url || ''" />
             <div class="flex-grow-1 min-w-0">
-              <h1 class="app-name">{{ app.name }}</h1>
+              <div class="app-title-row">
+                <h1 class="app-name">{{ app.name }}</h1>
+                <span v-if="sourceLabel" class="badge detail-badge app-source-badge">{{ sourceLabel }}</span>
+              </div>
               <p class="text-body-secondary mb-2">{{ app.summary }}</p>
               <div class="d-flex flex-wrap gap-2">
                 <span v-if="isInstalled" class="badge detail-badge detail-badge--installed">
@@ -1948,6 +1958,28 @@ async function onRunClick() {
   font-weight: 720;
   letter-spacing: -0.035em;
   overflow-wrap: anywhere;
+}
+
+.app-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--fp-space-1);
+  margin-bottom: var(--fp-space-1);
+}
+
+.app-title-row .app-name {
+  margin: 0;
+}
+
+/* 来源标签：与应用名同行，字号收小避免抢占标题视觉 */
+.app-source-badge {
+  flex: none;
+  padding: 0.2rem 0.45rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0;
 }
 
 /* 应用集选择列表 */
