@@ -3,7 +3,8 @@ import { ref, computed, onMounted } from 'vue';
 import { snackbar } from '../services/toast.js';
 import AppModal from './AppModal.vue';
 import AppListSkeleton from './AppListSkeleton.vue';
-import { fetchAllRemotes, addRemote, deleteRemote, modifyRemote, runSpeedTest, fetchVersion, verifyElevation } from '../services/runtimeApi.js';
+import FlathubSourceCard from './FlathubSourceCard.vue';
+import { fetchAllRemotes, addRemote, deleteRemote, modifyRemote, runSpeedTest, fetchVersion, fetchInstalledList, verifyElevation } from '../services/runtimeApi.js';
 import { friendlyErrorMessage } from '../services/errorText.js';
 import AppIcon from './AppIcon.vue';
 import {
@@ -18,12 +19,24 @@ import {
   sameFlathubSource,
   classifyFlathubUrl,
   sourceShortLabel,
-  scopeLabel,
   isFlathubRemote,
 } from '../services/flathubSource.js';
 
 const remotes = ref([]);
 const loading = ref(true);
+// flathub 源状态卡：应用列表用于判断 flathub 应用数量与主要安装范围
+const installedApps = ref([]);
+const sourceCardKey = ref(0);
+let remotesLoadedOnce = false;
+
+async function loadInstalledApps() {
+  try {
+    const data = await fetchInstalledList({ app: true });
+    installedApps.value = data.apps ?? [];
+  } catch {
+    installedApps.value = [];
+  }
+}
 
 // 添加仓库对话框
 const addDialog = ref(false);
@@ -286,18 +299,15 @@ async function loadRemotes() {
     remotes.value = [];
   } finally {
     loading.value = false;
+    // 源列表变化后让状态卡重新读取（首次挂载由卡片自己加载，避免重复请求）
+    if (remotesLoadedOnce) sourceCardKey.value += 1;
+    remotesLoadedOnce = true;
   }
 }
 
-/** 仍在使用官方源的 flathub 仓库（用于提示可切换国内镜像） */
-const officialFlathubRemotes = computed(() =>
-  remotes.value.filter(
-    (r) => isFlathubRemote(r) && classifyFlathubUrl(r.url) === 'official',
-  ),
-);
-
 onMounted(() => {
   loadRemotes();
+  loadInstalledApps();
   loadCachedSpeedTest();
   fetchVersion()
     .then((v) => {
@@ -482,6 +492,9 @@ async function doEdit() {
       </div>
     </div>
 
+    <!-- flathub 源状态卡：官方源时提示换国内镜像（服务离线时自动隐藏） -->
+    <FlathubSourceCard :apps="installedApps" :refresh-key="sourceCardKey" @changed="loadRemotes" />
+
     <!-- 旧版服务兼容性提示：0.4.0 以下不支持系统级 + 用户级合并视图 -->
     <div
       v-if="!loading && !userRemotesSupported"
@@ -493,21 +506,6 @@ async function doEdit() {
         当前 FlatpakCN 服务{{ runtimeVersionState.version ? `（v${runtimeVersionState.version}）` : '' }}低于
         {{ MIN_USER_REMOTES_VERSION }}，不支持同时读取系统级与用户级仓库，列表可能只显示当前默认范围。
         升级服务后可完整识别两个范围，并以桌面用户身份操作用户级源。
-      </span>
-    </div>
-
-    <!-- 仍在用官方源时的换源提示（与管理页状态卡同一套判断） -->
-    <div
-      v-if="!loading && officialFlathubRemotes.length > 0"
-      class="alert alert-info small d-flex align-items-start gap-2 mb-0"
-      role="status"
-    >
-      <AppIcon name="info-circle" class="mt-1" aria-hidden="true" />
-      <span>
-        flathub 正在使用官方源（{{ officialFlathubRemotes.map((r) => scopeLabel(remoteScope(r))).join('、') }}），国内下载可能较慢。
-        可到
-        <router-link to="/manage/apps" class="alert-link">应用管理</router-link>
-        一键测速并切换到国内镜像，也可在此页直接编辑源地址。
       </span>
     </div>
 

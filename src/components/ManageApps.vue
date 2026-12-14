@@ -2,7 +2,6 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { snackbar } from '../services/toast.js';
 import AppModal from './AppModal.vue';
-import FlathubSourceCard from './FlathubSourceCard.vue';
 import RuntimeErrorMessage from './RuntimeErrorMessage.vue';
 import AppListSkeleton from './AppListSkeleton.vue';
 import PermissionPanel from './PermissionPanel.vue';
@@ -825,9 +824,6 @@ async function doImport() {
         </div>
       </div>
     </div>
-
-    <!-- flathub 源状态卡：官方源时提示换国内镜像（服务离线时自动隐藏） -->
-    <FlathubSourceCard v-if="pageMode === 'apps'" :apps="installedApps" />
 
     <!-- 更新卡片：检查到可更新应用时显示（仅应用模式） -->
     <div v-if="pageMode === 'apps' && updatesChecked && updates.length > 0" class="card border-primary-subtle">

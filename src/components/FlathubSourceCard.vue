@@ -5,7 +5,7 @@
  * 只读取 FlatpakCN 本机服务，服务离线/凭证缺失时静默隐藏；
  * 换源必须由用户确认，只改仓库地址、不删源、不重装应用。
  */
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { snackbar } from '../services/toast.js';
 import { friendlyErrorMessage } from '../services/errorText.js';
 import AppModal from './AppModal.vue';
@@ -31,7 +31,11 @@ import {
 const props = defineProps({
   /** 已安装应用列表（用于判断是否有 flathub 应用、以及主要使用的安装范围） */
   apps: { type: Array, default: () => [] },
+  /** 父级远程仓库变化时递增，触发重新读取源状态 */
+  refreshKey: { type: Number, default: 0 },
 });
+
+const emit = defineEmits(['changed']);
 
 const SNOOZE_KEY = 'flathub_source_snooze';
 const SNOOZE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -218,6 +222,10 @@ onMounted(() => {
   load();
 });
 
+watch(() => props.refreshKey, () => {
+  load();
+});
+
 // ============ 测速并切换 ============
 const dialogOpen = ref(false);
 const target = ref(null);
@@ -328,6 +336,7 @@ async function doSubmit(password) {
     dialogOpen.value = false;
     needPwd.value = false;
     await load();
+    emit('changed');
   } catch (e) {
     if (needPwd.value) {
       pwdError.value = friendlyErrorMessage(e, '切换失败');
