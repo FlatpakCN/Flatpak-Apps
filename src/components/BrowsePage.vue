@@ -167,7 +167,7 @@ onActivated(() => {
     <header class="fp-page-head browse-intro">
       <div>
         <h1>发现 Linux 应用</h1>
-        <p>浏览来自 Flathub 和 FlatpakCN 的桌面应用。</p>
+        <p>浏览用 Flatpak 分发的 Linux 桌面应用。</p>
       </div>
       <RouterLink to="/filter/all" class="fp-section-link fp-focus">
         浏览全部应用 <AppIcon name="arrow-right" aria-hidden="true" />
