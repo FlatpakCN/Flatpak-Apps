@@ -52,6 +52,8 @@ const detected = ref({
 });
 
 export const runtimeVersionState = computed(() => detected.value);
+export const flatpakrefSupported = computed(() => detected.value.flatpakrefInstall === true);
+export const exactAppRefsSupported = computed(() => detected.value.exactAppRefs === true);
 
 /** 运行时是否低于最低兼容版本（true 时全局横幅提示更新） */
 export const runtimeOutdated = computed(() => detected.value.status === 'outdated');
@@ -90,6 +92,9 @@ export function applyRuntimeVersion(info) {
     status: gte === null ? 'undetectable' : gte ? 'ok' : 'outdated',
     version,
     flatpakVersion,
+    flatpakrefInstall: info?.flatpakref_install === true,
+    exactAppRefs: info?.exact_app_refs === true,
+    privileged: info?.privileged === true,
     error: '',
   };
 }
@@ -97,9 +102,8 @@ export function applyRuntimeVersion(info) {
 /** 执行检测：只读 /api/version，不抛错（失败归为 undetectable，不打扰用户） */
 export async function checkRuntimeVersion() {
   detected.value = {
+    ...detected.value,
     status: 'checking',
-    version: detected.value.version,
-    flatpakVersion: detected.value.flatpakVersion,
     error: '',
   };
   try {

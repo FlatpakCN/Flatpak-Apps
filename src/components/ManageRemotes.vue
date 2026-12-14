@@ -62,6 +62,7 @@ const REMOTE_PRESETS = [
     desc: `${m.note}（同名源存在时点添加=切换地址）`,
   })),
   { name: 'flathub-beta', url: 'https://dl.flathub.org/beta-repo/flathub-beta.flatpakrepo', label: 'Flathub Beta', desc: 'Flathub 测试通道，抢先体验新版本' },
+  { name: 'flatpark', url: 'https://dl.flatpark.org/flatpark.flatpakrepo', label: 'FlatPark', desc: 'FlatpakCN 补充应用来源' },
   { name: 'gnome-nightly', url: 'https://nightly.gnome.org/gnome-nightly.flatpakrepo', label: 'GNOME Nightly', desc: 'GNOME 每日构建，开发调试用' },
   { name: 'kdeapps', url: 'https://distribute.kde.org/kdeapps.flatpakrepo', label: 'KDE Apps', desc: 'KDE 应用测试版' },
   { name: 'fedora', url: 'oci+https://registry.fedoraproject.org', label: 'Fedora', desc: 'Fedora 官方 OCI 源（无需 GPG）' },

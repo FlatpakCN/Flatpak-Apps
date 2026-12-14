@@ -10,20 +10,21 @@ import {
   fetchAllRemotes,
   fetchUserData,
   deleteUserData,
-  removeApp,
   submitRemoveTask,
   submitInstallTask,
   submitUpdateTask,
-  fetchTaskDetail,
   fetchUpdates,
   runApp,
   fetchAppInfo,
+  verifyElevation,
 } from '../services/runtimeApi.js';
 import { fetchAppSummaries } from '../services/api.js';
+import { installedKey, installedRef, isFlatParkRemote, matchingInstance } from '../services/appInstall.js';
+import { loadInstalledInstances, waitForTask } from '../composables/useTaskMonitor.js';
 import { resolveUrl } from '../services/config.js';
 import { friendlyErrorMessage } from '../services/errorText.js';
-import { rankInstallSources } from '../services/flathubSource.js';
-import { MIN_USER_REMOTES_VERSION, userRemotesSupported } from '../services/runtimeVersion.js';
+import { rankInstallSources, remoteScope } from '../services/flathubSource.js';
+import { exactAppRefsSupported, flatpakrefSupported, runtimeVersionState } from '../services/runtimeVersion.js';
 import AppIcon from './AppIcon.vue';
 
 // 已安装应用列表
@@ -39,13 +40,54 @@ const operatingAppId = ref('');
 // 确认卸载
 const confirmRemove = ref(null); // appKey to confirm
 
-/**
- * 行唯一键：同一应用可能从多个源（origin）安装（如 flathub/fedora 都有 Calculator），
- * 必须用 app_id + origin + installation 区分，避免不同源的行状态同步显示
- */
-function appKey(app) {
-  // branch 参与唯一键：Mesa 与 Mesa (Extra) 是同 app_id 不同 branch，缺 branch 会两行联动
-  return `${app.app_id}@${app.branch || ''}@${app.origin || ''}@${app.installation || ''}`;
+const appKey = installedKey;
+const manageAbort = new AbortController();
+
+const elevationOpen = ref(false);
+const elevationPassword = ref('');
+const elevationError = ref('');
+const elevationChecking = ref(false);
+let resolveElevation;
+
+function finishElevation(password = null) {
+  elevationOpen.value = false;
+  elevationPassword.value = '';
+  resolveElevation?.(password);
+  resolveElevation = undefined;
+}
+
+function requestElevation(system) {
+  if (!system || runtimeVersionState.value.privileged) return Promise.resolve(undefined);
+  if (resolveElevation) return Promise.resolve(null);
+  elevationError.value = '';
+  elevationOpen.value = true;
+  return new Promise(resolve => { resolveElevation = resolve; });
+}
+
+async function confirmElevation() {
+  if (!elevationPassword.value || elevationChecking.value) return;
+  const password = elevationPassword.value;
+  elevationChecking.value = true;
+  elevationError.value = '';
+  try {
+    await verifyElevation(password);
+    finishElevation(password);
+  } catch (error) {
+    elevationError.value = friendlyErrorMessage(error, '无法验证本机密码');
+  } finally {
+    elevationChecking.value = false;
+  }
+}
+
+function managedTarget(app, crossScope = false) {
+  const installation = ['user', 'system'].includes(app.installation) ? app.installation : undefined;
+  const targetRef = exactAppRefsSupported.value && installation ? installedRef(app) : undefined;
+  const peers = app.is_runtime ? runtimes.value : installedApps.value;
+  if (!targetRef && peers.some(item => item.app_id === app.app_id && appKey(item) !== appKey(app) &&
+      (crossScope || !installation || item.installation === installation))) {
+    throw new Error('发现多个安装实例，请升级 FlatpakCN 服务后选择具体实例。');
+  }
+  return { installation, target_ref: targetRef };
 }
 
 // 应用设置对话框（信息 / 权限 / 数据 三个标签页）
@@ -63,14 +105,16 @@ function openSettings(app) {
   clearDataArmed.value = null;
   settingsDialog.value = true;
   // 信息页数据按需加载（权限页由 PermissionPanel 自加载，数据页读 userDataMap）
-  loadAppInfo(app.app_id, app.installation);
+  loadAppInfo(app);
 }
 
-async function loadAppInfo(appId, installation) {
+async function loadAppInfo(app) {
+  const appId = app.app_id;
   infoLoading.value = true;
   try {
     // 按该行实际安装范围查询：用户级独装的应用不能用系统级去查（会报未安装）
-    infoData.value = await fetchAppInfo(appId, installation);
+    const target = managedTarget(app);
+    infoData.value = await fetchAppInfo(appId, target.installation, target.target_ref);
   } catch (e) {
     if (e?.code === 404) {
       // 未安装属于可预期的状态（列表过期/已在别处卸载），不作为致命错误
@@ -181,7 +225,7 @@ async function loadApps() {
     } catch {
       userDataMap.value = {};
     }
-    const summaries = await fetchAppSummaries(installedApps.value.map(app => app.app_id));
+    const summaries = await fetchAppSummaries(installedApps.value.map(app => app.app_id)).catch(() => []);
     appstreamMap.value = Object.fromEntries(summaries.map(app => [app.id, app]));
   } catch (e) {
     console.error('加载已安装应用列表失败', e);
@@ -206,8 +250,8 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
-  // 离开页面停止更新任务轮询（任务本身在后端继续执行）
-  if (updatePoller) clearInterval(updatePoller);
+  manageAbort.abort();
+  finishElevation();
 });
 
 // ============ 卸载应用 ============
@@ -220,29 +264,32 @@ function cancelRemove() {
   confirmRemove.value = null;
 }
 
+async function removeInstance(app, password, removeData) {
+  const target = managedTarget(app);
+  const result = await submitRemoveTask(app.app_id, false, target.installation, password, target.target_ref);
+  await waitForTask(result.task_id, manageAbort.signal);
+  if (app.is_runtime) return;
+  const remaining = await loadInstalledInstances(app.app_id);
+  if (remaining.some(item => matchingInstance(item, target))) throw new Error('所选安装实例仍然存在');
+  if (removeData && userDataMap.value[app.app_id]) {
+    if (remaining.length === 0) await deleteUserData(app.app_id);
+    else snackbar({ message: `${app.app_id} 还有其他安装实例，已保留共享用户数据`, placement: 'bottom' });
+  }
+}
+
 async function doRemove(app, removeData = false) {
-  const key = appKey(app);
   operating.value = true;
-  operatingAppId.value = key;
+  operatingAppId.value = appKey(app);
   try {
-    // 传入所选行的安装范围（user/system），只卸载该范围的那一份，
-    // 避免同一应用在 system+user 各装一份时 flatpak 交互提示导致失败
-    const result = await submitRemoveTask(app.app_id, false, app.installation);
+    const password = await requestElevation(app.installation === 'system');
+    if (password === null) return;
+    await removeInstance(app, password, removeData);
     confirmRemove.value = null;
-    // 需要时清理用户数据（卸载任务异步执行，数据目录删除互不影响）
-    if (removeData && userDataMap.value[app.app_id]) {
-      await deleteUserData(app.app_id).catch(() => {});
-    }
-    snackbar({
-      message: `已提交卸载任务：${result.task_id?.slice(0, 8) || ''}`,
-      placement: 'bottom',
-    });
-    // 1秒后刷新列表（让任务有时间被提交）
-    setTimeout(() => loadApps(), 1000);
-  } catch (e) {
-    console.error('提交卸载任务失败', e);
-    snackbar({ message: friendlyErrorMessage(e, '提交卸载任务失败'), placement: 'bottom' });
+    snackbar({ message: `已卸载 ${app.app_id}`, placement: 'bottom' });
+  } catch (error) {
+    snackbar({ message: friendlyErrorMessage(error, '卸载或清理数据失败'), placement: 'bottom' });
   } finally {
+    await loadApps();
     operating.value = false;
     operatingAppId.value = '';
   }
@@ -254,7 +301,7 @@ async function doRun(app) {
   operating.value = true;
   operatingAppId.value = key;
   try {
-    await runApp(app.app_id);
+    await runApp(app.app_id, [], managedTarget(app, true));
   } catch (e) {
     console.error('启动应用失败', e);
     snackbar({ message: friendlyErrorMessage(e, '启动应用失败'), placement: 'bottom' });
@@ -384,22 +431,25 @@ async function doBatchRemove() {
   batchDeleting.value = true;
   const list = batchSelectedList.value;
   let ok = 0;
-  for (const app of list) {
-    try {
-      await submitRemoveTask(app.app_id, false, app.installation || undefined);
-      if (batchRemoveData.value && userDataMap.value[app.app_id]) {
-        await deleteUserData(app.app_id).catch(() => {});
+  try {
+    const password = await requestElevation(list.some(app => app.installation === 'system'));
+    if (password === null) return;
+    for (const app of list) {
+      if (manageAbort.signal.aborted) return;
+      try {
+        await removeInstance(app, app.installation === 'system' ? password : undefined, batchRemoveData.value);
+        ok += 1;
+      } catch (error) {
+        console.error(`卸载 ${app.app_id} 失败`, error);
       }
-      ok += 1;
-    } catch (e) {
-      console.error(`卸载 ${app.app_id} 失败`, e);
     }
+    batchMode.value = false;
+    batchSelected.value = {};
+    snackbar({ message: `已卸载 ${ok}/${list.length} 个安装实例`, placement: 'bottom' });
+    await loadApps();
+  } finally {
+    batchDeleting.value = false;
   }
-  batchDeleting.value = false;
-  batchMode.value = false;
-  batchSelected.value = {};
-  snackbar({ message: `已提交 ${ok}/${list.length} 个卸载任务`, placement: 'bottom' });
-  await loadApps();
 }
 
 // ============ 更新管理 ============
@@ -414,7 +464,6 @@ const UPDATES_CHECK_INTERVAL = 24 * 60 * 60 * 1000;
 const LAST_CHECK_KEY = 'last_update_check_at';
 const updating = ref(false);
 const updateProgress = ref(0);
-let updatePoller = null;
 
 /** 检查可更新的应用（remote-ls 较慢，手动触发；超 24h 自动静默检查一次）。
  *  手动点击时若与自动检查重叠：等待自动检查结束后自动补一次完整手动检查，
@@ -469,48 +518,41 @@ function maybeAutoCheckUpdates() {
   } catch { /* 存储不可用时跳过 */ }
 }
 
-/** 轮询更新任务直到结束，结束后刷新列表与更新状态 */
-function pollUpdateTask(taskId) {
-  updatePoller = setInterval(async () => {
-    try {
-      const d = await fetchTaskDetail(taskId);
-      updateProgress.value = d.progress || 0;
-      if (['completed', 'failed', 'cancelled'].includes((d.status || '').toLowerCase())) {
-        clearInterval(updatePoller);
-        updatePoller = null;
-        updating.value = false;
-        updateProgress.value = 0;
-        if (d.status === 'completed') {
-          snackbar({ message: '更新完成', placement: 'bottom' });
-        } else {
-          snackbar({ message: '更新未完成', placement: 'bottom' });
-          // 失败时展示任务输出，便于排查
-          const log = [d.stdout, d.stderr].filter(Boolean).join('\n');
-          if (log) showLog('更新日志', log);
-        }
-        updates.value = [];
-        updatesChecked.value = false;
-        await loadApps();
-      }
-    } catch {
-      // 单次轮询失败忽略，下个周期重试
-    }
-  }, 2000);
-}
-
-/** 提交更新任务：appIds 为空数组表示更新全部 */
-async function startUpdate(appIds) {
-  if (updating.value) return;
+async function startUpdate(entries) {
+  if (updating.value || !entries.length) return;
   updating.value = true;
   updateProgress.value = 0;
   try {
-    const result = await submitUpdateTask(appIds);
-    if (result.task_id) pollUpdateTask(result.task_id);
-  } catch (e) {
+    const groups = new Map();
+    for (const entry of entries) {
+      const target = managedTarget(entry);
+      const scope = target.installation;
+      if (!groups.has(scope)) groups.set(scope, []);
+      groups.get(scope).push(target.target_ref || entry.app_id);
+    }
+    const password = await requestElevation(groups.has('system'));
+    if (password === null) return;
+    let done = 0;
+    for (const [installation, targets] of groups) {
+      if (manageAbort.signal.aborted) return;
+      const { task_id: taskId } = await submitUpdateTask(targets, { installation, password: installation === 'system' ? password : undefined });
+      await waitForTask(taskId, manageAbort.signal, {
+        set progress(value) { updateProgress.value = Math.round((done * 100 + value) / groups.size); },
+      });
+      done++;
+    }
+    snackbar({ message: '更新完成', placement: 'bottom' });
+    updates.value = [];
+    updatesChecked.value = false;
+  } catch (error) {
+    if (manageAbort.signal.aborted) return;
+    snackbar({ message: friendlyErrorMessage(error, '更新未完成'), placement: 'bottom' });
+    const log = [error.detail?.stdout, error.detail?.stderr].filter(Boolean).join('\n');
+    if (log) showLog('更新日志', log);
+  } finally {
     updating.value = false;
     updateProgress.value = 0;
-    console.error('提交更新任务失败', e);
-    snackbar({ message: friendlyErrorMessage(e, '提交更新任务失败'), placement: 'bottom' });
+    await loadApps();
   }
 }
 
@@ -522,19 +564,27 @@ const batchSelectAllRef = ref(null);
 watch(someFilteredSelected, (some) => {
   if (batchSelectAllRef.value) batchSelectAllRef.value.indeterminate = some && !allFilteredSelected.value;
 });
-const importDialog = ref(null); // { apps: [{app_id, installation}] }
+const importDialog = ref(null);
 const importing = ref(false);
 const importProgress = ref({ done: 0, total: 0 });
 
-/** 导出已安装应用列表为 JSON 文件 */
-function exportApps() {
+/** 导出安装实例及实际来源，旧清单默认仍按 Flathub 恢复。 */
+async function exportApps() {
+  const { remotes = [] } = await fetchAllRemotes().catch(() => ({}));
   const data = {
-    version: 1,
+    version: 2,
     exported_at: new Date().toISOString(),
-    apps: installedApps.value.map((a) => ({
-      app_id: a.app_id,
-      installation: a.installation || 'system',
-    })),
+    apps: installedApps.value.map(app => {
+      const remote = remotes.find(item => item.name === app.origin && remoteScope(item) === app.installation);
+      return {
+        app_id: app.app_id,
+        installation: app.installation || 'system',
+        origin: app.origin || undefined,
+        source: isFlatParkRemote(remote) || app.origin === 'flatpark' ? 'flatpark' : undefined,
+        branch: app.branch || undefined,
+        arch: app.arch || undefined,
+      };
+    }),
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -549,7 +599,6 @@ function triggerImport() {
   importInputRef.value?.click();
 }
 
-/** 读取导入文件，解析后弹确认框展示清单 */
 function onImportFile(event) {
   const file = event.target.files?.[0];
   event.target.value = '';
@@ -559,9 +608,9 @@ function onImportFile(event) {
     try {
       const parsed = JSON.parse(reader.result);
       const apps = Array.isArray(parsed?.apps)
-        ? parsed.apps.filter((a) => a && typeof a.app_id === 'string')
+        ? parsed.apps.filter(app => typeof app?.app_id === 'string' && /^[\w][\w.+-]{0,254}$/.test(app.app_id))
         : [];
-      if (apps.length === 0) {
+      if (!apps.length) {
         snackbar({ message: '导入文件中没有有效的应用列表', placement: 'bottom' });
         return;
       }
@@ -573,62 +622,64 @@ function onImportFile(event) {
   reader.readAsText(file);
 }
 
-/**
- * 解析本机可用的 flathub 源，确定每个应用的安装范围。
- *
- * 导出文件里的范围在本机不存在时改用排序后的首选源（源优先、同级用户级优先），
- * 完全没有 flathub 源则中止，避免逐个提交注定失败的任务。
- */
 async function prepareImport(apps) {
-  let remotes = [];
+  let remotes;
   try {
-    const data = await fetchAllRemotes();
-    remotes = data.remotes ?? [];
+    remotes = rankInstallSources((await fetchAllRemotes()).remotes || []);
   } catch {
     snackbar({ message: '无法读取本机远程仓库，请先确认 FlatpakCN 服务已连接', placement: 'bottom' });
     return;
   }
-  const ranked = rankInstallSources(remotes).filter((r) => r.name === 'flathub');
-  if (ranked.length === 0) {
-    snackbar({ message: '未找到 flathub 源，请先在远程仓库页添加国内镜像后再导入', placement: 'bottom' });
-    return;
-  }
-  const scopes = new Set(ranked.map((r) => r.scope));
-  const preferredScope = ranked[0].scope;
+  const resolved = [];
+  const skipped = [];
   let changedCount = 0;
-  const resolved = apps.map((app) => {
+  for (const app of apps) {
     const original = app.installation === 'user' ? 'user' : 'system';
-    const installation = scopes.has(original) ? original : preferredScope;
-    if (installation !== original) changedCount += 1;
-    return { app_id: app.app_id, installation };
-  });
-  importDialog.value = { apps: resolved, preferredScope, changedCount };
+    const origin = typeof app.origin === 'string' && app.origin ? app.origin : 'flathub';
+    const fromFlatPark = app.source === 'flatpark' || origin === 'flatpark';
+    const branch = typeof app.branch === 'string' && /^[A-Za-z0-9_][\w.+-]*$/.test(app.branch) ? app.branch : undefined;
+    const arch = typeof app.arch === 'string' && /^[A-Za-z0-9_][\w-]*$/.test(app.arch) ? app.arch : undefined;
+    if (fromFlatPark && flatpakrefSupported.value && (!branch || branch === 'stable')) {
+      resolved.push({ app_id: app.app_id, installation: original, flatpakref_source: 'flatpark', branch, arch });
+      continue;
+    }
+    const matches = remotes.filter(remote => fromFlatPark ? isFlatParkRemote(remote) : remote.name === origin);
+    const remote = matches.find(item => item.scope === original) || matches[0];
+    if (!remote) {
+      skipped.push({ id: app.app_id, origin: fromFlatPark ? 'FlatPark' : origin });
+      continue;
+    }
+    if (remote.scope !== original) changedCount++;
+    resolved.push({ app_id: app.app_id, remote: remote.name, installation: remote.scope, branch, arch });
+  }
+  importDialog.value = { apps: resolved, changedCount, skipped };
 }
 
-/** 确认导入：逐个从 flathub 提交安装任务（后端任务队列并发执行） */
 async function doImport() {
-  if (!importDialog.value || importing.value) return;
+  if (!importDialog.value?.apps.length || importing.value) return;
   importing.value = true;
   const apps = importDialog.value.apps;
   importProgress.value = { done: 0, total: apps.length };
   let ok = 0;
-  for (const app of apps) {
-    try {
-      await submitInstallTask({
-        remote: 'flathub',
-        app_id: app.app_id,
-        non_interactive: true,
-        installation: app.installation === 'user' ? 'user' : 'system',
-      });
-      ok += 1;
-    } catch (e) {
-      console.error(`提交 ${app.app_id} 安装任务失败`, e);
+  try {
+    const password = await requestElevation(apps.some(app => app.installation === 'system'));
+    if (password === null) return;
+    for (const app of apps) {
+      if (manageAbort.signal.aborted) return;
+      try {
+        await submitInstallTask({ ...app, non_interactive: true, password: app.installation === 'system' ? password : undefined });
+        ok++;
+      } catch (error) {
+        console.error(`提交 ${app.app_id} 安装任务失败`, error);
+      } finally {
+        importProgress.value.done++;
+      }
     }
-    importProgress.value = { done: importProgress.value.done + 1, total: apps.length };
+    importDialog.value = null;
+    snackbar({ message: `已提交 ${ok}/${apps.length} 个安装任务`, placement: 'bottom' });
+  } finally {
+    importing.value = false;
   }
-  importing.value = false;
-  importDialog.value = null;
-  snackbar({ message: `已提交 ${ok}/${apps.length} 个安装任务，可在任务状态中查看进度`, placement: 'bottom' });
 }
 </script>
 
@@ -837,7 +888,7 @@ async function doImport() {
             type="button"
             class="btn btn-sm btn-primary"
             :disabled="updating"
-            @click="startUpdate([])"
+            @click="startUpdate(updates)"
           >
             <span v-if="updating" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
             全部更新
@@ -856,14 +907,14 @@ async function doImport() {
         <div class="d-flex flex-wrap gap-2">
           <button
             v-for="u in updates"
-            :key="`${u.app_id}:${u.branch}`"
+            :key="appKey(u)"
             type="button"
             class="btn btn-sm btn-outline-secondary"
             :disabled="updating"
             :title="`更新 ${u.app_id}`"
-            @click="startUpdate([u.app_id])"
+            @click="startUpdate([u])"
           >
-            {{ u.app_id }}
+            {{ u.app_id }}<template v-if="u.installation"> · {{ u.installation === 'system' ? '系统级' : '用户级' }}</template>
           </button>
         </div>
       </div>
@@ -1115,17 +1166,16 @@ async function doImport() {
     >
       <template v-if="importDialog">
         <p class="text-body-secondary small">
-          文件包含 {{ importDialog.apps.length }} 个应用，将逐个从 flathub 提交安装任务，
-          任务进度可在状态按钮中查看。
+          将按记录的来源安装 {{ importDialog.apps.length }} 个应用。任务进度可在状态按钮中查看。
         </p>
         <p v-if="importDialog.changedCount" class="text-body-secondary small">
           其中 {{ importDialog.changedCount }} 个应用的原安装范围在本机不存在，
-          将改用{{ importDialog.preferredScope === 'user' ? '用户级' : '系统级' }}安装。
+          将改用同一来源在本机可用的安装范围。
         </p>
-        <p v-if="!userRemotesSupported" class="text-body-secondary small">
-          当前服务版本低于 {{ MIN_USER_REMOTES_VERSION }}，只能按已读取到的安装源导入，
-          可能缺少用户级源；升级服务后可完整识别两个范围。
-        </p>
+        <div v-if="importDialog.skipped.length" class="text-body-secondary small mb-2">
+          <div>缺少来源，跳过 {{ importDialog.skipped.length }} 个应用：</div>
+          <ul class="mb-0"><li v-for="(app, index) in importDialog.skipped" :key="index">{{ app.id }}（{{ app.origin }}）</li></ul>
+        </div>
         <div v-if="importing" class="progress" style="height: 6px;">
           <div
             class="progress-bar progress-bar-striped progress-bar-animated"
@@ -1153,12 +1203,24 @@ async function doImport() {
         <button
           type="button"
           class="btn btn-primary"
-          :disabled="importing"
+          :disabled="importing || !importDialog?.apps.length"
           @click="doImport"
         >
           <span v-if="importing" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
           开始安装
         </button>
+      </template>
+    </AppModal>
+
+    <AppModal :model-value="elevationOpen" headline="验证系统级操作" size="modal-sm"
+      @update:model-value="value => !value && !elevationChecking && finishElevation()">
+      <label class="form-label" for="manage-elevation-password">本机用户密码</label>
+      <input id="manage-elevation-password" v-model="elevationPassword" type="password" class="form-control"
+        autocomplete="current-password" :disabled="elevationChecking" @keyup.enter="confirmElevation" />
+      <p v-if="elevationError" class="text-danger small mt-2 mb-0" role="alert">{{ elevationError }}</p>
+      <template #footer>
+        <button type="button" class="btn btn-outline-secondary" :disabled="elevationChecking" @click="finishElevation()">取消</button>
+        <button type="button" class="btn btn-primary" :disabled="elevationChecking || !elevationPassword" @click="confirmElevation">验证</button>
       </template>
     </AppModal>
 

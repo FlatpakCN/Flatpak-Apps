@@ -5,7 +5,8 @@ import { snackbar } from '../services/toast.js';
 import { alert } from '../services/dialog.js';
 import { useAppstream } from '../composables/useApi.js';
 import { resolveUrl } from '../services/config.js';
-import { fetchHealth, fetchInstalledList, fetchAllRemotes, fetchVersion, runApp, verifyElevation } from '../services/runtimeApi.js';
+import { fetchHealth, fetchAllRemotes, fetchVersion, runApp, verifyElevation } from '../services/runtimeApi.js';
+import { flatpakRefUrl, flatpakRefCommand, installedKey, installedRef, shellQuote } from '../services/appInstall.js';
 import { rankInstallSources, isFedoraRemote, isFlathubRemote } from '../services/flathubSource.js';
 import { fetchCollection, fetchSearch, fetchAppCollectionsForApp, fetchRankedApps } from '../services/api.js';
 import { isAppFavorite, toggleAppFavorite } from '../services/userFavorites.js';
@@ -17,9 +18,9 @@ import {
   addAppToUserCollection,
   removeAppFromUserCollection,
 } from '../services/api.js';
-import { useTaskMonitor } from '../composables/useTaskMonitor.js';
+import { useTaskMonitor, loadInstalledInstances } from '../composables/useTaskMonitor.js';
 import { RUNTIME_INSTALL_COMMAND, RUNTIME_REPO_URL } from '../services/runtimeStatus.js';
-import { runtimeVersionState, installSupported, userRemotesSupported, applyRuntimeVersion, MIN_INSTALL_VERSION, MIN_USER_REMOTES_VERSION } from '../services/runtimeVersion.js';
+import { runtimeVersionState, installSupported, flatpakrefSupported, exactAppRefsSupported, userRemotesSupported, applyRuntimeVersion, MIN_INSTALL_VERSION, MIN_USER_REMOTES_VERSION } from '../services/runtimeVersion.js';
 import DOMPurify from 'dompurify';
 
 // 应用描述/版本说明是原始 HTML（Flathub 上游 + 后台本地化），v-html 渲染前必须净化（存储型 XSS 面）
@@ -165,11 +166,20 @@ function goHome() {
   router.push('/');
 }
 const connectionOk = ref(false);
-const isInstalled = ref(false);
+const installedInstances = ref([]);
+const selectedInstanceKey = ref('');
+watch(installedInstances, instances => {
+  if (!instances.some(item => installedKey(item) === selectedInstanceKey.value)) {
+    selectedInstanceKey.value = instances.length ? installedKey(instances[0]) : '';
+  }
+});
+const installedInstance = computed(() => installedInstances.value.find(item => installedKey(item) === selectedInstanceKey.value) || installedInstances.value[0]);
+const isInstalled = computed(() => Boolean(installedInstance.value));
+const canTargetInstalled = computed(() => exactAppRefsSupported.value || installedInstances.value.length <= 1);
 /** 连接失败是否因浏览器拦截本地网络请求（Chrome LNA 权限被拒），用于展示授权引导 */
 const runtimeBlocked = ref(false);
 /** 已安装应用所在的安装范围（"user"|"system"|""），卸载时携带以定位正确的安装 */
-const installedInstallation = ref('');
+const installedInstallation = computed(() => installedInstance.value?.installation || undefined);
 const remotes = ref([]);
 
 // ===== 安装来源与系统级提权 =====
@@ -179,12 +189,16 @@ const runtimePrivileged = ref(false);
 const selectedRemoteKey = ref('');
 /** 可选项：同名源可能同时存在于 system 与 user，各自是一个选项 */
 const remoteOptions = computed(() => rankInstallSources(remotes.value));
-const selectedRemote = computed(
-  () => remoteOptions.value.find((o) => o.key === selectedRemoteKey.value) ?? null,
-);
-const selectedScope = computed(() => selectedRemoteKey.value.split('|').pop() || 'user');
-/** 所选源的名称（安装命令的 remote 参数） */
-const selectedRemoteName = computed(() => selectedRemoteKey.value.split('|')[0] || '');
+const refUrl = computed(() => flatpakRefUrl(app.value));
+const isFlatPark = computed(() => app.value?.source === 'flatpark');
+const sourceAvailable = computed(() => app.value?.source_available !== false);
+const refOptions = computed(() => refUrl.value && flatpakrefSupported.value && ['flathub', 'flatpark'].includes(app.value?.source)
+  ? ['user', 'system'].map(scope => ({ key: `@ref|${scope}`, scope, ref: true, label: `使用安装链接（${scope === 'user' ? '用户级' : '系统级'}）` }))
+  : []);
+const installOptions = computed(() => [...(isFlatPark.value ? [] : remoteOptions.value), ...refOptions.value]);
+const selectedRemote = computed(() => installOptions.value.find(option => option.key === selectedRemoteKey.value));
+const selectedScope = computed(() => selectedRemote.value?.scope || 'user');
+const canStartInstall = computed(() => sourceAvailable.value && installSupported.value && (!isFlatPark.value || refOptions.value.length > 0));
 /** 是否存在可用的 flathub 源（没有时不能静默把 fedora 设成默认） */
 const hasFlathubSource = computed(() => remoteOptions.value.some(isFlathubRemote));
 /** 选中的是 Fedora 发行版源：给出“可能装不上”的说明 */
@@ -198,7 +212,7 @@ const selectedFlathubUrl = computed(() =>
 // 没有任何 flathub 源时保持未选中，由弹窗提示先添加源（不静默默认 fedora）。
 function pickDefaultRemote() {
   const firstFlathub = remoteOptions.value.find(isFlathubRemote);
-  selectedRemoteKey.value = firstFlathub ? firstFlathub.key : '';
+  selectedRemoteKey.value = (isFlatPark.value ? refOptions.value[0] : firstFlathub || refOptions.value[0])?.key || '';
 }
 /** 安装配置弹窗：step = config（选源与范围）| password（系统级提权密码） */
 const installDialogOpen = ref(false);
@@ -215,7 +229,7 @@ function openInstallDialog() {
   pwdValue.value = '';
   pwdError.value = '';
   installStep.value = 'config';
-  if (!remoteOptions.value.some((o) => o.key === selectedRemoteKey.value)) {
+  if (!installOptions.value.some((o) => o.key === selectedRemoteKey.value)) {
     pickDefaultRemote();
   }
   installDialogOpen.value = true;
@@ -237,8 +251,12 @@ const installLabel = computed(() => {
     : `安装中 ${taskState.value.progress || ''}%`;
 });
 
-const installCommand = computed(() => `flatpak install flathub ${appId.value}`);
-const runCommand = computed(() => `flatpak run ${appId.value}`);
+const installCommand = computed(() => {
+  if (!sourceAvailable.value) return '';
+  if (refUrl.value) return flatpakRefCommand(refUrl.value, selectedScope.value);
+  return isFlatPark.value ? '' : `flatpak install flathub ${shellQuote(appId.value)}`;
+});
+const runCommand = computed(() => `flatpak run ${shellQuote(appId.value)}`);
 /** 手动安装命令固定使用 remote 名称 flathub，这里展示它当前指向的地址 */
 const primaryFlathubUrl = computed(() => remoteOptions.value.find(isFlathubRemote)?.url || '');
 
@@ -303,8 +321,10 @@ async function checkConnectionAndInstallStatus() {
 }
 
 async function resolveRuntimeStatus() {
+  const currentAppId = appId.value;
   connectionOk.value = false;
-  isInstalled.value = false;
+  installedInstances.value = [];
+  selectedInstanceKey.value = '';
   try {
     await fetchHealth();
     connectionOk.value = true;
@@ -326,17 +346,9 @@ async function resolveRuntimeStatus() {
   }
   // 连接正常，检查当前应用是否已安装（列表已合并系统级 + 用户级两个范围）
   try {
-    const data = await fetchInstalledList({ app: true });
-    const list = data.apps ?? [];
-    const foundItem = Array.isArray(list)
-      ? list.find(item => item.app_id === appId.value || item.name === appId.value)
-      : null;
-    isInstalled.value = !!foundItem;
-    installedInstallation.value = foundItem?.installation || '';
-  } catch {
-    isInstalled.value = false;
-    installedInstallation.value = '';
-  }
+    const instances = await loadInstalledInstances(currentAppId);
+    if (appId.value === currentAppId) installedInstances.value = instances;
+  } catch { /* the app detail is still available for manual installation */ }
   // 连接正常，获取远程仓库列表
   try {
     // fetchRemotes() 已通过 runtimeFetch 解包返回 body.data（即 { remotes, count }），
@@ -350,10 +362,11 @@ async function resolveRuntimeStatus() {
 
   // 页面刷新后：从后端恢复该应用的运行中任务（安装中/卸载中），
   // 任务完成后通过回调实时刷新已安装状态，按钮自动切换为「启动 + 卸载」
-  resumeRunningTasks((taskAppId, taskType, status, installed) => {
+  resumeRunningTasks((taskAppId, taskType, status, result) => {
     if (taskAppId !== appId.value) return;
     if (status === 'completed') {
-      isInstalled.value = installed;
+      const { instances, installed } = result;
+      installedInstances.value = instances;
       snackbar({
         message: taskType === 'install'
           ? (installed ? `已安装：${taskAppId}` : '安装未生效，请重试')
@@ -486,7 +499,13 @@ onMounted(() => {
   loadSidebarApps();
   loadRecommendedApps();
 });
-watch(appId, loadApp);
+watch(appId, () => {
+  commandDialogOpen.value = false;
+  installDialogOpen.value = false;
+  removePwdDialogOpen.value = false;
+  selectedRemoteKey.value = '';
+  loadApp();
+});
 
 /** 应用标签（AppStream keywords，已由后端清洗），点击跳转同标签应用列表 */
 const appTags = computed(() => {
@@ -584,7 +603,7 @@ function expandRelease(index) {
 async function onInstallClick() {
   // 未连接运行时，或运行时版本过低（一键安装需 ≥ 0.3.0）：直接打开手动安装对话框。
   // 已安装时例外——低版本运行时仍允许卸载
-  if (!connectionOk.value || (!installSupported.value && !isInstalled.value)) {
+  if (!connectionOk.value || (!canStartInstall.value && !isInstalled.value)) {
     commandDialogOpen.value = true;
     return;
   }
@@ -593,6 +612,7 @@ async function onInstallClick() {
   // 已安装 → 执行卸载（等待完成并验证），携带该应用所在的安装范围；
   // 系统级卸载 + 非 root 服务需要先验证提权密码
   if (isInstalled.value) {
+    if (!canTargetInstalled.value) return;
     if (installedInstallation.value === 'system' && !runtimePrivileged.value) {
       pwdValue.value = '';
       pwdError.value = '';
@@ -609,6 +629,7 @@ async function onInstallClick() {
 
 /** 安装弹窗「开始安装」：系统级 + 非 root 服务先进入密码步骤，否则直接提交 */
 function onInstallConfirm() {
+  if (!selectedRemote.value || !canStartInstall.value) return;
   if (selectedScope.value === 'system' && !runtimePrivileged.value) {
     pwdValue.value = '';
     pwdError.value = '';
@@ -621,15 +642,23 @@ function onInstallConfirm() {
 
 /** 提交安装任务；安装范围跟随所选源（系统级 + 非 root 服务再附提权密码） */
 async function doInstall(password) {
-  const extra = selectedScope.value === 'system'
-    ? { installation: 'system', ...(password ? { password } : {}) }
-    : { installation: 'user' };
+  const option = selectedRemote.value;
+  if (!option || !canStartInstall.value) return;
+  const currentAppId = appId.value;
+  const extra = { installation: option.scope, password };
+  if (option.ref) {
+    extra.flatpakref_source = app.value.source;
+    extra.branch = app.value.branch || undefined;
+  }
   try {
-    const installed = await startInstall(appId.value, selectedRemoteName.value, extra);
-    isInstalled.value = installed;
-    installedInstallation.value = selectedScope.value;
+    const { installed, instances } = await startInstall(currentAppId, option.name || null, extra);
+    if (appId.value === currentAppId) {
+      installedInstances.value = instances;
+      const instance = instances.find(item => item.installation === option.scope && (!extra.branch || item.branch === extra.branch));
+      if (instance) selectedInstanceKey.value = installedKey(instance);
+    }
     snackbar({
-      message: installed ? `已安装：${appId.value}` : '安装未生效，请重试',
+      message: installed ? `已安装：${currentAppId}` : '安装未生效，请重试',
       placement: 'bottom',
     });
   } catch (e) {
@@ -644,10 +673,12 @@ async function doInstall(password) {
 /** 卸载弹窗「验证并卸载」：先验证密码，通过后提交系统级卸载 */
 async function onRemovePwdConfirm() {
   if (pwdVerifying.value || !pwdValue.value) return;
+  const currentAppId = appId.value;
   pwdVerifying.value = true;
   pwdError.value = '';
   try {
     await verifyElevation(pwdValue.value);
+    if (appId.value !== currentAppId) return;
     const password = pwdValue.value;
     removePwdDialogOpen.value = false;
     await doRemove(password);
@@ -661,16 +692,19 @@ async function onRemovePwdConfirm() {
 
 /** 提交卸载任务；系统级 + 非 root 服务携带提权密码 */
 async function doRemove(password) {
+  const instance = installedInstance.value;
+  if (!instance || !canTargetInstalled.value) return;
+  const currentAppId = appId.value;
   try {
-    const installed = await startRemove(
-      appId.value,
-      installedInstallation.value || undefined,
+    const { installed, instances } = await startRemove(
+      currentAppId,
+      instance.installation || undefined,
       password,
+      exactAppRefsSupported.value && instance.installation ? installedRef(instance) : undefined,
     );
-    isInstalled.value = installed;
-    if (!installed) installedInstallation.value = '';
+    if (appId.value === currentAppId) installedInstances.value = instances;
     snackbar({
-      message: installed ? '卸载未生效，请重试' : `已卸载：${appId.value}`,
+      message: installed ? '卸载未生效，请重试' : `已卸载：${currentAppId}`,
       placement: 'bottom',
     });
   } catch (e) {
@@ -684,10 +718,12 @@ async function doRemove(password) {
 /** 密码步骤「验证并安装」：先验证密码（只验证不执行命令），通过后提交系统级安装 */
 async function onPwdConfirm() {
   if (pwdVerifying.value || !pwdValue.value) return;
+  const currentAppId = appId.value;
   pwdVerifying.value = true;
   pwdError.value = '';
   try {
     await verifyElevation(pwdValue.value);
+    if (appId.value !== currentAppId) return;
     const password = pwdValue.value;
     installDialogOpen.value = false;
     await doInstall(password);
@@ -700,8 +736,13 @@ async function onPwdConfirm() {
 }
 
 async function onRunClick() {
+  if (!canTargetInstalled.value || !installedInstance.value) return;
   try {
-    await runApp(appId.value);
+    const target = installedInstance.value;
+    await runApp(appId.value, [], {
+      installation: target.installation || undefined,
+      target_ref: exactAppRefsSupported.value ? installedRef(target) : undefined,
+    });
     snackbar({
       message: `已启动：${appId.value}`,
       placement: 'bottom',
@@ -913,13 +954,19 @@ async function onRunClick() {
             </div>
           <!-- 已安装：启动 + 卸载 + 命令（仅图标，用颜色区分动作） -->
           <template v-if="connectionOk && isInstalled">
+            <select v-if="installedInstances.length > 1" v-model="selectedInstanceKey"
+              class="form-select form-select-sm w-auto" aria-label="已安装实例" :disabled="taskState.running">
+              <option v-for="item in installedInstances" :key="installedKey(item)" :value="installedKey(item)">
+                {{ item.installation === 'system' ? '系统级' : '用户级' }} · {{ item.origin }} · {{ item.branch }} · {{ item.arch }}
+              </option>
+            </select>
             <div class="info-card__install">
               <button
                 type="button"
                 class="btn info-install-run"
                 title="启动"
                 aria-label="启动"
-                :disabled="taskState.running"
+                :disabled="taskState.running || !canTargetInstalled"
                 @click="onRunClick"
               >
                 <AppIcon name="play-fill" aria-hidden="true" />
@@ -929,7 +976,7 @@ async function onRunClick() {
                 class="btn info-install-main is-uninstall"
                 :title="installLabel"
                 :aria-label="installLabel"
-                :disabled="taskState.running"
+                :disabled="taskState.running || !canTargetInstalled"
                 @click="onInstallClick"
               >
                 <span v-if="taskState.loading" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
@@ -951,7 +998,7 @@ async function onRunClick() {
           <template v-else-if="connectionOk">
             <div class="info-card__install">
               <!-- 运行时版本 ≥ 0.3.0：一键安装 -->
-              <template v-if="installSupported">
+              <template v-if="canStartInstall">
                 <button
                   type="button"
                   class="btn info-install-main"
@@ -1114,17 +1161,17 @@ async function onRunClick() {
             :disabled="taskState.running"
           >
             <!-- 没有 flathub 源时不预选任何来源，避免静默落到 fedora -->
-            <option v-if="!hasFlathubSource" value="" disabled>请选择安装来源</option>
+            <option v-if="!selectedRemoteKey" value="" disabled>请选择安装来源</option>
             <!-- 同名源可能同时存在于系统级与用户级，各自是一个选项；安装范围跟随所选源 -->
             <option
-              v-for="opt in remoteOptions"
+              v-for="opt in installOptions"
               :key="opt.key"
               :value="opt.key"
             >{{ opt.label }}</option>
           </select>
 
           <!-- 没有 flathub 源：提示先添加国内镜像，但仍允许手动选择现有源 -->
-          <div v-if="!hasFlathubSource" class="alert alert-warning small py-2" role="alert">
+          <div v-if="!hasFlathubSource && !isFlatPark && !selectedRemote?.ref" class="alert alert-warning small py-2" role="alert">
             <AppIcon name="exclamation-triangle" class="me-1" aria-hidden="true" />
             未找到 flathub 源，相关应用可能无法安装。请先
             <router-link to="/manage/remotes" class="alert-link" @click="installDialogOpen = false">添加国内镜像</router-link>。
@@ -1359,7 +1406,10 @@ async function onRunClick() {
       </p>
 
       <!-- 运行时版本过低：说明一键安装被隐藏的原因并给出更新入口 -->
-      <div v-if="!installSupported" class="alert alert-warning py-2 small" role="alert">
+      <div v-if="connectionOk && isFlatPark && !flatpakrefSupported" class="alert alert-warning py-2 small" role="alert">
+        <a :href="RUNTIME_REPO_URL" target="_blank" rel="noopener">更新 FlatpakCN 服务</a>后可从站点直接安装 FlatPark 应用。
+      </div>
+      <div v-else-if="!installSupported" class="alert alert-warning py-2 small" role="alert">
         <AppIcon name="exclamation-triangle" class="me-1" aria-hidden="true" />
         当前 FlatpakCN 服务版本较低{{ runtimeVersionState.version ? `（v${runtimeVersionState.version}）` : '' }}，
         一键安装需要 v{{ MIN_INSTALL_VERSION }} 及以上，已切换为手动安装。
@@ -1367,16 +1417,18 @@ async function onRunClick() {
       </div>
 
       <div class="d-flex flex-column gap-3">
-        <div>
+        <div v-if="installCommand">
           <label class="form-label">安装</label>
           <CodeInput :code="installCommand" label="安装命令" />
-          <p v-if="primaryFlathubUrl" class="small text-body-secondary font-monospace text-break mt-1 mb-0">
+          <a v-if="refUrl" :href="refUrl" class="small d-inline-block mt-1" target="_blank" rel="noopener noreferrer">下载 .flatpakref</a>
+          <p v-else-if="primaryFlathubUrl" class="small text-body-secondary font-monospace text-break mt-1 mb-0">
             当前 flathub 源：{{ primaryFlathubUrl }}
           </p>
           <p v-else-if="connectionOk" class="small text-body-secondary mt-1 mb-0">
             未找到 flathub 源，请先在远程仓库中添加。
           </p>
         </div>
+        <p v-else class="text-body-secondary small mb-0">该应用目前没有可用的安装入口。</p>
 
         <div>
           <label class="form-label">运行</label>

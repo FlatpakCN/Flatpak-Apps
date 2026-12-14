@@ -1,4 +1,5 @@
 import { reactive } from 'vue';
+import { matchingInstance } from '../services/appInstall.js';
 import {
   fetchInstalledList,
   submitInstallTask,
@@ -27,16 +28,17 @@ const POLL_MAX_CONSECUTIVE_ERRORS = 5;        // 连续失败次数上限（服�
  * @param {AbortSignal} signal
  * @param {object} [state] - 任务状态对象，轮询时同步 progress 供 UI 显示
  */
-async function pollUntilDone(taskId, signal, state) {
+export async function waitForTask(taskId, signal, state) {
+  if (!taskId) throw new Error('服务未返回任务编号');
   const startedAt = Date.now();
   let consecutiveErrors = 0;
   for (;;) {
-    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     if (Date.now() - startedAt > POLL_MAX_DURATION_MS) {
       throw new Error('任务超时：轮询超过 30 分钟仍未完成，请稍后在任务列表中查看结果');
     }
     await new Promise(r => setTimeout(r, POLL_INTERVAL_MS));
-    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     let detail;
     try {
       detail = await fetchTaskDetail(taskId);
@@ -54,7 +56,11 @@ async function pollUntilDone(taskId, signal, state) {
     }
     const status = (detail.status || '').toLowerCase();
     if (status === 'completed' || status === 'succeeded') return 'completed';
-    if (status === 'failed' || status === 'cancelled') throw new Error(`任务 ${status}`);
+    if (status === 'failed' || status === 'cancelled') {
+      const error = new Error(detail.error_message || (status === 'cancelled' ? '任务已取消' : '任务执行失败'));
+      error.detail = detail;
+      throw error;
+    }
     // running / pending → 继续轮询
   }
 }
@@ -62,16 +68,14 @@ async function pollUntilDone(taskId, signal, state) {
 /**
  * 刷新当前应用在 installed list 中的状态
  */
-async function refreshInstalledStatus(appId) {
-  try {
-    const data = await fetchInstalledList({ app: true });
-    const list = data.apps ?? [];
-    return Array.isArray(list)
-      ? list.some(item => item.app_id === appId || item.name === appId)
-      : false;
-  } catch {
-    return false;
-  }
+export async function loadInstalledInstances(appId) {
+  const { apps } = await fetchInstalledList({ app: true });
+  return (apps || []).filter(item => item.app_id === appId);
+}
+
+async function verifyInstallation(appId, target) {
+  const instances = await loadInstalledInstances(appId);
+  return { instances, installed: instances.some(app => matchingInstance(app, target)) };
 }
 
 /**
@@ -122,12 +126,10 @@ export function useTaskMonitor() {
       if (taskId) state.taskId = taskId;
 
       // 2. 轮询直到完成（实时同步进度）
-      await pollUntilDone(taskId, signal, state);
+      await waitForTask(taskId, signal, state);
 
       // 3. 验证 installed list
-      const installed = await refreshInstalledStatus(appId);
-
-      return installed;
+      return await verifyInstallation(appId, extra);
     } catch (e) {
       state.error = e.message || '安装失败';
       throw e;
@@ -145,7 +147,7 @@ export function useTaskMonitor() {
    * @param {string} [installation] - "user" | "system"（卸载对应范围的那一份；缺省由后端默认处理）
    * @param {string} [password] - 系统级卸载的提权密码（服务非 root 时需要）
    */
-  async function startRemove(appId, installation, password) {
+  async function startRemove(appId, installation, password, targetRef) {
     const state = getReactiveState(appId);
     if (state.running) throw new Error('已有任务正在进行，请等待其完成');
 
@@ -157,17 +159,15 @@ export function useTaskMonitor() {
 
     try {
       // 1. 提交任务
-      const result = await submitRemoveTask(appId, false, installation, password);
+      const result = await submitRemoveTask(appId, false, installation, password, targetRef);
       const taskId = result.task_id;
       if (taskId) state.taskId = taskId;
 
       // 2. 轮询直到完成（实时同步进度）
-      await pollUntilDone(taskId, signal, state);
+      await waitForTask(taskId, signal, state);
 
       // 3. 验证 installed list
-      const installed = await refreshInstalledStatus(appId);
-
-      return installed;
+      return await verifyInstallation(appId, { installation, target_ref: targetRef });
     } catch (e) {
       state.error = e.message || '卸载失败';
       throw e;
@@ -194,7 +194,7 @@ export function useTaskMonitor() {
   /**
    * 页面刷新/重新挂载后，从后端任务列表恢复运行中的安装/卸载任务状态，
    * 并重新启动轮询，使按钮继续显示「安装中/卸载中」，完成后通过回调通知界面。
-   * @param {(appId: string, taskType: 'install'|'remove', status: 'completed'|'failed', installed: boolean) => void} [onTaskEnd]
+   * @param {(appId: string, taskType: 'install'|'remove', status: 'completed'|'failed', result?: object) => void} [onTaskEnd]
    */
   async function resumeRunningTasks(onTaskEnd) {
     // 只保留最新一次注册的回调，旧的随本次调用一起被替换回收
@@ -231,12 +231,12 @@ export function useTaskMonitor() {
       // 后台重新轮询（不阻塞恢复流程）
       (async () => {
         try {
-          await pollUntilDone(t.id, signal, state);
-          const installed = await refreshInstalledStatus(appId);
-          resumeOnTaskEnd?.(appId, type, 'completed', installed);
+          await waitForTask(t.id, signal, state);
+          const result = await verifyInstallation(appId, t.request);
+          resumeOnTaskEnd?.(appId, type, 'completed', result);
         } catch (e) {
           state.error = e.message || (type === 'remove' ? '卸载失败' : '安装失败');
-          resumeOnTaskEnd?.(appId, type, 'failed', false);
+          resumeOnTaskEnd?.(appId, type, 'failed');
         } finally {
           state.running = false;
           state.loading = false;

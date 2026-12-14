@@ -11,15 +11,18 @@
 
 所有操作均通过 FlatpakCN 运行时后端的 HTTP API 完成。
 
+应用详情页支持复制 `flatpak --user install <链接>` 和下载 `.flatpakref`。支持安装链接的本机服务可直接提交安装任务，安装范围可选用户级或系统级。Flathub 应用也可以选择本机已配置的镜像来源。
+
 ---
 
 ## 1. 已安装应用管理 (`ManageApps.vue`)
 
 ### 功能
 
-- **加载已安装应用**：调用 `GET /api/list?app=true` 获取用户级已安装的应用列表
+- **加载已安装应用**：调用 `GET /api/list?app=true` 并显示本机记录的来源、分支与安装范围
 - **应用图标与简介**：通过 `fetchAppstreamBatch()` 批量获取 appstream 元数据（图标 URL、本地化名称、简介）
-- **卸载**：调用 `POST /api/tasks/submit-remove` 提交异步卸载任务，任务提交后 1 秒自动刷新列表
+- **卸载**：按安装范围与完整引用调用 `POST /api/tasks/remove`，任务完成后再刷新列表。选择同时清除数据时，会等同 ID 的安装实例全部移除后再清理共享数据
+- **导入导出**：新清单记录来源、分支、架构与安装范围，旧清单仍按 Flathub 导入
 - **运行**：调用 `POST /api/run` 直接启动应用
 - **查看详情**：点击图标或应用名跳转到应用详情页
 - **查看信息**：调用 `GET /api/info/<app_id>` 获取应用详细元数据，在对话框中展示
@@ -28,7 +31,7 @@
 
 ```
 [应用列表] → 点击 [运行] → POST /api/run → 应用启动
-            → 点击 [卸载] → 确认 → POST /api/tasks/submit-remove → 刷新列表
+            → 点击 [卸载] → 确认 → POST /api/tasks/remove → 等待完成 → 刷新列表
             → 点击图标 → 跳转 /app/<app_id>
             → 点击 [信息] → GET /api/info/<app_id> → 弹出详情对话框
 ```
@@ -45,18 +48,14 @@
 
 ### 功能
 
-- **检查可更新应用**：
-  1. 调用 `GET /api/update` 获取有可用更新的应用 ID 列表
-  2. 调用 `GET /api/list?app=true` 获取已安装应用详情
-  3. 取两者交集，仅展示有更新的应用
-- **更新全部**：调用 `POST /api/tasks/submit-update`（空数组表示全部更新）
-- **单应用更新**：调用 `POST /api/tasks/submit-update`（传入单个 app_id）
+- **检查可更新应用**：通过 `GET /api/updates?scope=all` 检查两个安装范围
+- **更新全部**：按各自范围通过 `POST /api/tasks/update` 更新检测到的安装实例
+- **单应用更新**：提交所选应用的安装范围与完整引用
 
 ### 操作流程
 
 ```
-[待更新列表] → 点击 [更新全部] → POST /api/tasks/submit-update([]) → 刷新列表
-              → 点击单个应用 [更新] → POST /api/tasks/submit-update([appId]) → 刷新列表
+[待更新列表] → 选择一个或全部实例 → POST /api/tasks/update → 等待完成 → 刷新列表
 ```
 
 ### 状态处理

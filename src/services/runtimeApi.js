@@ -139,9 +139,11 @@ export async function fetchRemoteSearch(keyword) {
  * @param {'user'|'system'} [scope] - 该应用的安装范围（列表中的 installation）；
  *   缺省由服务按自身启动配置决定，可能与应用实际安装范围不一致
  */
-export async function fetchAppInfo(appId, scope) {
-  const qs = scope === 'user' || scope === 'system' ? `?scope=${scope}` : '';
-  return runtimeFetch(`/api/info/${encodeURIComponent(appId)}${qs}`, { method: 'GET' });
+export async function fetchAppInfo(appId, scope, targetRef) {
+  const qs = new URLSearchParams();
+  if (scope === 'user' || scope === 'system') qs.set('scope', scope);
+  if (targetRef) qs.set('target_ref', targetRef);
+  return runtimeFetch(`/api/info/${encodeURIComponent(appId)}${qs.size ? '?' + qs.toString() : ''}`, { method: 'GET' });
 }
 
 /**
@@ -209,10 +211,10 @@ export async function updateApps(appIds = []) {
  * @param {string} appId
  * @param {string[]} [args]
  */
-export async function runApp(appId, args = []) {
+export async function runApp(appId, args = [], target = {}) {
   return runtimeFetch('/api/run', {
     method: 'POST',
-    body: JSON.stringify({ app_id: appId, args }),
+    body: JSON.stringify({ app_id: appId, args, installation: target.installation, target_ref: target.target_ref }),
   });
 }
 
@@ -417,7 +419,7 @@ export async function modifyRemote(params) {
  */
 export async function fetchUpdates() {
   // remote-ls 需联网遍历所有远程源；与后端 120s 超时对齐再留 10s 余量
-  return runtimeFetch('/api/updates', { method: 'GET', timeoutMs: 130000 });
+  return runtimeFetch('/api/updates?scope=all', { method: 'GET', timeoutMs: 130000 });
 }
 
 // ===========================================================================
@@ -438,6 +440,9 @@ export async function submitInstallTask(params) {
     body: JSON.stringify({
       remote: params.remote,
       app_id: params.app_id,
+      flatpakref_source: params.flatpakref_source,
+      arch: params.arch,
+      branch: params.branch,
       non_interactive: params.non_interactive ?? true,
       // 系统级安装：安装范围 + 提权密码（服务非 root 时需要；密码仅内存中使用，不入任务存储）
       installation: params.installation ?? null,
@@ -454,7 +459,7 @@ export async function submitInstallTask(params) {
  * @param {string} [installation] - "user" | "system"（只卸载该安装范围的那一份）
  * @param {string} [password] - 系统级卸载的提权密码（服务非 root 时需要）
  */
-export async function submitRemoveTask(appId, force = false, installation, password) {
+export async function submitRemoveTask(appId, force = false, installation, password, targetRef) {
   return runtimeFetch('/api/tasks/remove', {
     method: 'POST',
     body: JSON.stringify({
@@ -462,6 +467,7 @@ export async function submitRemoveTask(appId, force = false, installation, passw
       non_interactive: true,
       force_remove: force,
       installation: installation ?? null,
+      target_ref: targetRef,
       password: password ?? null,
     }),
   });
@@ -472,11 +478,14 @@ export async function submitRemoveTask(appId, force = false, installation, passw
  * POST /api/tasks/update
  * @param {string[]} appIds - 空数组表示更新全部
  */
-export async function submitUpdateTask(appIds = []) {
+export async function submitUpdateTask(appIds = [], options = {}) {
   return runtimeFetch('/api/tasks/update', {
     method: 'POST',
     body: JSON.stringify({
       app_ids: appIds,
+      installation: options.installation,
+      target_ref: options.target_ref,
+      password: options.password,
       non_interactive: true,
     }),
   });
