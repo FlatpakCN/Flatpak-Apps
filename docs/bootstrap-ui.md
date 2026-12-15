@@ -142,8 +142,7 @@
 轮播的"跨多张直接跳转"通过临时挂 `--no-transition` 类关掉过渡实现；
 该类与其基础类同优先级，靠**源码顺序**（写在后面）生效，不要随意调整顺序。
 
-滚动行为保持即时：**不加 `scroll-behavior: smooth`**；每次路由变化（含同页面内的分类 / 翻页 /
-搜索词变化）都把 `.main-content` 滚回顶部，不做滚动位置记忆（见 `src/router/index.js`）。
+页面滚动由路由统一管理 `.main-content`，定位立即生效。进入新页面从顶部开始，同页标签和筛选保留位置，翻页或提交新的搜索词定位到结果标题。浏览器前进、后退按历史条目恢复位置，带锚点的链接定位到目标元素。
 
 ## 轮播框
 
@@ -152,8 +151,6 @@
 - `.carousel-nav` / `.carousel-nav--prev` / `.carousel-nav--next`：圆形白色切换按钮
 - `.carousel-dots` / `.carousel-dot`：半透明深色药丸底 + 白点，保证在浅色渐变和深色截图上都清晰
 
-页面切换的滚动行为很简单：**每次路由变化（含同页面内的分类 / 翻页 / 搜索词变化）都把
-`.main-content` 滚回顶部**，不做滚动位置记忆（见 `src/router/index.js`）。
 - 选项切换（首页标签、分类、主题模式等）统一使用 Bootstrap 原生 `nav-pills`：
   外层 `ul.nav.nav-pills` 加 `gap: 0.5rem`，子项 `li.nav-item > button.nav-link`，选中项加 `.active`。
   默认即为圆角矩形（`--bs-border-radius`），不要再加 `rounded-pill`。

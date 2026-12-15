@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onActivated, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import CatalogGrid from './CatalogGrid.vue';
 import CatalogSegments from './CatalogSegments.vue';
@@ -8,7 +8,6 @@ import { fetchCategories } from '../services/api.js';
 import { fetchCatalogPage } from '../services/catalog.js';
 import config from '../services/config.js';
 import { CATALOG_TAGS, CATEGORY_ICONS, CATEGORY_NAMES, SUBCATEGORIES } from '../services/categories.js';
-import { getMainContentEl, getScrollPosition } from '../services/scrollMemory.js';
 import AppIcon from './AppIcon.vue';
 
 defineOptions({ name: 'FilterPage' });
@@ -53,7 +52,9 @@ const page = computed(() => {
 const totalPages = computed(() => Math.ceil(catalog.value.total / (catalog.value.pageSize || pageSize)));
 const hasFilters = computed(() => !!(subcategory.value || tag.value || scope.value !== 'all' || sort.value !== 'default'));
 const hasCustomTag = computed(() => tag.value && !tags.value.some(([value]) => value === tag.value));
-const requestKey = computed(() => route.name === 'filter' ? JSON.stringify([route.fullPath, config.apiBase]) : '');
+const requestKey = computed(() => route.name === 'filter'
+  ? JSON.stringify([category.value, subcategory.value, tag.value, scope.value, sort.value, page.value, config.apiBase])
+  : '');
 
 function toFilter(patch = {}) {
   const state = {
@@ -158,11 +159,6 @@ onMounted(() => {
     .catch(() => {});
   revealActiveCategory();
 });
-
-onActivated(() => {
-  const el = getMainContentEl();
-  if (el) el.scrollTop = getScrollPosition(route.fullPath);
-});
 </script>
 
 <template>
@@ -193,7 +189,7 @@ onActivated(() => {
       <section class="category-results" aria-labelledby="category-results-title">
         <header class="category-results__head">
           <div class="category-results__heading">
-            <h1 id="category-results-title">{{ categoryName }}</h1>
+            <h1 id="category-results-title" tabindex="-1">{{ categoryName }}</h1>
             <p class="category-results__count" role="status">
               <template v-if="loading">
                 <span class="app-skeleton catalog-count-skeleton" aria-hidden="true"></span>

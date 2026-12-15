@@ -2,8 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router';
 // 首页保持同步加载（落地页要最快出内容），其余页面按需分包
 import BrowsePage from '../components/BrowsePage.vue';
 import { refreshAuth } from '../services/jumbotron.js';
-import { saveScrollPosition } from '../services/scrollMemory.js';
-import { RUNTIME_CREDENTIALS_ID, RUNTIME_CREDENTIALS_ROUTE } from '../services/runtimeAuth.js';
+import { createScrollMemory } from '../services/scrollMemory.js';
 
 const FilterPage = () => import('../components/FilterPage.vue');
 const SearchPage = () => import('../components/SearchPage.vue');
@@ -20,21 +19,20 @@ const routes = [
   },
   {
     path: '/filter',
-    // 函数式重定向：保留 query（如 keyword_tag 标签筛选参数）
-    // 字符串重定向会丢弃 query，导致详情页点标签后筛选参数丢失
-    redirect: (to) => ({ path: '/filter/all', query: to.query }),
+    // 详情页的标签链接会携带筛选条件。
+    redirect: (to) => ({ name: 'filter', params: { category: 'all' }, query: to.query, hash: to.hash }),
   },
   {
-    path: '/filter/:category?',
+    path: '/filter/:category',
     name: 'filter',
     component: FilterPage,
-    meta: { title: '分类' },
+    meta: { title: '分类', resultsId: 'category-results-title' },
   },
   {
     path: '/search',
     name: 'search',
     component: SearchPage,
-    meta: { title: '搜索' },
+    meta: { title: '搜索', resultsId: 'search-results-title' },
   },
   {
     // 我的页面（用户信息 + 收藏[应用/应用集] + 我的应用集，tabs 结构）
@@ -87,14 +85,13 @@ const routes = [
   },
 ];
 
+const history = createWebHistory();
+const routeScroll = createScrollMemory(history);
 const router = createRouter({
-  history: createWebHistory(),
+  history,
   routes,
-  scrollBehavior(to) {
-    if (to.path + to.hash !== RUNTIME_CREDENTIALS_ROUTE) return;
-    const credentials = document.getElementById(RUNTIME_CREDENTIALS_ID);
-    credentials?.scrollIntoView({ block: 'start' });
-    credentials?.focus({ preventScroll: true });
+  scrollBehavior(to, from, savedPosition) {
+    if (router.currentRoute.value === to) routeScroll.scrollBehavior(to, from, savedPosition);
   },
 });
 
@@ -106,31 +103,17 @@ router.beforeEach((to) => {
   }
 });
 
-// 每次切换路由（含同页面内的分类 / 翻页 / 搜索词变化）都把内容区滚回顶部。
-// 滚动容器是 .main-content 而不是 window，所以在这里手动处理。
-// 例外：首页内的导航（切换热门/飙升等标签、加载更多、前进后退）不回顶——
-// 切标签有等高骨架屏过渡，把用户拉回顶部反而打断浏览位置。
-// 列表页（首页/筛选/搜索）重置前先把位置按路径记入 scrollMemory，
-// 这些页面被 keep-alive 缓存，返回时由 onActivated 恢复。
-router.afterEach((to, from) => {
-  const isHomeInnerNavigation = to.path === from.path && to.path === '/';
-  if (!isHomeInnerNavigation) {
-    const el = document.querySelector('.main-content');
-    if (el) {
-      saveScrollPosition(from.fullPath, el.scrollTop);
-      el.scrollTop = 0;
-    }
-  }
-});
+router.beforeResolve(routeScroll.savePosition);
 
-// 全局路由守卫：设置页面标题（AppDetail 等会动态覆盖）
-router.afterEach((to) => {
-  const title = to.meta?.title || '';
+router.afterEach((to, from, failure) => {
+  if (failure) return;
+  routeScroll.finishNavigation();
+
+  // AppDetail 等页面会用加载到的内容更新标题。
+  const title = to.meta.title || '';
   document.title = title ? `${title} - Flatpak Apps - Linux应用商店` : 'Flatpak Apps - Linux应用商店';
-});
 
-// 切换页面时静默刷新登录态（在账户中心修改昵称/密码后切页即可同步，失败不闪断）
-router.afterEach((to, from) => {
+  // 切换页面时静默刷新登录态，同步账户中心的修改。
   if (to.path !== from.path) refreshAuth();
 });
 

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onActivated, onDeactivated, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onDeactivated, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import CatalogGrid from './CatalogGrid.vue';
 import CatalogSearchForm from './CatalogSearchForm.vue';
@@ -9,7 +9,6 @@ import { fetchPopularApps, rankSearchMatches } from '../services/catalog.js';
 import config from '../services/config.js';
 import { CATEGORY_NAMES } from '../services/categories.js';
 import { alert } from '../services/dialog.js';
-import { getMainContentEl, getScrollPosition } from '../services/scrollMemory.js';
 import { matchSensitiveWord } from '../services/sensitiveWords.js';
 import AppIcon from './AppIcon.vue';
 
@@ -176,11 +175,6 @@ onMounted(() => {
   if (!submitted.value && window.matchMedia('(pointer: fine)').matches) searchForm.value?.focus();
 });
 
-onActivated(() => {
-  const el = getMainContentEl();
-  if (el) el.scrollTop = getScrollPosition(route.fullPath);
-});
-
 onDeactivated(() => searchForm.value?.resetSuggestions());
 </script>
 
@@ -246,7 +240,7 @@ onDeactivated(() => searchForm.value?.resetSuggestions());
     <section v-else class="search-results" aria-labelledby="search-results-title">
       <header class="search-results__header">
         <div>
-          <h2 id="search-results-title">搜索结果</h2>
+          <h2 id="search-results-title" tabindex="-1">搜索结果</h2>
           <p v-if="!error" role="status">
             「{{ submitted }}」 ·
             <template v-if="loading">

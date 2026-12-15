@@ -108,6 +108,7 @@ function dismissCookieNotice() {
 
 const router = useRouter();
 const route = useRoute();
+const mainContent = ref(null);
 
 // ===== 通知（已登录显示；Apps 站未引入 Bootstrap JS，下拉面板手动实现） =====
 // 桌面端：顶栏铃铛下拉；移动端：右下角多功能 FAB（任务 / 通知），通知为右侧抽屉
@@ -277,32 +278,31 @@ const activeNav = computed(() => {
 });
 
 const showLoading = ref(false);
-const loadingTimer = ref(null);
+const loadingGuards = [];
+let loadingTimer;
+let loadingRoute;
 
-function startLoading() {
-  loadingTimer.value = setTimeout(() => {
+function startLoading(to) {
+  clearTimeout(loadingTimer);
+  loadingRoute = to;
+  loadingTimer = setTimeout(() => {
     showLoading.value = true;
   }, 200);
 }
 
-function stopLoading() {
-  if (loadingTimer.value) {
-    clearTimeout(loadingTimer.value);
-    loadingTimer.value = null;
-  }
+function stopLoading(to = loadingRoute) {
+  if (to !== loadingRoute) return;
+  clearTimeout(loadingTimer);
+  loadingRoute = undefined;
   showLoading.value = false;
 }
 
 onMounted(() => {
-  router.beforeEach((_to, _from) => {
-    startLoading();
-  });
-  router.afterEach(() => {
-    stopLoading();
-  });
-  router.onError(() => {
-    stopLoading();
-  });
+  loadingGuards.push(
+    router.beforeEach(startLoading),
+    router.afterEach(to => stopLoading(to)),
+    router.onError((_error, to) => stopLoading(to)),
+  );
 
   // 非 Linux 系统提示：仅提示一次，本地持久化后不再弹出
   try {
@@ -315,6 +315,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  loadingGuards.forEach(remove => remove());
   stopLoading();
 });
 
@@ -692,7 +693,7 @@ onUnmounted(() => {
 
 <template>
   <div class="app-layout d-flex flex-column">
-    <a href="#main-content" class="visually-hidden-focusable skip-link">跳到页面内容</a>
+    <a href="#main-content" class="visually-hidden-focusable skip-link" @click.prevent="mainContent?.focus({ preventScroll: true })">跳到页面内容</a>
     <header class="fp-navbar app-navbar d-none d-md-block">
       <div class="fp-shell app-navbar__inner">
         <RouterLink class="app-navbar__brand fp-focus" to="/" aria-label="Flatpak Apps 首页">
@@ -773,7 +774,7 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <main id="main-content" class="main-content flex-grow-1 overflow-auto" tabindex="-1">
+    <main id="main-content" ref="mainContent" class="main-content flex-grow-1 overflow-auto" tabindex="-1">
       <SiteNotice :defer-popup="systemNoticeDialog" />
       <!-- 运行时版本过旧：全局提示更新（不阻断使用，旧版功能照常） -->
       <div
@@ -801,8 +802,7 @@ onUnmounted(() => {
         ></button>
       </div>
       <div class="app-content fp-shell" :class="{ 'app-content--floating-clearance': route.name !== 'browse' }">
-        <!-- 列表页（首页/筛选/搜索）用 keep-alive 缓存：从详情页返回时
-             保留列表数据与滚动位置，不必重新加载；按组件名匹配 -->
+        <!-- 缓存列表数据，滚动位置由路由统一处理。 -->
         <router-view v-slot="{ Component }">
           <keep-alive :include="['BrowsePage', 'FilterPage', 'SearchPage']">
             <component :is="Component" />

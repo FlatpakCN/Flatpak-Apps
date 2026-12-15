@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onActivated, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppSetCard from './AppSetCard.vue';
 import AppSetIcon from './AppSetIcon.vue';
@@ -11,7 +11,6 @@ import StoreAppIcon from './StoreAppIcon.vue';
 import { fetchAppCollections, fetchAppOfTheWeek, fetchCollection, fetchDailyPick } from '../services/api.js';
 import { appId, fetchPopularApps, fetchRecommendations, screenshotCandidates, withCatalogMetadata } from '../services/catalog.js';
 import { CATEGORY_ICONS, CATEGORY_NAMES } from '../services/categories.js';
-import { getMainContentEl, getScrollPosition } from '../services/scrollMemory.js';
 import AppIcon from './AppIcon.vue';
 
 defineOptions({ name: 'BrowsePage' });
@@ -95,7 +94,7 @@ function tabTo(value) {
   return { name: 'browse', query: value === 'hot' ? {} : { tab: value } };
 }
 
-watch(() => route.fullPath, loadShelf, { immediate: true });
+watch([activeTab, () => route.query.page], loadShelf, { immediate: true });
 
 const weekly = ref([]);
 const weeklyLoading = ref(true);
@@ -156,11 +155,6 @@ onMounted(() => {
     .catch(() => { collections.value = []; })
     .finally(() => { collectionsLoading.value = false; });
   loadRecommendations();
-});
-
-onActivated(() => {
-  const el = getMainContentEl();
-  if (el) el.scrollTop = getScrollPosition(route.fullPath);
 });
 </script>
 
