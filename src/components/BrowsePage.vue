@@ -31,6 +31,7 @@ const tabs = [
 const primaryCategories = ['office', 'graphics', 'development', 'network', 'utility', 'audiovideo'];
 const pageSize = 12;
 const recommendedSize = 6;
+const homeCollectionsLimit = 3;
 const activeTab = computed(() => tabs.find(tab => tab.value === route.query.tab) || tabs[0]);
 const catalogTabs = tabs.map(tab => ({ ...tab, to: tabTo(tab.value) }));
 
@@ -150,8 +151,8 @@ onMounted(() => {
     .then(pick => { dailyPick.value = pick; })
     .catch(() => { dailyPick.value = null; })
     .finally(() => { dailyLoading.value = false; });
-  fetchAppCollections(8)
-    .then(data => { collections.value = data.list || []; })
+  fetchAppCollections(homeCollectionsLimit)
+    .then(data => { collections.value = (data.list || []).slice(0, homeCollectionsLimit); })
     .catch(() => { collections.value = []; })
     .finally(() => { collectionsLoading.value = false; });
   loadRecommendations();
@@ -374,9 +375,13 @@ onActivated(() => {
           全部应用集 <AppIcon name="arrow-right" aria-hidden="true" />
         </RouterLink>
       </div>
-      <LatticeGrid class="collection-grid fp-lattice fp-lattice--cells" :items="collections.length" :aria-busy="collectionsLoading || undefined">
+      <LatticeGrid
+        class="collection-grid fp-lattice fp-lattice--cells"
+        :items="collectionsLoading ? homeCollectionsLimit : collections.length"
+        :aria-busy="collectionsLoading || undefined"
+      >
         <template v-if="collectionsLoading">
-          <AppSetCard v-for="n in 3" :key="n" class="fp-cell" />
+          <AppSetCard v-for="n in homeCollectionsLimit" :key="n" class="fp-cell" />
           <span class="visually-hidden" role="status">正在加载应用集</span>
         </template>
         <AppSetCard
@@ -413,18 +418,49 @@ onActivated(() => {
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
 }
 
+.editor-lead.editor-lead--switchable {
+  --editor-controls-width: 2.5rem;
+  padding-inline-end: var(--editor-controls-width);
+}
+
 .editor-controls {
-  position: relative;
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
   z-index: 1;
   display: grid;
-  flex: none;
-  justify-items: center;
-  gap: 0.375rem;
+  grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+  width: var(--editor-controls-width);
+  border-inline-start: 1px solid var(--fp-cell-line);
   color: var(--fp-muted);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
   line-height: 1.35;
+  text-align: center;
   white-space: nowrap;
+}
+
+.editor-controls > .fp-icon-control {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 0.75rem;
+}
+
+.editor-controls > span {
+  padding-block: 0.375rem;
+  border-block: 1px solid var(--fp-cell-line);
+}
+
+.editor-controls > .fp-icon-control:hover {
+  background: var(--fp-tint);
+}
+
+.editor-controls > .fp-icon-control:active {
+  background: var(--fp-pressed);
 }
 
 /* PC 端图标在标题/简介左侧；移动端图标在右侧图区里，这里隐藏 */
@@ -449,7 +485,7 @@ onActivated(() => {
   min-height: 2.9em;
 }
 
-/* PC：按远程横幅布局——左侧图标 + 标题/简介，右侧一半以上为截图，切换按钮在截图左下角 */
+/* PC：左侧为图标和文案，右侧为截图，切换控件贴卡片右边缘 */
 @media (min-width: 768px) {
   .editor-lead.editor-lead--weekly {
     --featured-image-width: 52%;
@@ -500,58 +536,14 @@ onActivated(() => {
   }
 
   .editor-lead__shot {
-    width: auto;
-    height: auto;
-    max-width: 100%;
+    width: 100%;
+    height: 10rem;
+    max-width: 21rem;
     max-height: 100%;
+    object-fit: contain;
     object-position: center;
     border-radius: var(--fp-panel-radius);
     outline: 1px solid var(--fp-border);
-  }
-
-  /* 切换按钮：贴卡片右边缘，上下各占一半高度 */
-  .editor-lead.editor-lead--switchable {
-    padding-right: 2.5rem;
-  }
-
-  .editor-controls {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    display: grid;
-    grid-template-rows: 1fr 1fr;
-    gap: 0;
-    width: 2.5rem;
-    border-inline-start: 1px solid var(--fp-cell-line);
-  }
-
-  .editor-controls > .fp-icon-control {
-    width: 100%;
-    height: 100%;
-    min-height: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-  }
-
-  .editor-controls > .fp-icon-control ~ .fp-icon-control {
-    border-top: 1px solid var(--fp-cell-line);
-  }
-
-  .editor-controls > .fp-icon-control:hover {
-    background: var(--fp-tint);
-  }
-
-  .editor-controls > .fp-icon-control:active {
-    background: var(--fp-pressed);
-  }
-
-  /* 页码：按钮占满右侧，页码放在卡片底部、按钮条左侧 */
-  .editor-controls > span {
-    position: absolute;
-    right: calc(100% + 3.5rem);
-    bottom: 0.75rem;
   }
 }
 
@@ -559,12 +551,6 @@ onActivated(() => {
   .editor-lead--weekly {
     --featured-image-width: 56%;
   }
-}
-
-.editor-controls .fp-icon-control {
-  width: 2.125rem;
-  min-height: 2.125rem;
-  font-size: 0.75rem;
 }
 
 .editor-lead {
@@ -678,14 +664,6 @@ a.editor-lead:hover,
   inset: auto auto -0.5rem -0.25rem;
 }
 
-.editor-lead__shot {
-  width: 100%;
-  max-width: 20rem;
-  height: 9.5rem;
-  object-fit: contain;
-  object-position: right center;
-}
-
 .editor-lead--loading {
   --bs-secondary-bg: color-mix(in srgb, var(--fp-plate) 72%, var(--fp-rule));
   --bs-tertiary-bg: color-mix(in srgb, var(--fp-plate) 86%, var(--fp-rule));
@@ -722,10 +700,6 @@ a.editor-lead:hover,
   width: 1.5rem;
   height: 0.625rem;
   vertical-align: middle;
-}
-
-.editor-lead--loading .editor-controls .fp-icon-control {
-  background: transparent;
 }
 
 .editor-side {
@@ -885,6 +859,10 @@ a.editor-topic:hover {
   .editor-lead {
     gap: var(--fp-space-3);
     min-height: 11rem;
+  }
+
+  .editor-lead.editor-lead--switchable {
+    padding-inline-end: calc(var(--editor-controls-width) + var(--fp-space-3));
   }
 
   .editor-side {
