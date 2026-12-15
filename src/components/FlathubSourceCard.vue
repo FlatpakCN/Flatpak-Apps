@@ -351,39 +351,12 @@ async function doSubmit(password) {
 </script>
 
 <template>
-  <div v-if="visible" class="card flathub-source-card">
+  <div v-if="visible" class="card flathub-source-card fp-action-card">
     <div class="card-body d-flex flex-column gap-2">
-      <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
-        <span class="fw-medium">
-          <AppIcon :name="icon" class="me-1" />
-          {{ headline }}
-        </span>
-        <div class="d-flex gap-2 flex-wrap">
-          <template v-if="cardState === 'official'">
-            <button type="button" class="btn btn-sm btn-primary" @click="openSwitch(primarySource)">
-              <AppIcon name="speedometer2" class="me-1" aria-hidden="true" />测速并切换
-            </button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" @click="snooze">
-              暂不提醒
-            </button>
-          </template>
-          <template v-else-if="cardState === 'missing'">
-            <router-link to="/manage/remotes" class="btn btn-sm btn-primary">
-              <AppIcon name="plus-lg" class="me-1" aria-hidden="true" />添加国内镜像
-            </router-link>
-          </template>
-          <template v-else-if="cardState === 'compat'">
-            <router-link to="/manage/settings" class="btn btn-sm btn-outline-primary">
-              <AppIcon name="arrow-up-circle" class="me-1" aria-hidden="true" />查看更新方式
-            </router-link>
-          </template>
-          <template v-else>
-            <router-link to="/manage/remotes" class="btn btn-sm btn-outline-secondary">
-              管理远程仓库
-            </router-link>
-          </template>
-        </div>
-      </div>
+      <span class="fw-medium">
+        <AppIcon :name="icon" class="me-1" aria-hidden="true" />
+        {{ headline }}
+      </span>
       <p class="small text-body-secondary mb-0">{{ detail }}</p>
 
       <!-- 旧版服务兼容性提示：仅能识别系统级源 -->
@@ -395,7 +368,7 @@ async function doSubmit(password) {
         升级后可读取用户级源，并按「国内源优先、同级用户级优先」排序。
       </p>
 
-      <!-- 同名 flathub 同时存在于多个范围：按范围分行展示，逐条切换 -->
+      <!-- 同名 flathub 同时存在于多个范围时，按范围分行展示 -->
       <div v-if="sources.length > 1" class="d-flex flex-column gap-1">
         <div
           v-for="source in sources"
@@ -404,15 +377,38 @@ async function doSubmit(password) {
         >
           <span class="badge text-body-secondary bg-body-tertiary">{{ scopeLabel(source.scope) }}</span>
           <span class="font-monospace text-break">{{ source.url }}</span>
-          <button
-            type="button"
-            class="btn btn-sm btn-outline-primary ms-auto"
-            @click="openSwitch(source)"
-          >
-            切换
-          </button>
         </div>
       </div>
+    </div>
+    <div class="fp-card-actions" role="group" aria-label="Flathub 源操作">
+      <template v-if="cardState === 'official'">
+        <button type="button" class="btn fp-card-action--success" @click="openSwitch(primarySource)">
+          <AppIcon name="speedometer2" aria-hidden="true" />
+          <span>测速并切换</span>
+        </button>
+        <button type="button" class="btn" @click="snooze">
+          <AppIcon name="x-lg" aria-hidden="true" />
+          <span>暂不提醒</span>
+        </button>
+      </template>
+      <router-link v-else-if="cardState === 'missing'" to="/manage/remotes" class="btn fp-card-action--success">
+        <AppIcon name="plus-lg" aria-hidden="true" />
+        <span>添加国内镜像</span>
+      </router-link>
+      <router-link v-else-if="cardState === 'compat'" to="/manage/settings" class="btn">
+        <AppIcon name="arrow-up-circle" aria-hidden="true" />
+        <span>查看更新方式</span>
+      </router-link>
+      <router-link v-else to="/manage/remotes" class="btn">
+        <AppIcon name="hdd-network" aria-hidden="true" />
+        <span>管理远程仓库</span>
+      </router-link>
+      <template v-if="sources.length > 1">
+        <button v-for="source in sources" :key="source.key" type="button" class="btn" @click="openSwitch(source)">
+          <AppIcon name="arrow-left-right" aria-hidden="true" />
+          <span>切换{{ scopeLabel(source.scope) }}源</span>
+        </button>
+      </template>
     </div>
 
     <!-- 换源对话框：测速结果 + 风险说明 + 系统级提权 -->

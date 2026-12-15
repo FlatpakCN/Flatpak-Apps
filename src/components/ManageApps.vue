@@ -971,7 +971,7 @@ async function doImport() {
       <div
         v-for="app in filteredList"
         :key="appKey(app)"
-        class="card app-card"
+        class="card app-card fp-action-card"
         :class="{ 'app-card--selectable': batchMode, 'app-card--selected': batchMode && batchSelected[appKey(app)] }"
         :role="batchMode ? 'checkbox' : undefined"
         :aria-checked="batchMode ? !!batchSelected[appKey(app)] : undefined"
@@ -1021,74 +1021,59 @@ async function doImport() {
               <span v-if="userDataMap[app.app_id]" class="badge fw-normal text-body-secondary bg-body-tertiary" title="用户数据占用"><AppIcon name="database" class="me-1" aria-hidden="true" />数据 {{ humanSize(userDataMap[app.app_id]) }}</span>
             </div>
           </div>
-          <!-- 批量模式下隐藏操作按钮，避免与勾选框冲突 -->
-          <div v-if="!batchMode" class="app-actions d-flex align-items-center flex-shrink-0">
-            <!-- 确认卸载：统一危险色按钮组（取消置于最右，避免连点误触） -->
-            <div v-if="confirmRemove === appKey(app)" class="btn-group">
-              <button
-                type="button"
-                class="btn btn-danger app-action-btn"
-                :disabled="operating && operatingAppId === appKey(app)"
-                @click="doRemove(app)"
-              >
-                <span
-                  v-if="operating && operatingAppId === appKey(app)"
-                  class="spinner-border spinner-border-sm me-1"
-                  aria-hidden="true"
-                ></span>
-                <AppIcon name="trash" v-else class="me-1" aria-hidden="true" />卸载
-              </button>
-              <button
-                v-if="userDataMap[app.app_id]"
-                type="button"
-                class="btn btn-danger app-action-btn"
-                title="卸载应用并清理其用户数据"
-                :disabled="operating && operatingAppId === appKey(app)"
-                @click="doRemove(app, true)"
-              >
-                <AppIcon name="eraser" class="me-1" aria-hidden="true" />卸载并删数据
-              </button>
-              <button type="button" class="btn btn-secondary app-action-btn" @click="cancelRemove">
-                <AppIcon name="x-lg" class="me-1" aria-hidden="true" />取消
-              </button>
-            </div>
-            <!-- 操作按钮组：统一主题色 -->
-            <div v-else class="btn-group">
-              <button
-                type="button"
-                class="btn btn-success app-action-btn"
-                title="运行"
-                :disabled="operating"
-                @click="doRun(app)"
-              >
-                <AppIcon name="play-fill" class="me-1" aria-hidden="true" />运行
-              </button>
-              <button
-                type="button"
-                class="btn btn-secondary app-action-btn"
-                title="应用设置（信息 / 权限 / 数据）"
-                @click="openSettings(app)"
-              >
-                <AppIcon name="gear" class="me-1" aria-hidden="true" />设置
-              </button>
-              <button
-                type="button"
-                class="btn btn-danger app-action-btn"
-                title="卸载"
-                :disabled="operating"
-                @click="promptRemove(app)"
-              >
-                <AppIcon name="trash" class="me-1" aria-hidden="true" />卸载
-              </button>
-            </div>
-          </div>
+        </div>
+
+        <!-- 批量模式下隐藏操作按钮，避免与勾选框冲突 -->
+        <div v-if="!batchMode" class="fp-card-actions app-card-actions" role="group" :aria-label="`${app.name || app.app_id} 操作`">
+          <!-- 取消放在确认组末位，对应原卸载按钮的位置 -->
+          <template v-if="confirmRemove === appKey(app)">
+            <button
+              type="button"
+              class="btn fp-card-action--danger"
+              :disabled="operating && operatingAppId === appKey(app)"
+              @click="doRemove(app)"
+            >
+              <span v-if="operating && operatingAppId === appKey(app)" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+              <AppIcon name="trash" v-else aria-hidden="true" />
+              <span>卸载</span>
+            </button>
+            <button
+              v-if="userDataMap[app.app_id]"
+              type="button"
+              class="btn fp-card-action--danger"
+              title="卸载应用并清理其用户数据"
+              :disabled="operating && operatingAppId === appKey(app)"
+              @click="doRemove(app, true)"
+            >
+              <AppIcon name="eraser" aria-hidden="true" />
+              <span>卸载并删数据</span>
+            </button>
+            <button type="button" class="btn" @click="cancelRemove">
+              <AppIcon name="x-lg" aria-hidden="true" />
+              <span>取消</span>
+            </button>
+          </template>
+          <template v-else>
+            <button type="button" class="btn fp-card-action--success" :disabled="operating" @click="doRun(app)">
+              <AppIcon name="play-fill" aria-hidden="true" />
+              <span>启动</span>
+            </button>
+            <button type="button" class="btn" title="应用设置（信息 / 权限 / 数据）" @click="openSettings(app)">
+              <AppIcon name="gear" aria-hidden="true" />
+              <span>设置</span>
+            </button>
+            <button type="button" class="btn fp-card-action--danger" :disabled="operating" @click="promptRemove(app)">
+              <AppIcon name="trash" aria-hidden="true" />
+              <span>卸载</span>
+            </button>
+          </template>
         </div>
       </div>
     </div>
 
     <!-- 运行时列表（runtime 模式）：轻量卡片，仅提供查看与卸载 -->
     <div v-else-if="pageMode === 'runtimes'" class="app-list d-flex flex-column fp-lattice">
-      <div v-for="rt in filteredList" :key="appKey(rt)" class="card app-card">
+      <div v-for="rt in filteredList" :key="appKey(rt)" class="card app-card fp-action-card">
         <div class="card-body d-flex align-items-center gap-3">
           <div class="app-icon-placeholder">
             <AppIcon name="layers" aria-hidden="true" />
@@ -1103,36 +1088,35 @@ async function doImport() {
               <span v-if="rt.size" class="badge fw-normal text-body-secondary bg-body-tertiary" title="安装占用"><AppIcon name="hdd" class="me-1" aria-hidden="true" />{{ rt.size }}</span>
             </div>
           </div>
-          <div class="app-actions d-flex align-items-center flex-shrink-0">
-            <div v-if="confirmRemove === appKey(rt)" class="btn-group">
-              <button
-                type="button"
-                class="btn btn-danger app-action-btn"
-                :disabled="operating && operatingAppId === appKey(rt)"
-                @click="doRemove(rt)"
-              >
-                <span
-                  v-if="operating && operatingAppId === appKey(rt)"
-                  class="spinner-border spinner-border-sm me-1"
-                  aria-hidden="true"
-                ></span>
-                <AppIcon name="trash" v-else class="me-1" aria-hidden="true" />卸载
-              </button>
-              <button type="button" class="btn btn-secondary app-action-btn" @click="cancelRemove">
-                <AppIcon name="x-lg" class="me-1" aria-hidden="true" />取消
-              </button>
-            </div>
+        </div>
+        <div class="fp-card-actions" role="group" :aria-label="`${rt.name || rt.app_id} 操作`">
+          <template v-if="confirmRemove === appKey(rt)">
             <button
-              v-else
               type="button"
-              class="btn btn-danger app-action-btn"
-              title="卸载运行时"
-              :disabled="operating"
-              @click="promptRemove(rt)"
+              class="btn fp-card-action--danger"
+              :disabled="operating && operatingAppId === appKey(rt)"
+              @click="doRemove(rt)"
             >
-              <AppIcon name="trash" class="me-1" aria-hidden="true" />卸载
+              <span v-if="operating && operatingAppId === appKey(rt)" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+              <AppIcon name="trash" v-else aria-hidden="true" />
+              <span>卸载</span>
             </button>
-          </div>
+            <button type="button" class="btn" @click="cancelRemove">
+              <AppIcon name="x-lg" aria-hidden="true" />
+              <span>取消</span>
+            </button>
+          </template>
+          <button
+            v-else
+            type="button"
+            class="btn fp-card-action--danger"
+            title="卸载运行时"
+            :disabled="operating"
+            @click="promptRemove(rt)"
+          >
+            <AppIcon name="trash" aria-hidden="true" />
+            <span>卸载</span>
+          </button>
         </div>
       </div>
     </div>
@@ -1496,21 +1480,18 @@ async function doImport() {
   overflow: visible;
 }
 
-/* 卸载确认按钮：与操作按钮组（app-icon-btn 2.25rem）同高，带图标与文字 */
-.app-action-btn {
-  display: inline-flex;
-  align-items: center;
-  height: 2.25rem;
-  padding: 0 0.625rem;
-}
-
-/* 列表卡片：对齐 AppCard 观感（无边框、圆角、常驻阴影） */
-.app-list .card,
+/* 列表由栅格绘制外框，卡片之间只保留一条分隔线 */
 .app-list :deep(.card) {
   border: 0;
   border-radius: 0;
   border-block-end: 1px solid var(--fp-border);
   box-shadow: none;
+}
+
+@media (min-width: 768px) {
+  .app-list :deep(.app-card-actions) {
+    min-height: calc(3 * var(--fp-card-action-height));
+  }
 }
 
 /* 批量选择沿用目录筛选的选中底色。 */
@@ -1534,7 +1515,6 @@ async function doImport() {
   font-size: 0.875rem;
 }
 
-/* 移动端：操作按钮组换行到卡片底部独占一行，logo 与文字信息保持同一行 */
 @media (max-width: 767.98px) {
   /* 列表头部：宽度不足时标题独占一行（保持居左），操作按钮整体换到下一行铺满 */
   .list-header {
@@ -1561,15 +1541,6 @@ async function doImport() {
     margin-inline-end: 0 !important;
   }
 
-  .app-list .card .card-body {
-    flex-wrap: wrap;
-  }
-
-  /* flex-basis 归零：文本区始终留在首行收缩，只有按钮组换行 */
-  .app-list .card .app-info {
-    flex: 1 1 0%;
-  }
-
   /* 摘要不换行，超出省略 */
   .app-list .card .app-desc {
     white-space: nowrap;
@@ -1578,11 +1549,6 @@ async function doImport() {
     display: block;
     -webkit-line-clamp: unset;
     -webkit-box-orient: unset;
-  }
-
-  .app-list .card .app-actions {
-    width: 100%;
-    justify-content: center;
   }
 }
 </style>

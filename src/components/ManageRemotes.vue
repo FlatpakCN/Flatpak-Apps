@@ -530,7 +530,7 @@ async function doEdit() {
       <div
         v-for="remote in remotes"
         :key="`${remote.installation || ''}|${remote.name}`"
-        class="card"
+        class="card fp-action-card"
       >
         <div class="card-body d-flex justify-content-between align-items-center gap-3">
           <div class="d-flex flex-column gap-1 flex-grow-1 overflow-hidden">
@@ -582,40 +582,29 @@ async function doEdit() {
               </span>
             </div>
           </div>
-          <div class="d-flex flex-shrink-0">
-            <div v-if="confirmDelete === remote" class="btn-group">
-              <button
-                type="button"
-                class="btn btn-danger app-action-btn"
-                :disabled="deleting"
-                @click="doDelete(remote)"
-              >
-                <span v-if="deleting" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-                <AppIcon name="trash" v-else class="me-1" aria-hidden="true" />删除
-              </button>
-              <button type="button" class="btn btn-secondary app-action-btn" @click="cancelDelete">
-                <AppIcon name="x-lg" class="me-1" aria-hidden="true" />取消
-              </button>
-            </div>
-            <div v-else class="btn-group">
-              <button
-                type="button"
-                class="btn btn-primary app-action-btn"
-                @click="openEditDialog(remote)"
-              >
-                <AppIcon name="pencil" class="me-1" aria-hidden="true" />
-                编辑
-              </button>
-              <button
-                type="button"
-                class="btn btn-danger app-action-btn"
-                @click="promptDelete(remote)"
-              >
-                <AppIcon name="trash" class="me-1" aria-hidden="true" />
-                删除
-              </button>
-            </div>
-          </div>
+        </div>
+        <div class="fp-card-actions" role="group" :aria-label="`${remote.name} 操作`">
+          <template v-if="confirmDelete === remote">
+            <button type="button" class="btn fp-card-action--danger" :disabled="deleting" @click="doDelete(remote)">
+              <span v-if="deleting" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+              <AppIcon name="trash" v-else aria-hidden="true" />
+              <span>删除</span>
+            </button>
+            <button type="button" class="btn" @click="cancelDelete">
+              <AppIcon name="x-lg" aria-hidden="true" />
+              <span>取消</span>
+            </button>
+          </template>
+          <template v-else>
+            <button type="button" class="btn" @click="openEditDialog(remote)">
+              <AppIcon name="pencil" aria-hidden="true" />
+              <span>编辑</span>
+            </button>
+            <button type="button" class="btn fp-card-action--danger" @click="promptDelete(remote)">
+              <AppIcon name="trash" aria-hidden="true" />
+              <span>删除</span>
+            </button>
+          </template>
         </div>
       </div>
     </div>
@@ -905,21 +894,12 @@ async function doEdit() {
 </template>
 
 <style scoped>
-/* 列表卡片：对齐 AppCard 观感（无边框、圆角、常驻阴影） */
-.app-remote-list .card,
+/* 列表由栅格绘制外框，卡片之间只保留一条分隔线 */
 .app-remote-list :deep(.card) {
   border: 0;
   border-radius: 0;
   border-block-end: 1px solid var(--fp-border);
   box-shadow: none;
-}
-
-/* 卡片操作/确认按钮：与应用页操作组同高（2.25rem），带图标与文字 */
-.app-action-btn {
-  display: inline-flex;
-  align-items: center;
-  height: 2.25rem;
-  padding: 0 0.625rem;
 }
 
 /* 预设推荐 chip：与表单风格一致的轻量按钮 */
@@ -945,23 +925,5 @@ async function doEdit() {
 /* 状态文案（添加 / 切换到此源 / 当前使用）：与图标一起表达状态，不只靠颜色 */
 .preset-chip__state {
   font-size: 0.75rem;
-}
-
-/* 移动端：卡片按钮组换行到卡片底部居中，文字信息保持同一行。 */
-@media (max-width: 767.98px) {
-  /* 卡片：只有按钮组换行，名称/地址等文本区留在首行收缩 */
-  .app-remote-list .card .card-body {
-    flex-wrap: wrap;
-  }
-
-  .app-remote-list .card .flex-grow-1.overflow-hidden {
-    flex: 1 1 0%;
-    min-width: 0;
-  }
-
-  .app-remote-list .card .d-flex.flex-shrink-0 {
-    width: 100%;
-    justify-content: center;
-  }
 }
 </style>

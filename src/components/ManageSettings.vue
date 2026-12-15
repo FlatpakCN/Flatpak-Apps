@@ -4,7 +4,7 @@ import config, {
   DEFAULT_RUNTIME_API_BASE,
   setTheme,
 } from '../services/config.js';
-import { setRuntimeBase } from '../services/runtimeApi.js';
+import { fetchHealth, fetchPlatform, fetchTaskDetail, setRuntimeBase, submitFlatpakPlatformTask } from '../services/runtimeApi.js';
 import {
   checkRuntimeVersion,
   runtimeVersionState,
@@ -24,7 +24,6 @@ import {
 
 import AppModal from './AppModal.vue';
 import RuntimeErrorMessage from './RuntimeErrorMessage.vue';
-import { fetchPlatform, submitFlatpakPlatformTask, fetchTaskDetail } from '../services/runtimeApi.js';
 import { snackbar } from '../services/toast.js';
 import { friendlyErrorMessage } from '../services/errorText.js';
 import AppIcon from './AppIcon.vue';
@@ -113,11 +112,48 @@ onUnmounted(() => {
 
 // 运行时 API 地址
 const runtimeApiUrl = ref(localStorage.getItem('runtime_api_base') || DEFAULT_RUNTIME_API_BASE);
+const connectionChecking = ref(false);
 
 // 运行时 API 地址自动保存
 watch(runtimeApiUrl, (val) => {
   setRuntimeBase(val);
 });
+
+async function testRuntimeConnection() {
+  if (connectionChecking.value) return;
+  const base = runtimeApiUrl.value;
+  let address;
+  try {
+    address = new URL(base);
+  } catch {
+    address = null;
+  }
+  if (!address || !['http:', 'https:'].includes(address.protocol) || address.username || address.password || address.search || address.hash) {
+    snackbar({ message: '请输入有效的 HTTP 或 HTTPS 服务地址。', variant: 'danger' });
+    return;
+  }
+
+  connectionChecking.value = true;
+  try {
+    await fetchHealth({ base: address.href, timeoutMs: 8000 });
+    if (runtimeApiUrl.value === base) {
+      snackbar({ message: '连接成功，FlatpakCN 服务响应正常。', variant: 'success' });
+    }
+  } catch (error) {
+    if (runtimeApiUrl.value !== base) return;
+    let message = error.message;
+    if (error.name === 'AbortError') {
+      message = '连接超时，请检查服务是否已启动。';
+    } else if (error instanceof TypeError) {
+      message = '无法连接到 FlatpakCN 服务，请检查地址和运行状态。';
+    } else if (error instanceof SyntaxError) {
+      message = '地址已响应，但未返回有效的 FlatpakCN 健康检查结果。';
+    }
+    snackbar({ message, variant: 'danger' });
+  } finally {
+    connectionChecking.value = false;
+  }
+}
 
 // ===== 访问凭证（服务 0.3 起除 health/version 外均要求 Bearer）=====
 const tokenInput = ref('');
@@ -232,7 +268,7 @@ function resetAll() {
     <!-- 服务连接状态：以下两个区块依赖本地服务，未连接时隐藏并显示提示 -->
     <template v-if="runtimeVersionState.status !== 'unknown'">
       <!-- Flatpak 平台 -->
-      <div class="card">
+      <div class="card fp-action-card">
       <div class="card-body">
         <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
           <AppIcon name="box" aria-hidden="true" />Flatpak 平台
@@ -251,20 +287,6 @@ function resetAll() {
             <span v-if="platform.package_manager" class="text-body-secondary small">
               包管理器：{{ platform.package_manager }}
             </span>
-            <button
-              v-if="platform.installed"
-              type="button"
-              class="btn btn-sm btn-primary ms-auto"
-              :disabled="platformBusy || !platform.package_manager"
-              @click="requestPlatformAction('update')"
-            >更新 Flatpak</button>
-            <button
-              v-else
-              type="button"
-              class="btn btn-sm btn-primary ms-auto"
-              :disabled="platformBusy || !platform.package_manager"
-              @click="requestPlatformAction('install')"
-            >安装 Flatpak</button>
           </div>
           <div v-if="platformBusy" class="progress mb-2" style="height: 6px;">
             <div
@@ -287,14 +309,28 @@ function resetAll() {
           <span class="fw-medium">当前状态</span>
           <span class="app-skeleton settings-skel-badge settings-skel-badge--platform" aria-hidden="true"></span>
           <span class="app-skeleton settings-skel-manager" aria-hidden="true"></span>
-          <span class="app-skeleton settings-skel-action ms-auto" aria-hidden="true"></span>
           <span class="visually-hidden">正在获取平台状态</span>
         </div>
+      </div>
+      <div v-if="platform || !platformError" class="fp-card-actions" role="group" aria-label="Flatpak 平台操作">
+        <button
+          v-if="platform"
+          type="button"
+          class="btn fp-card-action--success"
+          :disabled="platformBusy || !platform.package_manager"
+          @click="requestPlatformAction(platform.installed ? 'update' : 'install')"
+        >
+          <AppIcon :name="platform.installed ? 'arrow-up-circle' : 'download'" aria-hidden="true" />
+          <span>{{ platform.installed ? '更新 Flatpak' : '安装 Flatpak' }}</span>
+        </button>
+        <span v-else class="btn" aria-hidden="true">
+          <span class="app-skeleton settings-skel-action"></span>
+        </span>
       </div>
     </div>
 
     <!-- 运行时版本 -->
-    <div class="card">
+    <div class="card fp-action-card">
       <div class="card-body">
         <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
           <AppIcon name="shield-check" aria-hidden="true" />服务版本
@@ -315,19 +351,6 @@ function resetAll() {
           >{{ runtimeVersionState.version }}</span>
           <span v-else-if="runtimeVersionState.status === 'checking'" class="app-skeleton settings-skel-badge" aria-hidden="true"></span>
           <span v-else class="text-body-secondary">未知</span>
-          <button
-            type="button"
-            class="btn btn-sm btn-secondary ms-auto"
-            :disabled="runtimeVersionState.status === 'checking'"
-            @click="checkRuntimeVersion"
-          >
-            <span
-              v-if="runtimeVersionState.status === 'checking'"
-              class="spinner-border spinner-border-sm me-1"
-              aria-hidden="true"
-            ></span>
-            重新检测
-          </button>
         </div>
 
         <p v-if="runtimeVersionState.status === 'outdated'" class="small text-warning-emphasis mb-1">
@@ -357,10 +380,17 @@ function resetAll() {
           未连接 FlatpakCN 服务或无法识别版本号。
         </p>
       </div>
+      <div class="fp-card-actions" role="group" aria-label="服务版本操作">
+        <button type="button" class="btn" :disabled="runtimeVersionState.status === 'checking'" @click="checkRuntimeVersion">
+          <span v-if="runtimeVersionState.status === 'checking'" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+          <AppIcon v-else name="arrow-clockwise" aria-hidden="true" />
+          <span>重新检测</span>
+        </button>
+      </div>
     </div>
 
     <!-- 访问凭证 -->
-    <div :id="RUNTIME_CREDENTIALS_ID" class="card credential-card fp-focus" tabindex="-1">
+    <div :id="RUNTIME_CREDENTIALS_ID" class="card credential-card fp-focus fp-action-card" tabindex="-1">
       <div class="card-body">
         <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
           <AppIcon name="key" aria-hidden="true" />访问凭证
@@ -383,43 +413,34 @@ function resetAll() {
         </div>
 
         <label class="form-label" for="runtime-token">凭证 Token</label>
-        <div class="input-group">
-          <input
-            id="runtime-token"
-            v-model="tokenInput"
-            :type="tokenVisible ? 'text' : 'password'"
-            class="form-control font-monospace"
-            placeholder="粘贴服务凭证"
-            autocomplete="off"
-            spellcheck="false"
-            @keyup.enter="saveToken"
-          />
-          <button
-            type="button"
-            class="btn btn-outline-secondary"
-            :aria-label="tokenVisible ? '隐藏凭证' : '显示凭证'"
-            @click="tokenVisible = !tokenVisible"
-          >
-            <AppIcon :name="tokenVisible ? 'bi-eye-slash' : 'bi-eye'" />
-          </button>
-          <button
-            type="button"
-            class="btn btn-primary"
-            :disabled="tokenBusy || !tokenInput.trim()"
-            @click="saveToken"
-          >
-            <span v-if="tokenBusy" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-            保存并验证
-          </button>
-        </div>
+        <input
+          id="runtime-token"
+          v-model="tokenInput"
+          :type="tokenVisible ? 'text' : 'password'"
+          class="form-control font-monospace"
+          placeholder="粘贴服务凭证"
+          autocomplete="off"
+          spellcheck="false"
+          @keyup.enter="saveToken"
+        />
         <p v-if="tokenMessage" class="small mt-2 mb-0" :class="tokenError ? 'text-danger' : 'text-success'">
           {{ tokenMessage }}
         </p>
-        <div v-if="tokenSaved" class="d-flex justify-content-end mt-2">
-          <button type="button" class="btn btn-sm btn-outline-danger" @click="clearToken">
-            清除凭证
-          </button>
-        </div>
+      </div>
+      <div class="fp-card-actions" role="group" aria-label="访问凭证操作">
+        <button type="button" class="btn" aria-controls="runtime-token" @click="tokenVisible = !tokenVisible">
+          <AppIcon :name="tokenVisible ? 'eye-slash' : 'eye'" aria-hidden="true" />
+          <span>{{ tokenVisible ? '隐藏凭证' : '显示凭证' }}</span>
+        </button>
+        <button type="button" class="btn fp-card-action--success" :disabled="tokenBusy || !tokenInput.trim()" @click="saveToken">
+          <span v-if="tokenBusy" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+          <AppIcon v-else name="check2" aria-hidden="true" />
+          <span>保存并验证</span>
+        </button>
+        <button v-if="tokenSaved" type="button" class="btn fp-card-action--danger" @click="clearToken">
+          <AppIcon name="trash" aria-hidden="true" />
+          <span>清除凭证</span>
+        </button>
       </div>
     </div>
 
@@ -455,7 +476,7 @@ function resetAll() {
       </template>
     </AppModal>
     </template>
-    <p v-else class="card">
+    <p v-else class="card settings-offline">
       <span class="card-body d-flex align-items-center gap-2 text-body-secondary small mb-0">
         <AppIcon name="plug" aria-hidden="true" />
         未连接 FlatpakCN 服务，无法获取平台与服务版本状态。请检查服务是否已启动，或在下方「服务地址」中修改连接地址。
@@ -463,32 +484,31 @@ function resetAll() {
     </p>
 
     <!-- 外观设置 -->
-    <div class="card">
+    <div class="card fp-action-card">
       <div class="card-body">
         <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
           <AppIcon name="palette" aria-hidden="true" />外观
         </h2>
-        <p class="text-body-secondary small mb-3">选择应用的明暗模式</p>
-
-        <ul class="nav nav-pills theme-switch">
-          <li v-for="opt in themeOptions" :key="opt.value" class="nav-item">
-            <button
-              type="button"
-              class="nav-link d-flex align-items-center gap-2"
-              :class="{ active: config.theme === opt.value }"
-              :aria-pressed="config.theme === opt.value"
-              @click="onThemeChange(opt.value)"
-            >
-              <AppIcon :name="opt.icon" />
-              {{ opt.label }}
-            </button>
-          </li>
-        </ul>
+        <p class="text-body-secondary small mb-0">选择应用的明暗模式</p>
+      </div>
+      <div class="fp-card-actions" role="group" aria-label="外观模式">
+        <button
+          v-for="opt in themeOptions"
+          :key="opt.value"
+          type="button"
+          class="btn"
+          :class="{ active: config.theme === opt.value }"
+          :aria-pressed="config.theme === opt.value"
+          @click="onThemeChange(opt.value)"
+        >
+          <AppIcon :name="opt.icon" aria-hidden="true" />
+          <span>{{ opt.label }}</span>
+        </button>
       </div>
     </div>
 
     <!-- 服务地址设置 -->
-    <div class="card">
+    <div class="card fp-action-card">
       <div class="card-body">
         <h2 class="h6 fw-semibold mb-1 d-flex align-items-center gap-2">
           <AppIcon name="hdd-network" aria-hidden="true" />服务地址
@@ -500,26 +520,34 @@ function resetAll() {
           <span class="input-group-text"><AppIcon name="ethernet" aria-hidden="true" /></span>
           <input
             id="runtime-api-url"
-            v-model="runtimeApiUrl"
+            v-model.trim="runtimeApiUrl"
             type="url"
             class="form-control"
             placeholder="http://127.0.0.1:52013"
             autocomplete="off"
+            @keyup.enter="testRuntimeConnection"
           />
         </div>
+      </div>
+      <div class="fp-card-actions" role="group" aria-label="服务地址操作">
+        <button type="button" class="btn" :disabled="connectionChecking" @click="testRuntimeConnection">
+          <span v-if="connectionChecking" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+          <AppIcon v-else name="plug" aria-hidden="true" />
+          <span>{{ connectionChecking ? '检测中…' : '检测接口连通性' }}</span>
+        </button>
       </div>
     </div>
 
     <!-- 全局恢复默认 -->
-    <div class="settings-reset">
+    <div class="settings-reset fp-card-actions">
       <button
         type="button"
-        class="btn fp-focus"
-        :class="resetConfirm ? 'btn-danger' : 'btn-outline-danger'"
+        class="btn fp-card-action--danger"
+        :class="{ active: resetConfirm }"
         @click="resetAll"
       >
-        <AppIcon name="arrow-counterclockwise" class="me-1" aria-hidden="true" />
-        {{ resetConfirm ? '确认恢复默认？' : '恢复默认设置' }}
+        <AppIcon name="arrow-counterclockwise" aria-hidden="true" />
+        <span>{{ resetConfirm ? '确认恢复默认？' : '恢复默认设置' }}</span>
       </button>
     </div>
   </div>
@@ -577,35 +605,30 @@ function resetAll() {
 }
 
 .settings-skel-action {
-  width: 6.0625rem;
-  height: 1.9375rem;
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
+.credential-card,
+.settings-offline,
 .settings-reset {
   grid-column: 1 / -1;
-  display: flex;
-  justify-content: flex-end;
-  padding: var(--fp-space-3) var(--fp-space-4);
+}
+
+@media (min-width: 768px) {
+  .settings-reset {
+    justify-self: end;
+  }
 }
 
 @media (min-width: 900px) {
   .settings-wrap {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-
-  .settings-wrap > .card:has(+ .settings-reset):nth-child(odd) {
-    grid-column: 1 / -1;
-  }
 }
 
 .credential-card {
   scroll-margin-block-start: 1rem;
-}
-
-/* 外观切换：与首页/分类/管理页签保持同一套样式（Bootstrap 原生 nav-pills） */
-.theme-switch {
-  gap: 0.5rem;
-  flex-wrap: wrap;
 }
 
 .min-w-0 {

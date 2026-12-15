@@ -880,7 +880,7 @@ async function onRunClick() {
           </div>
 
           <div class="info-card__operations">
-            <div class="info-card__install">
+            <div class="fp-card-actions info-card__install">
               <span v-for="n in 2" :key="n" class="btn">
                 <span class="app-skeleton sk-action"></span>
               </span>
@@ -1090,21 +1090,21 @@ async function onRunClick() {
                 {{ item.installation === 'system' ? '系统级' : '用户级' }} · {{ item.origin }} · {{ item.branch }} · {{ item.arch }}
               </option>
             </select>
-            <div class="info-card__install">
+            <div class="fp-card-actions info-card__install">
               <button
                 type="button"
-                class="btn info-install-run"
+                class="btn fp-card-action--success"
                 title="启动"
                 aria-label="启动"
                 :disabled="taskState.running || !canTargetInstalled"
                 @click="onRunClick"
               >
                 <AppIcon name="play-fill" aria-hidden="true" />
-                <span class="info-install-label">启动</span>
+                <span>启动</span>
               </button>
               <button
                 type="button"
-                class="btn info-install-main is-uninstall"
+                class="btn fp-card-action--danger"
                 :title="installLabel"
                 :aria-label="installLabel"
                 :disabled="taskState.running || !canTargetInstalled"
@@ -1112,29 +1112,29 @@ async function onRunClick() {
               >
                 <span v-if="taskState.loading" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
                 <AppIcon name="trash" v-else aria-hidden="true" />
-                <span class="info-install-label">卸载</span>
+                <span>卸载</span>
               </button>
               <button
                 type="button"
-                class="btn info-install-cmd"
+                class="btn"
                 title="手动安装"
                 aria-label="手动安装"
                 @click="commandDialogOpen = true"
               >
                 <AppIcon name="terminal" aria-hidden="true" />
-                <span class="info-install-label">命令</span>
+                <span>命令</span>
               </button>
             </div>
           </template>
 
           <!-- 已连接但未安装：点击安装后在弹窗内选择安装源与范围 -->
           <template v-else-if="connectionOk">
-            <div class="info-card__install">
+            <div class="fp-card-actions info-card__install">
               <!-- 运行时版本 ≥ 0.3.0：一键安装 -->
               <template v-if="canStartInstall">
                 <button
                   type="button"
-                  class="btn info-install-main"
+                  class="btn fp-card-action--success"
                   :title="installLabel"
                   :aria-label="installLabel"
                   :disabled="taskState.running"
@@ -1142,46 +1142,46 @@ async function onRunClick() {
                 >
                   <span v-if="taskState.loading" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
                   <AppIcon name="download" v-else aria-hidden="true" />
-                  <span class="info-install-label">安装</span>
+                  <span>安装</span>
                 </button>
                 <button
                   type="button"
-                  class="btn info-install-cmd"
+                  class="btn"
                   title="手动安装"
                   aria-label="手动安装"
                   @click="commandDialogOpen = true"
                 >
                   <AppIcon name="terminal" aria-hidden="true" />
-                  <span class="info-install-label">命令</span>
+                  <span>命令</span>
                 </button>
               </template>
               <!-- 低版本运行时（< 0.3.0）：隐藏一键安装，仅手动安装 -->
               <button
                 v-else
                 type="button"
-                class="btn info-install-cmd"
+                class="btn"
                 title="手动安装"
                 aria-label="手动安装"
                 @click="commandDialogOpen = true"
               >
                 <AppIcon name="terminal" aria-hidden="true" />
-                <span class="info-install-label">命令</span>
+                <span>命令</span>
               </button>
             </div>
           </template>
 
           <!-- 离线：直接按钮，点击打开手动安装对话框 -->
-          <div v-else class="info-card__install">
+          <div v-else class="fp-card-actions info-card__install">
             <button
               type="button"
-              class="btn info-install-cmd"
+              class="btn"
               title="手动安装"
               aria-label="手动安装"
               :disabled="taskState.running"
               @click="onInstallClick"
             >
               <AppIcon name="terminal" aria-hidden="true" />
-              <span class="info-install-label">命令</span>
+              <span>命令</span>
             </button>
           </div>
 
@@ -1888,7 +1888,7 @@ async function onRunClick() {
 
   /* 右侧给两列操作条让出宽度，正文不被压住 */
   .info-card--app .card-body {
-    padding-right: calc(2.75rem + 8.25rem + clamp(1.125rem, 2.4vw, 1.875rem));
+    padding-right: calc(2.75rem + var(--fp-card-actions-width) + clamp(1.125rem, 2.4vw, 1.875rem));
   }
 
   .info-card--app .app-top-actions {
@@ -1914,27 +1914,12 @@ async function onRunClick() {
     border-top: 1px solid var(--fp-guide);
   }
 
-  /* 启动 / 卸载 / 命令：紧贴图标条左侧，纵向等分（3 个各 1/3，2 个各 1/2）；
-     带文字标签，PC 端宽度为纯图标列（2.75rem）的 3 倍 */
+  /* 启动 / 卸载 / 命令紧贴图标条左侧 */
   .info-card--app .info-card__install {
+    --fp-card-action-height: 0px;
     position: absolute;
     inset-block: 0;
     right: 2.75rem;
-    width: 8.25rem;
-    flex-direction: column;
-    flex-wrap: nowrap;
-    gap: 0;
-    border-left: 1px solid var(--fp-guide);
-  }
-
-  .info-card--app .info-card__install > .btn {
-    flex: 1 1 0;
-    width: 100%;
-    min-height: 0;
-  }
-
-  .info-card--app .info-card__install > .btn + .btn {
-    border-top: 1px solid var(--fp-guide);
   }
 }
 
@@ -1969,23 +1954,8 @@ async function onRunClick() {
 
   .info-card--app .info-card__install {
     align-self: stretch;
-    width: auto;
-    flex-wrap: nowrap;
-    gap: 0;
     /* 左右与底部抵消卡片内边距，按钮条贴合卡片左右及底部外框，避免出现双线 */
     margin: 0 calc(-1 * clamp(1.125rem, 2.4vw, 1.875rem)) calc(-1 * clamp(1.125rem, 2.4vw, 1.875rem));
-    border-top: 1px solid var(--fp-guide);
-  }
-
-  .info-card--app .info-card__install > .btn {
-    flex: 1 1 0;
-    min-height: 3.25rem;
-    border: 0;
-    border-radius: 0;
-  }
-
-  .info-card--app .info-card__install > .btn + .btn {
-    border-left: 1px solid var(--fp-guide);
   }
 }
 
@@ -1997,61 +1967,14 @@ async function onRunClick() {
   gap: var(--fp-space-2);
 }
 
-/* 安装操作组：PC 端保持按钮原样，允许换行 */
-.info-card__install {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-/* 卡片右侧 7 个图标按钮（收藏/应用集/分享 + 启动/安装·卸载/命令）统一为纯图标：
-   无背景无边框，悬停与按下给同一套底色反馈，只用图标颜色区分动作 */
-.info-card--app .info-card__install > .btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.2rem;
-  padding: 0.25rem 0.125rem;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  line-height: 1;
-}
-
-/* 安装操作按钮图标下方的文字标签，颜色与图标保持一致 */
-.info-install-label {
-  color: var(--fp-muted);
-  font-size: 0.75rem;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-.info-card--app .info-install-run .info-install-label,
-.info-card--app .info-install-main .info-install-label {
-  color: var(--fp-success);
-}
-
-.info-card--app .info-install-main.is-uninstall .info-install-label {
-  color: var(--fp-danger);
-}
-
-.info-card--app .app-top-actions .app-action-icon:hover,
-.info-card--app .app-top-actions .app-action-icon:focus-visible,
-.info-card--app .info-card__install > .btn:hover,
-.info-card--app .info-card__install > .btn:focus-visible {
-  background: var(--fp-tint);
-}
-
 /* 收藏 / 应用集 / 分享悬停时保持图标本色，只变底色，与安装按钮一致 */
 .info-card--app .app-top-actions .app-action-icon:hover,
 .info-card--app .app-top-actions .app-action-icon:focus-visible {
+  background: var(--fp-tint);
   color: var(--fp-ink);
 }
 
-.info-card--app .app-top-actions .app-action-icon:active,
-.info-card--app .info-card__install > .btn:active {
+.info-card--app .app-top-actions .app-action-icon:active {
   background: var(--fp-pressed);
 }
 
@@ -2059,18 +1982,6 @@ async function onRunClick() {
   font-size: 1.2rem;
   line-height: 1;
 }
-
-/* 带文字标签的安装操作按钮：图标略大于纯图标按钮 */
-.info-card--app .info-card__install > .btn .app-icon {
-  font-size: 1.65rem;
-  line-height: 1;
-}
-
-/* 启动 / 安装绿、卸载红、命令灰 */
-.info-card--app .info-install-run .app-icon { color: var(--fp-success); }
-.info-card--app .info-install-main .app-icon { color: var(--fp-success); }
-.info-card--app .info-install-main.is-uninstall .app-icon { color: var(--fp-danger); }
-.info-card--app .info-install-cmd .app-icon { color: var(--fp-muted); }
 
 .detail-app-icon {
   --store-icon-size: clamp(3.75rem, 7vw, 5.25rem);

@@ -113,6 +113,85 @@
   box-shadow: inset 0 1px 2px color-mix(in srgb, var(--fp-ink) 16%, transparent);
 }
 
+.fp-action-card > .card-body {
+  min-width: 0;
+}
+
+.fp-card-actions {
+  --fp-card-action-height: 3.25rem;
+  display: grid;
+  flex: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+.fp-card-actions > .btn {
+  --bs-btn-color: var(--fp-card-action-color, var(--fp-muted));
+  --bs-btn-hover-color: var(--bs-btn-color);
+  --bs-btn-active-color: var(--bs-btn-color);
+  --bs-btn-disabled-color: var(--bs-btn-color);
+  --bs-btn-hover-bg: var(--fp-tint);
+  --bs-btn-active-bg: var(--fp-pressed);
+  --bs-btn-disabled-bg: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  min-width: 0;
+  min-height: var(--fp-card-action-height);
+  padding: 0.25rem 0.125rem;
+  border: 0;
+  border-radius: 0;
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+.fp-card-actions > .btn:focus-visible {
+  outline: 2px solid var(--fp-accent);
+  outline-offset: -3px;
+}
+
+.fp-card-actions > .btn > .app-icon {
+  font-size: 1.65rem;
+  line-height: 1;
+}
+
+.fp-card-action--success {
+  --fp-card-action-color: var(--fp-success);
+}
+
+.fp-card-action--danger {
+  --fp-card-action-color: var(--fp-danger);
+}
+
+@media (min-width: 768px) {
+  .card.fp-action-card {
+    flex-direction: row;
+  }
+
+  .fp-card-actions {
+    grid-auto-flow: row;
+    grid-auto-rows: minmax(var(--fp-card-action-height), 1fr);
+    width: var(--fp-card-actions-width);
+    border-inline-start: 1px solid var(--fp-guide);
+  }
+
+  .fp-card-actions > .btn + .btn {
+    border-block-start: 1px solid var(--fp-guide);
+  }
+}
+
+@media (max-width: 767.98px) {
+  .fp-card-actions {
+    border-block-start: 1px solid var(--fp-guide);
+  }
+
+  .fp-card-actions > .btn + .btn {
+    border-inline-start: 1px solid var(--fp-guide);
+  }
+}
+
 /* One rule per shared edge. The outside lines run past each corner. */
 .fp-lattice {
   --fp-cell-line: var(--fp-border);

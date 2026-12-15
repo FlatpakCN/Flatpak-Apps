@@ -14,8 +14,8 @@ const kinds = {
 
 <template>
   <div class="list-skeleton" :class="`list-skeleton--${kind}`" aria-busy="true">
-    <div v-for="n in count" :key="n" class="card" aria-hidden="true">
-      <div class="card-body list-skeleton__body d-flex align-items-center gap-3">
+    <div v-for="n in count" :key="n" class="card fp-action-card" aria-hidden="true">
+      <div class="card-body d-flex align-items-center gap-3">
         <span v-if="selecting" class="app-skeleton list-skeleton__check"></span>
         <span v-if="kind !== 'remotes'" class="app-skeleton list-skeleton__icon"></span>
         <div class="list-skeleton__text">
@@ -33,9 +33,12 @@ const kinds = {
             <span v-for="badge in kinds[kind].badges" :key="badge" class="app-skeleton list-skeleton__badge"></span>
           </div>
         </div>
-        <div v-if="!selecting" class="list-skeleton__actions">
-          <span v-for="action in kinds[kind].actions" :key="action" class="app-skeleton list-skeleton__action"></span>
-        </div>
+      </div>
+      <div v-if="!selecting" class="fp-card-actions" :class="{ 'app-card-actions': kind === 'apps' }">
+        <span v-for="action in kinds[kind].actions" :key="action" class="btn">
+          <span class="app-skeleton list-skeleton__action-icon"></span>
+          <span class="app-skeleton list-skeleton__action-label"></span>
+        </span>
       </div>
     </div>
     <span class="visually-hidden" role="status">正在加载{{ kinds[kind].label }}</span>
@@ -68,8 +71,7 @@ const kinds = {
 .list-skeleton__name,
 .list-skeleton__id,
 .list-skeleton__summary,
-.list-skeleton__meta,
-.list-skeleton__actions {
+.list-skeleton__meta {
   display: flex;
   align-items: center;
   gap: 0.25rem;
@@ -118,14 +120,14 @@ const kinds = {
   width: 3.25rem;
 }
 
-.list-skeleton__actions {
-  flex: none;
+.list-skeleton__action-icon {
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
-.list-skeleton__action {
-  width: 4.25rem;
-  height: 2.25rem;
-  border-radius: var(--fp-control-radius);
+.list-skeleton__action-label {
+  width: 1.5rem;
+  height: 0.625rem;
 }
 
 .list-skeleton--remotes .list-skeleton__text {
@@ -141,20 +143,5 @@ const kinds = {
   width: 1.25rem;
   height: 1.25rem;
   border-radius: var(--fp-control-radius);
-}
-
-@media (max-width: 767.98px) {
-  .list-skeleton__body {
-    flex-wrap: wrap;
-  }
-
-  .list-skeleton__text {
-    flex-basis: 0%;
-  }
-
-  .list-skeleton__actions {
-    width: 100%;
-    justify-content: center;
-  }
 }
 </style>

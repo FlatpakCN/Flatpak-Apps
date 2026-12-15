@@ -77,12 +77,22 @@ async function runtimeFetch(path, options = {}) {
 // 系统信息
 // ===========================================================================
 
-/**
- * 健康检查
- */
-export async function fetchHealth() {
-  const body = await runtimeFetch('/api/health', { method: 'GET' });
-  return body;
+/** 健康接口是公开的，可以直接检测尚未配置凭证的地址。 */
+export async function fetchHealth({ base = getBase(), timeoutMs = 120000 } = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${base.replace(/\/+$/, '')}/api/health`, {
+      credentials: 'omit',
+      signal: controller.signal,
+    });
+    if (!res.ok) throw new Error(`健康检查返回 HTTP ${res.status}`);
+    const body = await res.json();
+    if (!body?.success) throw new Error('FlatpakCN 服务未通过健康检查');
+    return body.data ?? body;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
