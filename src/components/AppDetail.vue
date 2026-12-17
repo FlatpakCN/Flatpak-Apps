@@ -270,23 +270,13 @@ const installCommand = computed(() => {
   if (refUrl.value) return flatpakRefCommand(refUrl.value, selectedScope.value);
   return isFlatPark.value ? '' : `flatpak install flathub ${shellQuote(appId.value)}`;
 });
-const downloadCountText = computed(() => Number.isSafeInteger(app.value?.download_count)
-  ? app.value.download_count.toLocaleString('zh-CN')
-  : null);
-
-async function countDownload(action) {
-  const detail = app.value;
-  if (!detail?.id || !Number.isSafeInteger(detail.download_count)) return;
-  try {
-    const total = await recordAppDownload(detail.id, action);
-    if (app.value === detail && Number.isSafeInteger(total)) {
-      detail.download_count = Math.max(detail.download_count, total);
-    }
-  } catch { /* 统计失败不影响安装或复制 */ }
+function countDownload(action) {
+  const id = app.value?.id;
+  if (id) recordAppDownload(id, action).catch(() => { /* 统计失败不影响安装或复制 */ });
 }
 
 function onInstallCommandCopied(code) {
-  if (code === installCommand.value) void countDownload('copy_command');
+  if (code === installCommand.value) countDownload('copy_command');
 }
 
 const runCommand = computed(() => `flatpak run ${shellQuote(appId.value)}`);
@@ -731,7 +721,7 @@ async function onInstallClick() {
 
   // 未安装 → 打开安装弹窗，在弹窗内选择安装源（安装范围跟随源）
   openInstallDialog();
-  void countDownload('install');
+  countDownload('install');
 }
 
 /** 安装弹窗「开始安装」：系统级 + 非 root 服务先进入密码步骤，否则直接提交 */
@@ -1059,9 +1049,6 @@ async function onRunClick() {
               </span>
               <span v-if="app.is_mobile_friendly" class="badge detail-badge">
                 移动端友好
-              </span>
-              <span v-if="downloadCountText !== null" class="badge detail-badge" aria-live="polite">
-                <AppIcon name="download" class="me-1" aria-hidden="true" />下载量 {{ downloadCountText }}
               </span>
             </div>
             <!-- 标签：单行展示，放不下时在同一行末尾显示「展开更多」 -->
