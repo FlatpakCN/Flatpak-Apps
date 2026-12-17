@@ -427,12 +427,29 @@ async function fetchTasks(showSpinner = false) {
   }
 }
 
+function startTasksPoller() {
+  if (tasksPoller) return;
+  fetchTasks(true);
+  tasksPoller = setInterval(fetchTasks, 3000);
+}
+
+function stopTasksPoller() {
+  if (tasksPoller) {
+    clearInterval(tasksPoller);
+    tasksPoller = null;
+  }
+}
+
+watch(
+  [statusDialog, () => connectionStatus.value.ok],
+  ([open, ok]) => {
+    if (open && ok) startTasksPoller();
+    else stopTasksPoller();
+  },
+);
+
 function openStatusDialog() {
   statusDialog.value = true;
-  if (connectionStatus.value.ok) {
-    fetchTasks(true);
-    tasksPoller = setInterval(fetchTasks, 3000);
-  }
 }
 
 /** 清理已结束的任务（Completed / Failed / Cancelled），保留进行中任务 */
@@ -470,10 +487,7 @@ async function cancelTaskItem(task) {
 
 function closeStatusDialog() {
   statusDialog.value = false;
-  if (tasksPoller) {
-    clearInterval(tasksPoller);
-    tasksPoller = null;
-  }
+  stopTasksPoller();
   // 日志面板吸附在任务抽屉之上，抽屉关闭时跟随关闭并断开实时日志
   closeTerminal();
 }
@@ -830,32 +844,31 @@ onUnmounted(() => {
       </div>
     </nav>
 
-    <!-- 移动端浮动按钮（仅运行时已连接时显示）：
-         已登录点击弹出「任务 / 通知」菜单，未登录点击直达任务列表抽屉 -->
-    <div v-if="connectionStatus.ok" ref="fabWrap" class="d-md-none">
+    <!-- 移动端浮动按钮（右下角，与分页组件同款 lattice 样式且水平对齐，独立悬浮）：
+         已登录点击弹出「任务 / 通知」菜单，未登录点击直达任务侧边栏抽屉 -->
+    <div ref="fabWrap" class="d-md-none">
       <!-- 向上弹出菜单 -->
-      <div v-if="fabMenuOpen" class="fab-menu">
-        <button type="button" class="fab-action" @click="openMobileTask">
-          <span class="fab-action__label">任务</span>
-          <span class="fab-action__icon position-relative">
-            <AppIcon name="list-task" aria-hidden="true" />
-          </span>
+      <div v-if="fabMenuOpen" class="fab-menu fp-lattice">
+        <button type="button" class="fab-action fp-focus" @click="openMobileTask">
+          <AppIcon name="list-task" aria-hidden="true" />
+          <span>任务</span>
         </button>
-        <button type="button" class="fab-action" @click="openMobileNotif">
-          <span class="fab-action__label">通知</span>
+        <button type="button" class="fab-action fp-focus" @click="openMobileNotif">
           <span class="fab-action__icon position-relative">
             <AppIcon name="bell" aria-hidden="true" />
             <span v-if="unreadCount > 0" class="badge rounded-pill bg-danger fab-notif-badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
           </span>
+          <span>通知</span>
         </button>
       </div>
 
-      <!-- FAB 主按钮：已登录展开时 + 旋转为 ×，未登录时打开任务列表 -->
+      <!-- FAB 主按钮：已登录展开时 + 旋转为 ×，未登录时打开任务侧边栏 -->
       <button
         type="button"
-        class="btn rounded-circle shadow status-fab"
+        class="fp-lattice fp-focus status-fab"
         :class="{ 'is-open': fabMenuOpen }"
         :aria-label="authState.authenticated ? '快捷菜单' : '任务列表'"
+        :aria-expanded="authState.authenticated ? fabMenuOpen : undefined"
         @click="toggleFabMenu"
       >
         <AppIcon name="plus-lg" v-if="authState.authenticated" class="fab-icon" aria-hidden="true" />
@@ -1454,29 +1467,43 @@ onUnmounted(() => {
   line-height: 1;
 }
 
-/* 浮动多功能按钮（移动端，位于底部导航之上）：
-   点击弹出「任务 / 通知」菜单，展开时 + 旋转为 ×；连接状态在任务抽屉内查看 */
+/* 浮动多功能按钮（移动端，位于底部导航之上，与分页组件同款 lattice 样式且水平平行）：
+   已登录点击弹出「任务 / 通知」菜单，未登录直达任务侧边栏抽屉 */
 .status-fab {
   position: fixed;
-  right: 1rem;
+  right: var(--fp-gutter);
   bottom: calc(var(--app-bottom-nav-height) + 1rem);
-  z-index: 1040;
-  width: 3rem;
-  height: 3rem;
+  z-index: 1038;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0;
-  font-size: 1.25rem;
-  background: var(--fp-action);
-  border-color: var(--fp-action);
-  color: var(--fp-action-text);
+  min-width: 3rem;
+  min-height: 2.625rem;
+  padding: 0.4rem 0.875rem;
+  border: 0;
+  color: var(--fp-ink);
+  font-size: 0.875rem;
+  line-height: 1.35;
+  --fp-cell-line: var(--fp-rule);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--fp-ink) 18%, transparent);
+  transition: background-color var(--fp-motion);
+  -webkit-tap-highlight-color: transparent;
 }
-.status-fab:hover {
-  background: var(--fp-action);
-  border-color: var(--fp-action);
-  color: var(--fp-action-text);
-  filter: brightness(1.08);
+.status-fab .app-icon {
+  color: var(--fp-accent);
+  font-size: 1rem;
+}
+@media (hover: hover) {
+  .status-fab:hover {
+    background: var(--fp-tint);
+  }
+}
+.status-fab:active,
+.status-fab.is-open {
+  background: var(--fp-tint);
+}
+.status-fab:focus-visible {
+  outline-offset: -2px;
 }
 .status-fab .fab-icon {
   transition: transform 0.2s ease;
@@ -1485,40 +1512,63 @@ onUnmounted(() => {
   transform: rotate(135deg);
 }
 
-/* FAB 向上弹出菜单：白色胶囊按钮（文字 + 图标） */
+/* FAB 向上弹出菜单：同款 lattice 竖向菜单，与主按钮独立 */
 .fab-menu {
   position: fixed;
-  right: 1rem;
-  bottom: calc(var(--app-bottom-nav-height) + 1rem + 3.75rem);
+  right: var(--fp-gutter);
+  bottom: calc(var(--app-bottom-nav-height) + 1rem + 2.625rem + 2 * var(--fp-overhang) + 0.5rem);
+  z-index: 1038;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 0.6rem;
-  z-index: 1040;
+  width: max-content;
+  --fp-cell-line: var(--fp-rule);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--fp-ink) 18%, transparent);
+  animation: fabMenuIn 0.15s ease;
 }
 
 .fab-action {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 0.45rem;
-  padding: 0.45rem 0.9rem;
-  border: none;
-  border-radius: 2rem;
-  background: var(--bs-body-bg);
-  color: var(--bs-body-color);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
-  font-size: 0.9rem;
-  animation: fabMenuIn 0.15s ease;
+  justify-content: flex-start;
+  gap: var(--fp-space-2);
+  min-height: 2.625rem;
+  padding: 0.4rem 0.875rem;
+  border: 0;
+  background: transparent;
+  color: var(--fp-ink);
+  font-size: 0.875rem;
+  line-height: 1.35;
+  white-space: nowrap;
+  transition: background-color var(--fp-motion);
+  -webkit-tap-highlight-color: transparent;
+}
+.fab-action + .fab-action {
+  border-top: 1px solid var(--fp-guide);
+}
+.fab-action .app-icon {
+  color: var(--fp-accent);
+  font-size: 1rem;
+}
+@media (hover: hover) {
+  .fab-action:hover {
+    background: var(--fp-tint);
+  }
+}
+.fab-action:active {
+  background: var(--fp-tint);
+}
+.fab-action:focus-visible {
+  outline-offset: -2px;
 }
 .fab-action__icon {
-  font-size: 1rem;
-  line-height: 1;
   display: inline-flex;
+  align-items: center;
+  line-height: 1;
 }
 .fab-action__icon .badge {
   position: absolute;
-  top: -0.5rem;
-  right: -0.7rem;
+  top: -0.45rem;
+  right: -0.55rem;
   font-size: 0.6rem;
   padding: 0.15rem 0.3rem;
   line-height: 1.2;
