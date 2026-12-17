@@ -43,7 +43,7 @@ async function fetchWithCatalog(api, path, request, catalog) {
 
 /**
  * 基础 fetch 封装，自动拼接 /api/v2 前缀
- * 公开只读接口不发送会话 Cookie。
+ * 公开接口不发送会话 Cookie。
  * @param {string} path  - 以 / 开头的路径（如 /appstream）
  * @param {object} [options] - fetch 选项
  * @returns {Promise<any>}  JSON 响应 body
@@ -140,6 +140,16 @@ export async function fetchAppstream(appId, locale = 'en', { countView = true, b
     throw err;
   }
   return body.data ?? null;
+}
+
+export async function recordAppDownload(appId, action) {
+  const body = await apiFetch(`/appstream/${encodeURIComponent(appId)}/downloads`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action }),
+    keepalive: true,
+  });
+  return unwrap(body, 'data.download_count');
 }
 
 const SUMMARY_BATCH_SIZE = 25;

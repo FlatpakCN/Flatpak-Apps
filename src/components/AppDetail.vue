@@ -8,7 +8,7 @@ import { resolveUrl } from '../services/config.js';
 import { fetchHealth, fetchAllRemotes, fetchVersion, runApp, verifyElevation } from '../services/runtimeApi.js';
 import { flatpakRefUrl, flatpakRefCommand, installedKey, installedRef, shellQuote } from '../services/appInstall.js';
 import { rankInstallSources, isFedoraRemote, isFlathubRemote } from '../services/flathubSource.js';
-import { fetchCollection, fetchSearch, fetchAppCollectionsForApp, fetchRankedApps } from '../services/api.js';
+import { fetchCollection, fetchSearch, fetchAppCollectionsForApp, fetchRankedApps, recordAppDownload } from '../services/api.js';
 import { isAppFavorite, toggleAppFavorite } from '../services/userFavorites.js';
 import QRCode from 'qrcode';
 import { authState, signIn } from '../services/jumbotron.js';
@@ -270,6 +270,25 @@ const installCommand = computed(() => {
   if (refUrl.value) return flatpakRefCommand(refUrl.value, selectedScope.value);
   return isFlatPark.value ? '' : `flatpak install flathub ${shellQuote(appId.value)}`;
 });
+const downloadCountText = computed(() => Number.isSafeInteger(app.value?.download_count)
+  ? app.value.download_count.toLocaleString('zh-CN')
+  : null);
+
+async function countDownload(action) {
+  const detail = app.value;
+  if (!detail?.id || !Number.isSafeInteger(detail.download_count)) return;
+  try {
+    const total = await recordAppDownload(detail.id, action);
+    if (app.value === detail && Number.isSafeInteger(total)) {
+      detail.download_count = Math.max(detail.download_count, total);
+    }
+  } catch { /* 统计失败不影响安装或复制 */ }
+}
+
+function onInstallCommandCopied(code) {
+  if (code === installCommand.value) void countDownload('copy_command');
+}
+
 const runCommand = computed(() => `flatpak run ${shellQuote(appId.value)}`);
 /** 手动安装命令固定使用 remote 名称 flathub，这里展示它当前指向的地址 */
 const primaryFlathubUrl = computed(() => remoteOptions.value.find(isFlathubRemote)?.url || '');
@@ -712,6 +731,7 @@ async function onInstallClick() {
 
   // 未安装 → 打开安装弹窗，在弹窗内选择安装源（安装范围跟随源）
   openInstallDialog();
+  void countDownload('install');
 }
 
 /** 安装弹窗「开始安装」：系统级 + 非 root 服务先进入密码步骤，否则直接提交 */
@@ -1039,6 +1059,9 @@ async function onRunClick() {
               </span>
               <span v-if="app.is_mobile_friendly" class="badge detail-badge">
                 移动端友好
+              </span>
+              <span v-if="downloadCountText !== null" class="badge detail-badge" aria-live="polite">
+                <AppIcon name="download" class="me-1" aria-hidden="true" />下载量 {{ downloadCountText }}
               </span>
             </div>
             <!-- 标签：单行展示，放不下时在同一行末尾显示「展开更多」 -->
@@ -1556,7 +1579,7 @@ async function onRunClick() {
       <div class="d-flex flex-column gap-3">
         <div v-if="installCommand">
           <label class="form-label">安装</label>
-          <CodeInput :code="installCommand" label="安装命令" />
+          <CodeInput :code="installCommand" label="安装命令" @copied="onInstallCommandCopied" />
           <a v-if="refUrl" :href="refUrl" class="small d-inline-block mt-1" target="_blank" rel="noopener noreferrer">下载 .flatpakref</a>
           <p v-else-if="primaryFlathubUrl" class="small text-body-secondary font-monospace text-break mt-1 mb-0">
             当前 flathub 源：{{ primaryFlathubUrl }}

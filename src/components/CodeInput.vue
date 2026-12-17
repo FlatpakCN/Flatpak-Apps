@@ -15,6 +15,7 @@ const props = defineProps({
   /** 无障碍标签（可见的 label 由调用方提供时可不传） */
   label: { type: String, default: '' },
 });
+const emit = defineEmits(['copied']);
 
 const codeEl = ref(null);
 const copied = ref(false);
@@ -93,24 +94,32 @@ function selectAll() {
 }
 
 async function copyCode() {
+  const code = props.code;
   try {
-    await navigator.clipboard.writeText(props.code);
+    await navigator.clipboard.writeText(code);
   } catch {
     // 剪贴板不可用（非安全上下文等）时退化为选中，让用户手动复制
     selectAll();
     return;
   }
 
+  emit('copied', code);
   copied.value = true;
   clearTimeout(timer);
   timer = setTimeout(() => {
     copied.value = false;
   }, 2000);
 }
+
+function onNativeCopy(event) {
+  if (!event.defaultPrevented && window.getSelection()?.toString() === props.code) {
+    emit('copied', props.code);
+  }
+}
 </script>
 
 <template>
-  <div class="input-group code-input-group">
+  <div class="input-group code-input-group" @copy="onNativeCopy">
     <pre
       ref="codeEl"
       class="code-input"
