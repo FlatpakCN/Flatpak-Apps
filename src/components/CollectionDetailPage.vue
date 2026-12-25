@@ -25,6 +25,7 @@ import {
 } from '../services/api.js';
 import { isCollectionFavorite, toggleCollectionFavorite } from '../services/userFavorites.js';
 import { firstCategoryLabel } from '../services/categories.js';
+import { setPageMeta } from '../services/meta.js';
 import AppIcon from './AppIcon.vue';
 
 const route = useRoute();
@@ -51,7 +52,12 @@ async function load() {
     apps.value = data.list || [];
     isFav.value = !!data.isFavorited;
     if (info.value?.name) {
-      document.title = `${info.value.name} - 应用集 - Flatpak Apps - Linux应用商店`;
+      setPageMeta({
+        title: `${info.value.name} - 应用集 - Flatpak Apps - Linux应用商店`,
+        description: `Flatpak 应用集「${info.value.name}」：共 ${apps.value.length} 款应用，由用户整理分享。`,
+        path: `/collections/${collectionId.value}`,
+        noindex: true,
+      });
     }
   } catch (e) {
     loadError.value = e.message || '应用集不存在或已被删除';
@@ -99,7 +105,12 @@ async function onSaveEdit() {
     info.value.name = updated.name;
     info.value.description = updated.description || '';
     editOpen.value = false;
-    document.title = `${updated.name} - 应用集 - Flatpak Apps - Linux应用商店`;
+    setPageMeta({
+      title: `${updated.name} - 应用集 - Flatpak Apps - Linux应用商店`,
+      description: `Flatpak 应用集「${updated.name}」：共 ${apps.value.length} 款应用，由用户整理分享。`,
+      path: `/collections/${collectionId.value}`,
+      noindex: true,
+    });
     snackbar({ message: '已保存', placement: 'bottom' });
   } catch (e) {
     snackbar({ message: e.message || '保存失败', placement: 'bottom' });

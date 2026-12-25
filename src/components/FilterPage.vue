@@ -8,6 +8,7 @@ import { fetchCategories } from '../services/api.js';
 import { fetchCatalogPage } from '../services/catalog.js';
 import config from '../services/config.js';
 import { CATALOG_TAGS, CATEGORY_ICONS, CATEGORY_NAMES, SUBCATEGORIES } from '../services/categories.js';
+import { setPageMeta } from '../services/meta.js';
 import AppIcon from './AppIcon.vue';
 
 defineOptions({ name: 'FilterPage' });
@@ -132,11 +133,17 @@ watch(requestKey, (key) => {
   }
 }, { immediate: true });
 
-watch([category, tag, page], () => {
+watch([category, tag, page, () => catalog.value.total], () => {
   if (route.name !== 'filter') return;
   const pageSuffix = page.value > 1 ? ` - 第 ${page.value} 页` : '';
   const title = tag.value ? `「${tag.value}」标签` : categoryName.value;
-  document.title = `${title}${pageSuffix} - Flatpak Apps - Linux 应用商店`;
+  const descBase = tag.value ? `Flatpak「${tag.value}」标签下的应用列表` : `${categoryName.value} 分类下的 Flatpak 应用列表`;
+  const count = catalog.value.total ? `，共 ${catalog.value.total} 款` : '';
+  setPageMeta({
+    title: `${title}${pageSuffix} - Flatpak Apps - Linux 应用商店`,
+    description: `${descBase}${count}，可在 Flatpak Apps 中查看详情并安装。`,
+    path: `/filter/${category.value}`,
+  });
 }, { immediate: true, flush: 'post' });
 
 function revealActiveCategory() {

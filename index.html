@@ -9,9 +9,21 @@
     <title>Flatpak Apps - Linux应用商店</title>
     <meta name="description" content="Flatpak Apps - Linux 应用商店，浏览和搜索 Flatpak 应用">
     <meta name="keywords" content="Flatpak,Linux,Flatpak Apps,应用商店">
-    <meta property="og:title" content="Flatpak Apps - Linux 应用商店">
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://apps.flatpak.cn/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Flatpak Apps - Linux应用商店" />
+    <meta property="og:url" content="https://apps.flatpak.cn/" />
+    <meta property="og:image" content="https://apps.flatpak.cn/favicon.svg" />
+    <meta property="og:title" content="Flatpak Apps - Linux应用商店">
     <meta property="og:description" content="Flatpak Apps - Linux 应用商店，浏览和搜索 Flatpak 应用">
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Flatpak Apps - Linux应用商店">
+    <meta name="twitter:description" content="Flatpak Apps - Linux 应用商店，浏览和搜索 Flatpak 应用">
+    <meta name="twitter:image" content="https://apps.flatpak.cn/favicon.svg" />
     <meta name="color-scheme" content="light dark">
+    <!-- 首页结构化数据；运行时与构建期预渲染会按页面覆盖/移除（与 services/meta.js 的 id 保持一致） -->
+    <script type="application/ld+json" id="page-jsonld">{"@context":"https://schema.org","@type":"WebSite","name":"Flatpak Apps - Linux应用商店","url":"https://apps.flatpak.cn/","inLanguage":"zh-CN","potentialAction":{"@type":"SearchAction","target":"https://apps.flatpak.cn/search?keyword={search_term_string}","query-input":"required name=search_term_string"}}</script>
     <meta name="baidu-site-verification" content="codeva-DhlzPiO77e" />
     <script>
       // 首屏前确定明暗模式，避免闪烁（与 services/theme.js 的 resolveTheme 保持一致）
@@ -58,9 +70,19 @@
         });
       }
     </script>
-    <!-- Google AdSense：异步加载广告库，不阻塞首屏渲染 -->
-    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2635924624816790"
-      crossorigin="anonymous"></script>
+    <script>
+      // Google AdSense：延迟到 load 之后再注入，避免大陆网络访问 pagead2 拖慢首屏资源与 load 事件
+      // （51.la SDK 也在 load 后加载，AdSense 提前挂起会连带推迟统计初始化）
+      window.addEventListener('load', function () {
+        setTimeout(function () {
+          var s = document.createElement('script');
+          s.async = true;
+          s.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2635924624816790';
+          s.crossOrigin = 'anonymous';
+          document.head.appendChild(s);
+        }, 0);
+      });
+    </script>
   </head>
   <body>
     <div id="app"></div>

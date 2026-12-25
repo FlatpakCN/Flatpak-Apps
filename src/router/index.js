@@ -3,6 +3,20 @@ import { createRouter, createWebHistory } from 'vue-router';
 import BrowsePage from '../components/BrowsePage.vue';
 import { refreshAuth } from '../services/jumbotron.js';
 import { createScrollMemory } from '../services/scrollMemory.js';
+import { setPageMeta, SITE_NAME, SITE_ORIGIN } from '../services/meta.js';
+
+const HOME_JSONLD = {
+  '@context': 'https://schema.org',
+  '@type': 'WebSite',
+  name: SITE_NAME,
+  url: `${SITE_ORIGIN}/`,
+  inLanguage: 'zh-CN',
+  potentialAction: {
+    '@type': 'SearchAction',
+    target: `${SITE_ORIGIN}/search?keyword={search_term_string}`,
+    'query-input': 'required name=search_term_string',
+  },
+};
 
 const FilterPage = () => import('../components/FilterPage.vue');
 const SearchPage = () => import('../components/SearchPage.vue');
@@ -15,7 +29,11 @@ const routes = [
     path: '/',
     name: 'browse',
     component: BrowsePage,
-    meta: { title: '首页' },
+    meta: {
+      title: 'Flatpak Apps - Linux 应用商店 - 浏览与安装 Linux 应用',
+      fullTitle: true,
+      description: 'Flatpak Apps 是 Flatpak 中文社区的应用商店：按分类浏览、搜索 Linux 桌面应用，查看应用详情、截图与版本更新，并一键安装。',
+    },
   },
   {
     path: '/filter',
@@ -26,34 +44,38 @@ const routes = [
     path: '/filter/:category',
     name: 'filter',
     component: FilterPage,
-    meta: { title: '分类', resultsId: 'category-results-title' },
+    meta: {
+      title: '分类',
+      resultsId: 'category-results-title',
+      description: '按分类浏览 Flatpak 应用：游戏、图形、影音、开发、办公、系统工具等，支持按热门、最新上架、最近更新排序。',
+    },
   },
   {
     path: '/search',
     name: 'search',
     component: SearchPage,
-    meta: { title: '搜索', resultsId: 'search-results-title' },
+    meta: { title: '搜索', resultsId: 'search-results-title', description: '搜索 Flatpak 应用。', noindex: true },
   },
   {
     // 我的页面（用户信息 + 收藏[应用/应用集] + 我的应用集，tabs 结构）
     path: '/me',
     name: 'me',
     component: () => import('../components/MyPage.vue'),
-    meta: { title: '我的' },
+    meta: { title: '我的', noindex: true },
   },
   {
     // 应用集列表页（/collections，与详情页 /collections/:id 统一路径族）
     path: '/collections',
     name: 'collections',
     component: () => import('../components/AppSetsPage.vue'),
-    meta: { title: '应用集' },
+    meta: { title: '应用集', description: 'Flatpak 应用集：由用户整理和分享的应用合集，一键查看并安装成套应用。' },
   },
   {
     // 应用集详情页（按 id 路由；开放查看，可收藏别人的应用集）
     path: '/collections/:id',
     name: 'user-collection',
     component: () => import('../components/CollectionDetailPage.vue'),
-    meta: { title: '应用集' },
+    meta: { title: '应用集', noindex: true },
   },
   {
     // 旧收藏页链接兼容：收藏功能已并入「我的」页面
@@ -68,7 +90,7 @@ const routes = [
     path: '/manage/:tab',
     name: 'manage',
     component: ManagePage,
-    meta: { title: '管理' },
+    meta: { title: '管理', noindex: true },
   },
   {
     path: '/app/:appId',
@@ -81,7 +103,7 @@ const routes = [
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: NotFoundPage,
-    meta: { title: '页面不存在' },
+    meta: { title: '页面不存在', noindex: true },
   },
 ];
 
@@ -109,9 +131,18 @@ router.afterEach((to, from, failure) => {
   if (failure) return;
   routeScroll.finishNavigation();
 
-  // AppDetail 等页面会用加载到的内容更新标题。
-  const title = to.meta.title || '';
-  document.title = title ? `${title} - Flatpak Apps - Linux应用商店` : 'Flatpak Apps - Linux应用商店';
+  // 页面默认 meta；AppDetail / FilterPage / CollectionDetailPage 加载数据后会再覆盖
+  const m = to.meta || {};
+  const title = m.fullTitle
+    ? m.title
+    : (m.title ? `${m.title} - Flatpak Apps - Linux应用商店` : 'Flatpak Apps - Linux应用商店');
+  setPageMeta({
+    title,
+    description: m.description,
+    path: to.path,
+    noindex: !!m.noindex,
+    jsonLd: to.name === 'browse' ? HOME_JSONLD : null,
+  });
 
   // 切换页面时静默刷新登录态，同步账户中心的修改。
   if (to.path !== from.path) refreshAuth();

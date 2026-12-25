@@ -10,6 +10,7 @@ import { flatpakRefUrl, flatpakRefCommand, installedKey, installedRef, shellQuot
 import { rankInstallSources, isFedoraRemote, isFlathubRemote } from '../services/flathubSource.js';
 import { fetchCollection, fetchSearch, fetchAppCollectionsForApp, fetchRankedApps, recordAppDownload } from '../services/api.js';
 import { isAppFavorite, toggleAppFavorite } from '../services/userFavorites.js';
+import { setPageMeta, stripHtml, truncate } from '../services/meta.js';
 import QRCode from 'qrcode';
 import { authState, signIn } from '../services/jumbotron.js';
 import {
@@ -302,6 +303,25 @@ const showSkeleton = computed(
 // 一键安装运行时的命令（未连接运行时时展示）
 const runtimeInstallCommand = RUNTIME_INSTALL_COMMAND;
 
+/** 构建 SoftwareApplication 结构化数据（与 scripts/generate-static.mjs 预渲染口径保持一致） */
+function buildAppJsonLd(appData) {
+  const data = {
+    '@context': 'https://schema.org',
+    '@type': 'SoftwareApplication',
+    name: appData.name || appData.id || appId.value,
+    operatingSystem: 'Linux',
+    applicationCategory: (Array.isArray(appData.categories) && appData.categories[0]) || 'Utilities',
+    url: `https://apps.flatpak.cn/app/${appId.value}`,
+  };
+  if (appData.summary) data.description = appData.summary;
+  if (appData.icon) data.image = appData.icon;
+  if (appData.developer_name) data.author = { '@type': 'Organization', name: appData.developer_name };
+  const latest = Array.isArray(appData.releases) && appData.releases[0];
+  if (latest && latest.version) data.softwareVersion = latest.version;
+  if (appData.is_free_license !== false) data.offers = { '@type': 'Offer', price: '0', priceCurrency: 'USD' };
+  return data;
+}
+
 async function loadApp() {
   // 离开详情页时 vue-router 会先更新路由再卸载组件，watch 以 undefined 触发一次；
   // 不拦截会请求 /appstream/undefined 并污染访问统计
@@ -312,14 +332,25 @@ async function loadApp() {
   // 默认展开第一个有更新说明的版本
   openRelease.value = releases.value.findIndex((r) => r.hasContent);
   if (!error.value && app.value) {
-    // 设置页面标题：应用名称 + 摘要
+    // 设置页面标题 / 描述 / JSON-LD：应用名称 + 摘要
     const appTitle = app.value.name || '';
     const appSummary = app.value.summary || '';
     if (appTitle) {
-      document.title = `${appTitle}${appSummary ? ` - ${appSummary}` : ''} - Flatpak Apps - Linux应用商店`;
+      const description = truncate([appSummary, stripHtml(app.value.description || '')].filter(Boolean).join('。'), 150);
+      setPageMeta({
+        title: `${appTitle}${appSummary ? ` - ${appSummary}` : ''} - Flatpak Apps - Linux应用商店`,
+        description: description || undefined,
+        path: `/app/${appId.value}`,
+        image: app.value.icon || undefined,
+        jsonLd: buildAppJsonLd(app.value),
+      });
     }
   } else if (error.value) {
-    document.title = `${isNotFound.value ? '应用未找到' : '加载失败'} - Flatpak Apps - Linux应用商店`;
+    setPageMeta({
+      title: `${isNotFound.value ? '应用未找到' : '加载失败'} - Flatpak Apps - Linux应用商店`,
+      path: `/app/${appId.value}`,
+      noindex: true,
+    });
   }
 
   // 检查运行时连接和安装状态
