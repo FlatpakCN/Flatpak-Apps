@@ -87,3 +87,7 @@ sudo cat /var/lib/flatpakcn/token
 ## 部署
 
 由 CNB 流水线（`.cnb.yml`）自动构建并部署到腾讯云 EdgeOne Pages（`flathub-website`），SPA 路由回退与静态资源缓存由 `edgeone.json` 配置。
+
+## 许可
+
+[MITNC-1.0（MIT + NO CLAUDE License）](./LICENSE)
