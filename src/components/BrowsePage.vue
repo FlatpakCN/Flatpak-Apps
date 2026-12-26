@@ -2,7 +2,6 @@
 import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppSetCard from './AppSetCard.vue';
-import AppSetIcon from './AppSetIcon.vue';
 import CatalogGrid from './CatalogGrid.vue';
 import CatalogSegments from './CatalogSegments.vue';
 import DailyPickCard from './DailyPickCard.vue';
@@ -316,33 +315,16 @@ onUnmounted(() => {
 
         <div class="editor-side">
           <DailyPickCard v-if="dailyLoading || dailyPick" :pick="dailyPick" :loading="dailyLoading" />
-          <div v-if="collectionsLoading" class="editor-topic" aria-busy="true">
+          <RouterLink class="editor-topic fp-focus" to="/collections">
             <div class="editor-topic__copy">
               <span class="editor-label">专题应用集</span>
-              <h3><span class="app-skeleton editor-skeleton editor-skeleton--topic-name" aria-hidden="true"></span></h3>
-              <p><span class="app-skeleton editor-skeleton editor-skeleton--summary" aria-hidden="true"></span></p>
-            </div>
-            <span class="app-skeleton editor-topic__icon" aria-hidden="true"></span>
-            <span class="app-skeleton editor-topic__arrow editor-skeleton--key" aria-hidden="true"></span>
-            <span class="visually-hidden" role="status">正在加载专题应用集</span>
-          </div>
-          <RouterLink
-            v-else
-            class="editor-topic fp-focus"
-            :to="collections[0] ? { name: 'user-collection', params: { id: collections[0].id } } : '/collections'"
-          >
-            <div class="editor-topic__copy">
-              <span class="editor-label">专题应用集</span>
-              <h3 class="line-clamp-1">{{ collections[0]?.name || '浏览应用集' }}</h3>
-              <p v-if="collections[0]" class="line-clamp-1">
-                {{ collections[0].description || `${collections[0].appCount} 个应用` }}
-              </p>
+              <h3 class="line-clamp-1">浏览应用集</h3>
+              <p class="line-clamp-1">发现用户整理分享的应用集</p>
             </div>
             <span class="editor-topic__icon">
-              <AppSetIcon v-if="collections[0]" :icons="collections[0].icons || []" />
-              <AppIcon name="collection" v-else aria-hidden="true" />
+              <AppIcon name="collection" aria-hidden="true" />
             </span>
-            <AppIcon name="arrow-up-right" class="editor-topic__arrow" aria-hidden="true" />
+            <AppIcon name="arrow-right" class="editor-topic__arrow" aria-hidden="true" />
           </RouterLink>
         </div>
       </div>
@@ -716,11 +698,6 @@ a.editor-lead:hover,
 .editor-skeleton--name {
   width: min(85%, 9rem);
   height: 1.75rem;
-}
-
-.editor-skeleton--topic-name {
-  width: min(80%, 6rem);
-  height: 0.875rem;
 }
 
 .editor-skeleton--summary {

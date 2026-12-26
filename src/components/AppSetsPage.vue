@@ -40,7 +40,7 @@ watch(sort, load, { immediate: true });
     <header class="fp-page-head">
       <div>
         <h1>应用集</h1>
-        <p>浏览社区按使用场景整理的应用清单。</p>
+        <p>浏览用户整理分享的应用集。</p>
       </div>
       <CatalogSegments :items="sortOptions" :selected="sort" label="应用集排序" />
     </header>
