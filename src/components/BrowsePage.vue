@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppSetCard from './AppSetCard.vue';
 import AppSetIcon from './AppSetIcon.vue';
@@ -116,9 +116,37 @@ const featureShot = computed(() => {
   return screenshotCandidates(shot, 540).find(size => !failedShots.value.has(size.src))?.src || '';
 });
 
-function changeFeature(step) {
+const FEATURE_AUTOPLAY_INTERVAL = 5000;
+let featureTimer = null;
+let isPageActive = true;
+
+function advanceFeature(step) {
+  if (weekly.value.length <= 1) return;
   featureIndex.value = (featureIndex.value + step + weekly.value.length) % weekly.value.length;
 }
+
+function stopFeatureAutoplay() {
+  clearInterval(featureTimer);
+  featureTimer = null;
+}
+
+function startFeatureAutoplay() {
+  stopFeatureAutoplay();
+  if (!isPageActive || weekly.value.length <= 1) return;
+  featureTimer = setInterval(() => {
+    if (document.visibilityState === 'visible') advanceFeature(1);
+  }, FEATURE_AUTOPLAY_INTERVAL);
+}
+
+function changeFeature(step) {
+  advanceFeature(step);
+  startFeatureAutoplay();
+}
+
+watch(() => weekly.value.length, () => {
+  if (featureIndex.value >= weekly.value.length) featureIndex.value = 0;
+  startFeatureAutoplay();
+});
 
 const dailyPick = ref(null);
 const dailyLoading = ref(true);
@@ -142,6 +170,7 @@ async function loadRecommendations() {
 }
 
 onMounted(() => {
+  isPageActive = true;
   fetchAppOfTheWeek()
     .then(list => { weekly.value = list.filter(appId); })
     .catch(() => { weekly.value = []; })
@@ -155,6 +184,21 @@ onMounted(() => {
     .catch(() => { collections.value = []; })
     .finally(() => { collectionsLoading.value = false; });
   loadRecommendations();
+});
+
+onActivated(() => {
+  isPageActive = true;
+  startFeatureAutoplay();
+});
+
+onDeactivated(() => {
+  isPageActive = false;
+  stopFeatureAutoplay();
+});
+
+onUnmounted(() => {
+  isPageActive = false;
+  stopFeatureAutoplay();
 });
 </script>
 
