@@ -5,26 +5,6 @@
       "destination": "/app-pages/:appId/index.html"
     },
     {
-      "source": "/__probe/r1/:id",
-      "destination": "/__probe/files/:id"
-    },
-    {
-      "source": "/__probe/r2/:id",
-      "destination": "/__probe/files/:id.txt"
-    },
-    {
-      "source": "/__probe/r3/:id",
-      "destination": "/__probe/files/:id.html"
-    },
-    {
-      "source": "/__probe/r4/:id",
-      "destination": "/__probe/files/:id/index.html"
-    },
-    {
-      "source": "/__probe/r5/:id",
-      "destination": "/__probe/files/:id/page"
-    },
-    {
       "source": "/*",
       "destination": "/index.html"
     }

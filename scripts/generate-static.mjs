@@ -4,10 +4,10 @@
  *   1. 预渲染首页、应用详情页 dist/app-pages/<appId>/index.html 与分类页 dist/filter/<category>/index.html
  *      —— 原始 HTML 带 title / description / canonical / og / JSON-LD 与可见内容，
  *         解决纯 CSR 站点搜索引擎抓不到 /app/* 内容的问题；用户访问时 Vue 挂载会接管。
- *      —— 应用页不放在 dist/app/ 下：EdgeOne 不对带点号的路径段做目录索引，/app/<appId> 只能靠
- *         edgeone.json 重写；而应用页位于 app/ 目录内时，线上实测该重写对带点号的 ID 不生效
- *         （返回 SPA 首页）。因此输出到 app-pages/，由 edgeone.json 把 /app/:appId 重写到对应文件，
- *         公开地址保持 /app/:appId。
+ *      —— 应用页放在 app-pages/ 而不是 app/：EdgeOne 不对带点号的路径段做目录索引，/app/<appId> 需要
+ *         edgeone.json 重写。但线上实测该重写目前无法命中带点号的 ID：产物里有 app/ 目录时，这类请求
+ *         被当成该目录下找不到的静态文件直接走 SPA 兜底；没有 app/ 目录时规则又被平台丢弃。
+ *         规则与预渲染页先保留，公开地址保持 /app/<appId>，待平台侧解决或改由边缘函数转发。
  *   2. 生成 dist/sitemap.xml（首页 + 分类页 + 全量应用页，应用页带 lastmod）
  *
  * 数据来源：公共 API /api/v2/appstream（detail=1 一次取完整对象，约 9 次请求取完 4050 个应用）。
