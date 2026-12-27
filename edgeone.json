@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/app/:appId",
-      "destination": "/app/:appId/index.html"
+      "destination": "/app/:appId.html"
     },
     {
       "source": "/*",

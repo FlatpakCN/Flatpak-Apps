@@ -6,6 +6,8 @@ import { CATEGORY_NAMES } from '../src/services/categories.js';
 const dist = process.env.DIST_DIR || 'dist';
 const origin = (process.env.SITE_ORIGIN || 'https://apps.flatpak.cn').replace(/\/+$/, '');
 const read = (file) => readFileSync(join(dist, file), 'utf8');
+// 应用页是 app/<appId>.html（见 generate-static.mjs），其余页面是 <path>/index.html
+const fileOf = (path) => (path.startsWith('/app/') ? `${path.slice(1)}.html` : join(path, 'index.html'));
 const urls = [...read('sitemap.xml').matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => m[1]);
 const categories = Object.keys(CATEGORY_NAMES).filter((slug) => slug !== 'healthfitness');
 const required = new Set(['/', ...categories.map((slug) => `/filter/${slug}`)]);
@@ -18,7 +20,7 @@ for (const url of urls) {
   assert.equal(url, origin + path, `网址包含参数、片段或错误域名: ${url}`);
   assert(required.delete(path) || (/^\/app\/[\w.-]+$/.test(path) && links.delete(path)),
     `sitemap 包含非公开页面或未列出的应用: ${url}`);
-  const html = read(join(path, 'index.html'));
+  const html = read(fileOf(path));
   assert(html.includes(`rel="canonical" href="${url}"`), `canonical 错误: ${url}`);
   assert(html.includes('data-prerender') && html.includes('<h1'), `缺少正文: ${url}`);
   assert(!html.includes('name="robots" content="noindex'), `页面禁止收录: ${url}`);
