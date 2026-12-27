@@ -122,6 +122,12 @@ try {
   const editor = composer.locator('textarea.vditor-sv');
   await editor.waitFor({ timeout: 12000 });
   check('comment Vditor toolbar and length limit', await composer.locator('.vditor-toolbar').isVisible() && await editor.getAttribute('maxlength') === '2000');
+  await editor.press('Tab');
+  check('Tab indents instead of inserting "undefined"', await editor.inputValue() === '\t');
+  await editor.press('Shift+Tab');
+  check('Shift+Tab outdents and keeps focus', await editor.inputValue() === '' && await editor.evaluate(el => el === document.activeElement));
+  await editor.press('Shift+Tab');
+  check('Shift+Tab without indentation moves focus out', await editor.evaluate(el => el !== document.activeElement));
   await editor.fill('自动化测试评论');
   await editor.selectText();
   await composer.locator('button[data-type="bold"]').click();
