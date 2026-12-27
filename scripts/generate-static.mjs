@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
  * 构建后静态化（在 `vite build` 之后运行）：
- *   1. 预渲染首页、应用详情页 dist/app-pages/<appId>/index.html 与分类页 dist/filter/<category>/index.html
- *      —— 原始 HTML 带 title / description / canonical / og / JSON-LD 与可见内容，
- *         解决纯 CSR 站点搜索引擎抓不到 /app/* 内容的问题；用户访问时 Vue 挂载会接管。
- *      —— 应用页放在 app-pages/ 而不是 app/：EdgeOne 不对带点号的路径段做目录索引，/app/<appId> 需要
- *         edgeone.json 重写。但线上实测该重写目前无法命中带点号的 ID：产物里有 app/ 目录时，这类请求
- *         被当成该目录下找不到的静态文件直接走 SPA 兜底；没有 app/ 目录时规则又被平台丢弃。
- *         规则与预渲染页先保留，公开地址保持 /app/<appId>，待平台侧解决或改由边缘函数转发。
- *   2. 生成 dist/sitemap.xml（首页 + 分类页 + 全量应用页，应用页带 lastmod）
+ *   1. 预渲染首页与分类页 dist/filter/<category>/index.html，并为每个应用生成快照
+ *      dist/app-pages/<appId>/index.html —— 原始 HTML 带 title / description / canonical / og /
+ *      JSON-LD 与可见内容；用户访问时 Vue 挂载会接管。
+ *      /app/<appId> 本身由边缘函数 public/edge-functions/app/[appId].js 在请求时渲染（EdgeOne 不对
+ *      带点号的路径段做目录索引，静态文件无法直接命中），这里的快照是 API 不可用时的兜底。
+ *      两边的渲染逻辑是两份拷贝，由 check-static.mjs 核对输出一致。
+ *   2. 把 vite 产物的 index.html（SPA 壳）嵌入边缘函数，替换其中的 SHELL 占位符。
+ *   3. 生成 dist/sitemap.xml（首页 + 分类页 + 全量应用页，应用页带 lastmod）
  *
  * 数据来源：公共 API /api/v2/appstream（detail=1 一次取完整对象，约 9 次请求取完 4050 个应用）。
  * API 不可用时只输出静态路由 sitemap 并打印警告，不阻塞构建（可用 STRICT_STATIC=1 改为失败）。
@@ -25,6 +25,7 @@ const DIST_DIR = process.env.DIST_DIR || resolve(process.cwd(), 'dist');
 const SITE_NAME = 'Flatpak Apps - Linux应用商店';
 const DEFAULT_DESCRIPTION = 'Flatpak Apps - Linux 应用商店，浏览和搜索 Flatpak 应用';
 const PAGE_SIZE = 500;
+const SHELL_PLACEHOLDER = '__EDGE_SHELL__';
 const STRICT = process.env.STRICT_STATIC === '1';
 const DO_PRERENDER = process.env.PRERENDER !== '0';
 
@@ -147,6 +148,17 @@ function writeFile(relativeFile, html) {
 
 function writePage(relativeDir, html) {
   writeFile(join(relativeDir, 'index.html'), html);
+}
+
+/** 把 SPA 壳嵌入 /app/<appId> 的边缘函数；壳必须是没有预渲染内容的 vite 原始产物 */
+function embedShellInFunction(template) {
+  const file = join(DIST_DIR, 'edge-functions', 'app', '[appId].js');
+  if (!existsSync(file)) throw new Error('缺少 dist/edge-functions/app/[appId].js（应来自 public/edge-functions/app/）');
+  const source = readFileSync(file, 'utf8');
+  // 连同引号一起替换成 JSON 字符串字面量
+  const literal = `'${SHELL_PLACEHOLDER}'`;
+  if (!source.includes(literal)) throw new Error(`边缘函数 app/[appId].js 缺少 ${literal}`);
+  writeFileSync(file, source.replace(literal, () => JSON.stringify(template)), 'utf8');
 }
 
 function appTitle(app) {
@@ -290,6 +302,7 @@ async function main() {
     return;
   }
   const template = readFileSync(templatePath, 'utf8');
+  embedShellInFunction(template);
   const entries = staticEntries();
   let apps = [];
   let total = 0;

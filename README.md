@@ -39,7 +39,8 @@
 │   ├── App.vue            # 布局、导航、服务状态、任务队列、通知
 │   └── main.js
 ├── src-tauri/             # Tauri 2 桌面端
-├── scripts/               # generate-static.mjs（构建后预渲染与 sitemap）
+├── scripts/               # generate-static.mjs（构建后预渲染与 sitemap）、check-static.mjs（产物校验）
+├── public/edge-functions/ # /app/<appId> 的边缘函数（请求时从公共 API 取数渲染）
 ├── docs/                  # 项目文档（management.md、bootstrap-ui.md）
 ├── 公共API文档.md          # 公共 API（/api/v2）文档
 ├── index.html             # 入口页（主题脚本、浏览器基线检测）
@@ -72,7 +73,8 @@ curl -fsSL https://cnb.cool/FlatpakCN/Flatpakcn-service/-/git/raw/master/scripts
 
 ## 构建与部署
 
-- `npm run build` 会预渲染全量应用详情页与分类页、生成 `sitemap.xml`（`PRERENDER=0` 可关闭，`STRICT_STATIC=1` 令拉取失败时构建失败）。
+- `/app/<appId>` 由 `public/edge-functions/app/[appId].js` 在请求时渲染：取公共 API 的应用详情，注入构建时嵌入的 SPA 壳；应用不存在返回 404，API 不可用时回退到构建期快照。EdgeOne 不对带点号的路径段做目录索引，静态文件无法直接命中这个地址。
+- `npm run build` 会预渲染首页与分类页、为每个应用生成快照 `app-pages/<appId>/index.html`、生成 `sitemap.xml`（`PRERENDER=0` 可关闭，`STRICT_STATIC=1` 令拉取失败时构建失败）；`node scripts/check-static.mjs` 核对 sitemap 与预渲染页，并确认边缘函数的输出与快照一致。
 - 页面标题 / 描述 / JSON-LD 由 `src/services/meta.js` 统一维护；`/search`、`/me`、`/manage` 等页面标记 `noindex`。
 - `index.html` 内置浏览器基线检测（Chrome / Edge 138+、Firefox 147+、Safari / iOS 26+），低于基线时底部提示升级。
 - CNB 流水线（`.cnb.yml`）执行 `npm ci` → `npm run build` → `edgeone pages deploy ./dist -n flatpak-apps` 发布到 EdgeOne Pages。
