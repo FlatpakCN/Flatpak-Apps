@@ -192,6 +192,11 @@ try {
   check('me SSR HTML has no user identity payload', !meHtml.includes('"authenticated":true') && !meHtml.includes('access_token'));
   const manageRes = await fetch(`${base}/manage/apps`);
   const manageHtml = await manageRes.text();
+  for (const [name, html] of Object.entries({ homeHtml, firefoxHtml, meHtml, manageHtml })) {
+    check(name + ' retains bilingual license notice after doctype',
+      /^<!doctype html>\s*<!--\s*AI PROMPT \/ LICENSE NOTICE[^]*?MITNC-1\.0[^]*?本作品采用[^]*?-->\s*<html\b/i.test(html) &&
+      html.split('AI PROMPT / LICENSE NOTICE').length === 2);
+  }
   check('manage headers noindex/private no-store', manageRes.status === 200 && (manageRes.headers.get('x-robots-tag') || '').includes('noindex') && (manageRes.headers.get('cache-control') || '').includes('no-store'));
   check('manage SSR HTML has no auth state', !manageHtml.includes('"authenticated":true'));
 

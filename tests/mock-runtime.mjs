@@ -57,6 +57,12 @@ export function createMockRuntime() {
   }
 
   const server = http.createServer(async (req, res) => {
+    // 排除同机其他预览页的后台轮询，保留无 Origin 的 SSR 请求检测。
+    if (req.headers.origin && state.browserOrigin && req.headers.origin !== state.browserOrigin) {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
         'access-control-allow-origin': req.headers.origin || '*',

@@ -23,7 +23,7 @@
 | 应用框架 | Nuxt 4.7.1（Vue 3 + Nitro，SSR / 混合渲染 / SEO） |
 | UI | Bootstrap 6.0.0-alpha.2（仅 CSS）+ @vicons/material |
 | 路由与数据 | Nuxt 文件路由、useAsyncData / useFetch、服务端公开数据层与 SWR 缓存 |
-| 评论与内容 | marked + highlight.js + DOMPurify（客户端）+ sanitize-html（SSR 同构净化） |
+| 评论与内容 | Vditor 4（Markdown 编辑）+ marked + highlight.js + DOMPurify（评论预览与展示）+ sanitize-html（SSR 净化） |
 | 构建 | `nuxt build`（无全量静态生成、无构建期应用数据抓取） |
 | 部署 | EdgeOne Makers（`@edgeone/makers` + `@edgeone/nuxt-pages` 适配器） |
 
@@ -118,6 +118,10 @@ curl -fsSL https://cnb.cool/FlatpakCN/Flatpakcn-service/-/git/raw/master/scripts
 服务 0.3 起除 `/api/health`、`/api/version` 外均需 Bearer 凭证，安装后执行 `sudo cat /var/lib/flatpakcn/token` 并粘贴到「管理 → 设置 → 访问凭证」。最低兼容 0.2.0，一键安装需 ≥ 0.3.0，用户级远程仓库需 ≥ 0.4.0。
 
 所有 `127.0.0.1` 请求只发生在客户端生命周期（`onMounted`、用户操作、轮询），SSR 阶段不访问本机服务；公开 HTML 与 Nuxt payload 不包含登录身份、收藏、令牌或本机状态。
+
+## 评论编辑
+
+登录用户滚动到评论区附近时，浏览器按需加载本站打包的 Vditor 和 Lute。评论和回复共用解析器，分别管理草稿，不写入浏览器本地缓存。编辑器使用 Markdown 源码模式，预览与评论列表共用渲染器，限制为 2000 字符。图片通过链接插入。编辑器资源加载失败时可直接输入 Markdown。
 
 ## 登录联调
 

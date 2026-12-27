@@ -39,6 +39,7 @@ const child = spawn(process.execPath, ['.output/server/index.mjs'], {
   stdio: ['ignore', 'ignore', 'ignore'],
 });
 const base = `http://127.0.0.1:${port}`;
+runtime.state.browserOrigin = base;
 const browser = await chromium.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true });
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 await context.addInitScript((mock) => {
@@ -116,11 +117,48 @@ try {
   await page.locator('dialog[open] .dialog-header .btn-close').first().click();
 
   // ===== 评论：发表 =====
-  await page.waitForSelector('.comments-editor textarea', { timeout: 8000 });
-  await page.locator('.comments-editor textarea').fill('自动化测试评论：Great app!');
-  await page.locator('.comments-editor button', { hasText: '发表评论' }).click();
-  await page.waitForFunction(() => document.querySelector('.comments-list')?.textContent?.includes('自动化测试评论：Great app!'), null, { timeout: 8000 });
-  check('comment submit POST and render', upstream.state.comments.some((c) => c.content.includes('自动化测试评论') && c.targetKey === 'org.mozilla.firefox'));
+  const composer = page.locator('.comments-editor');
+  await composer.scrollIntoViewIfNeeded();
+  const editor = composer.locator('textarea.vditor-sv');
+  await editor.waitFor({ timeout: 12000 });
+  check('comment Vditor toolbar and length limit', await composer.locator('.vditor-toolbar').isVisible() && await editor.getAttribute('maxlength') === '2000');
+  await editor.fill('自动化测试评论');
+  await editor.selectText();
+  await composer.locator('button[data-type="bold"]').click();
+  check('toolbar applies bold Markdown', await editor.inputValue() === '**自动化测试评论**');
+  await editor.fill('**自动化测试评论**：Great app!');
+  await composer.getByRole('button', { name: '预览', exact: true }).click({ timeout: 5000 });
+  check('preview renders formatted Markdown', await composer.locator('.comment-preview strong').textContent() === '自动化测试评论');
+  await composer.getByRole('button', { name: '编辑', exact: true }).click();
+  await composer.locator('button', { hasText: '发表评论' }).click();
+  await page.locator('.comments-list strong', { hasText: '自动化测试评论' }).first().waitFor({ timeout: 8000 });
+  const posted = upstream.state.comments.find(c => c.content === '**自动化测试评论**：Great app!' && c.targetKey === 'org.mozilla.firefox');
+  check('comment saves raw Markdown and resets Vditor', posted && await editor.inputValue() === '');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('.comment-reply-link').first().click();
+  const reply = page.locator('.cm-dialog textarea.vditor-sv');
+  await reply.waitFor({ timeout: 6000 });
+  check('mobile reply fits screen', await page.locator('.cm-dialog').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  const parserLoads = upstreamRequests.filter(r => r.url.includes('/_nuxt/lute.min.'));
+  check('composer and reply share one same-origin Lute script', parserLoads.length === 1 && parserLoads[0].url.startsWith(base));
+  await reply.fill('回复 **收到**');
+  await page.locator('.cm-footer button', { hasText: '回复' }).click();
+  await page.locator('.cm-dialog').waitFor({ state: 'hidden', timeout: 6000 });
+  check('reply preserves Markdown and parent', upstream.state.comments.some(c => c.parentId === posted?.id && c.content === '回复 **收到**'));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator('.app-navbar__theme').click();
+  check('editor follows site theme', await composer.locator('.vditor').evaluate(el => el.classList.contains('vditor--dark') === (document.documentElement.dataset.bsTheme === 'dark')));
+  await page.locator('.app-navbar__theme').click();
+
+  await page.route('**/_nuxt/lute.min.*.js', route => route.abort());
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await composer.scrollIntoViewIfNeeded();
+  const fallback = composer.locator('textarea.form-control');
+  await fallback.waitFor({ timeout: 8000 });
+  await fallback.fill('**备用编辑**');
+  check('Markdown input survives a parser network failure',
+    await composer.locator('button', { hasText: '发表评论' }).isEnabled());
+  await page.unroute('**/_nuxt/lute.min.*.js');
 
   // ===== 我的：应用集创建 =====
   await page.goto(`${base}/me?tab=collections`, { waitUntil: 'domcontentloaded' });
@@ -159,6 +197,14 @@ try {
   const login = page.getByRole('button', { name: '登录/注册' });
   await login.waitFor();
   check('logout closes backend session', !upstream.state.authenticated);
+  const guestStart = upstreamRequests.length;
+  const guest = await context.newPage();
+  guest.on('request', req => upstreamRequests.push({ url: req.url(), method: req.method() }));
+  await guest.goto(base + '/app/org.mozilla.firefox', { waitUntil: 'domcontentloaded' });
+  await guest.locator('.comments-login-hint').scrollIntoViewIfNeeded({ timeout: 8000 });
+  check('guest comments skip Vditor', !await guest.locator('.comment-vditor').count() &&
+    !upstreamRequests.slice(guestStart).some(r => r.url.includes('/_nuxt/lute.min.')));
+  await guest.close();
   let returnTo;
   await page.route('**/api/v2/auth/start**', route => {
     returnTo = new URL(route.request().url()).searchParams.get('returnTo');
@@ -219,7 +265,7 @@ try {
 
   check('no hydration/page errors in integration flow', pageErrors.length === 0, JSON.stringify(pageErrors));
 } catch (error) {
-  check('integration test execution', false, error.stack || String(error));
+  check('integration test execution', false, JSON.stringify(pageErrors) + (error.stack || String(error)));
 } finally {
   await browser.close();
   child.kill();

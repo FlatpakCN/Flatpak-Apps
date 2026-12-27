@@ -7,42 +7,10 @@
 
     <!-- 发表框（仅登录用户可见） -->
     <div v-if="authState.ready && authState.authenticated" class="comments-editor">
-      <!-- Markdown 快捷工具栏 -->
-      <div class="md-toolbar d-flex align-items-center justify-content-between flex-wrap gap-1">
-        <div class="d-flex flex-wrap gap-1">
-          <button type="button" class="md-tool" title="加粗" @click="applyMd('bold', 'main')"><AppIcon name="type-bold" /></button>
-          <button type="button" class="md-tool" title="斜体" @click="applyMd('italic', 'main')"><AppIcon name="type-italic" /></button>
-          <button type="button" class="md-tool" title="删除线" @click="applyMd('strike', 'main')"><AppIcon name="type-strikethrough" /></button>
-          <span class="md-sep"></span>
-          <button type="button" class="md-tool" title="行内代码" @click="applyMd('code', 'main')"><AppIcon name="code-slash" /></button>
-          <button type="button" class="md-tool" title="代码块" @click="applyMd('codeblock', 'main')"><AppIcon name="file-earmark-code" /></button>
-          <button type="button" class="md-tool" title="链接" @click="applyMd('link', 'main')"><AppIcon name="link-45deg" /></button>
-          <button type="button" class="md-tool" title="图片" @click="applyMd('image', 'main')"><AppIcon name="image" /></button>
-          <span class="md-sep"></span>
-          <button type="button" class="md-tool" title="引用" @click="applyMd('quote', 'main')"><AppIcon name="quote" /></button>
-          <button type="button" class="md-tool" title="列表" @click="applyMd('list', 'main')"><AppIcon name="list-ul" /></button>
-        </div>
-        <button type="button" class="md-preview-toggle" :class="{ active: showPreview }" @click="showPreview = !showPreview">
-          <AppIcon :name="showPreview ? 'bi-pencil' : 'bi-eye'" />
-          {{ showPreview ? '编辑' : '预览' }}
-        </button>
-      </div>
-      <!-- 预览态 -->
-      <div v-if="showPreview" class="comment-content markdown-body md-preview" v-html="previewHtml(draft)"></div>
-      <!-- 编辑态 -->
-      <textarea
-        v-else
-        ref="mainInput"
-        v-model="draft"
-        class="form-control"
-        rows="3"
-        placeholder="发表你的评论...（支持 Markdown）"
-        maxlength="2000"
-        :disabled="submitting"
-      ></textarea>
-      <div class="d-flex align-items-center justify-content-between mt-2">
-        <span class="fg-2 small">{{ draft.length }} / 2000</span>
-        <button type="button" class="btn btn-sm btn-solid theme-primary" :disabled="submitting || !draft.trim()" @click="submit">
+      <CommentEditor :key="authState.user?.id" v-model="draft" :disabled="submitting"
+        placeholder="发表你的评论…（支持 Markdown）" />
+      <div class="d-flex justify-content-end mt-2">
+        <button type="button" class="btn btn-sm btn-solid theme-primary" :disabled="submitting || !draft.trim() || draft.length > 2000" @click="submit()">
           <span v-if="submitting" class="spinner-border spinner-sm me-1"></span>
           发表评论
         </button>
@@ -141,49 +109,18 @@
     <!-- 回复模态框（楼层内回复） -->
     <Teleport to="body">
       <div v-if="replyTarget" class="cm-overlay" @click.self="closeReply">
-        <div class="cm-dialog">
+        <div class="cm-dialog comments">
           <div class="cm-header d-flex align-items-center justify-content-between">
             <span class="cm-title">回复 <strong>@{{ replyTarget.author.displayName }}</strong></span>
             <button type="button" class="btn-close fp-close-compact" aria-label="关闭" @click="closeReply"></button>
           </div>
           <div class="cm-body">
-            <div class="md-toolbar d-flex align-items-center justify-content-between flex-wrap gap-1">
-              <div class="d-flex flex-wrap gap-1">
-                <button type="button" class="md-tool" title="加粗" @click="applyMd('bold', 'reply')"><AppIcon name="type-bold" /></button>
-                <button type="button" class="md-tool" title="斜体" @click="applyMd('italic', 'reply')"><AppIcon name="type-italic" /></button>
-                <button type="button" class="md-tool" title="删除线" @click="applyMd('strike', 'reply')"><AppIcon name="type-strikethrough" /></button>
-                <span class="md-sep"></span>
-                <button type="button" class="md-tool" title="行内代码" @click="applyMd('code', 'reply')"><AppIcon name="code-slash" /></button>
-                <button type="button" class="md-tool" title="代码块" @click="applyMd('codeblock', 'reply')"><AppIcon name="file-earmark-code" /></button>
-                <button type="button" class="md-tool" title="链接" @click="applyMd('link', 'reply')"><AppIcon name="link-45deg" /></button>
-                <button type="button" class="md-tool" title="图片" @click="applyMd('image', 'reply')"><AppIcon name="image" /></button>
-                <span class="md-sep"></span>
-                <button type="button" class="md-tool" title="引用" @click="applyMd('quote', 'reply')"><AppIcon name="quote" /></button>
-                <button type="button" class="md-tool" title="列表" @click="applyMd('list', 'reply')"><AppIcon name="list-ul" /></button>
-              </div>
-              <button type="button" class="md-preview-toggle" :class="{ active: replyPreview }" @click="replyPreview = !replyPreview">
-                <AppIcon :name="replyPreview ? 'bi-pencil' : 'bi-eye'" />
-                {{ replyPreview ? '编辑' : '预览' }}
-              </button>
-            </div>
-            <div v-if="replyPreview" class="comment-content markdown-body md-preview" v-html="previewHtml(replyDraft)"></div>
-            <textarea
-              v-else
-              ref="replyInput"
-              v-model="replyDraft"
-              class="form-control"
-              rows="4"
-              :placeholder="`回复 @${replyTarget.author.displayName}...（支持 Markdown）`"
-              maxlength="2000"
-              :disabled="submitting"
-            ></textarea>
-            <div class="text-end mt-1">
-              <span class="fg-2 small">{{ replyDraft.length }} / 2000</span>
-            </div>
+            <CommentEditor v-model="replyDraft" :disabled="submitting" autofocus
+              :placeholder="'回复 @' + replyTarget.author.displayName + '…（支持 Markdown）'" />
           </div>
           <div class="cm-footer d-flex justify-content-end gap-2">
             <button type="button" class="btn btn-sm btn-outline theme-secondary" :disabled="submitting" @click="closeReply">取消</button>
-            <button type="button" class="btn btn-sm btn-solid theme-primary" :disabled="submitting || !replyDraft.trim()" @click="submitReply">
+            <button type="button" class="btn btn-sm btn-solid theme-primary" :disabled="submitting || !replyDraft.trim() || replyDraft.length > 2000" @click="submit(true)">
               <span v-if="submitting" class="spinner-border spinner-sm me-1"></span>
               回复
             </button>
@@ -195,13 +132,11 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import { snackbar } from '../services/toast.js';
-import config, { resolveApiBase } from '../services/config.js';
-import { resolveUrl } from '../services/config.js';
+import { resolveApiBase, resolveUrl } from '../services/config.js';
 import { authState, signIn, ensureBackendSession } from '../services/jumbotron.js';
 import { renderMarkdown } from '../utils/markdown.js';
-import AppIcon from './AppIcon.vue';
 
 // ===== 头像展示 =====
 // 相对路径头像（/uploads/...）需补全 API 域名
@@ -253,55 +188,18 @@ const submitting = ref(false);
 
 // 主编辑器（仅顶层评论）
 const draft = ref('');
-const showPreview = ref(false);
-const mainInput = ref(null);
 
 // 回复模态框
 const replyTarget = ref(null);
 const replyDraft = ref('');
-const replyPreview = ref(false);
-const replyInput = ref(null);
 
 const hasMore = computed(() => comments.value.length < total.value);
 
-/** 预览 HTML（空内容时给提示） */
-function previewHtml(content) {
-  return renderMarkdown(content) || '<p class="md-empty-hint mb-0">暂无预览内容</p>';
-}
-
-/**
- * Markdown 快捷插入（包裹选中文字 / 插入模板）
- * @param {string} action 动作名
- * @param {'main'|'reply'} target 目标编辑器
- */
-function applyMd(action, target) {
-  const el = target === 'main' ? mainInput.value : replyInput.value;
-  if (!el) return;
-  const draftRef = target === 'main' ? draft : replyDraft;
-  const text = draftRef.value;
-  const start = el.selectionStart ?? text.length;
-  const end = el.selectionEnd ?? text.length;
-  const selected = text.slice(start, end);
-  let insert = '';
-  switch (action) {
-    case 'bold': insert = `**${selected || '加粗文本'}**`; break;
-    case 'italic': insert = `*${selected || '斜体文本'}*`; break;
-    case 'strike': insert = `~~${selected || '删除线文本'}~~`; break;
-    case 'code': insert = `\`${selected || '代码'}\``; break;
-    case 'codeblock': insert = `\`\`\`\n${selected || '代码块'}\n\`\`\``; break;
-    case 'link': insert = `[${selected || '链接文字'}](https://)`; break;
-    case 'image': insert = `![${selected || '图片描述'}](https://)`; break;
-    case 'quote': insert = (selected || '引用内容').split('\n').map((l) => `> ${l}`).join('\n'); break;
-    case 'list': insert = (selected || '列表项').split('\n').map((l) => `- ${l}`).join('\n'); break;
-  }
-  draftRef.value = text.slice(0, start) + insert + text.slice(end);
-  // 恢复焦点并把光标移到插入内容之后
-  nextTick(() => {
-    el.focus();
-    const pos = start + insert.length;
-    el.setSelectionRange(pos, pos);
-  });
-}
+watch(() => authState.value.user?.id, () => {
+  draft.value = '';
+  replyDraft.value = '';
+  replyTarget.value = null;
+});
 
 async function fetchComments(targetPage) {
   const base = resolveApiBase().replace(/\/+$/, '');
@@ -351,79 +249,45 @@ async function loadMore() {
   }
 }
 
-/** 发表顶层评论 */
-async function submit() {
-  const content = draft.value.trim();
-  if (!content || submitting.value) return;
-  submitting.value = true;
-  try {
-    // 提交前确保后端会话 Cookie 存在（页面加载时的会话同步可能失败或未完成）
-    const hasSession = await ensureBackendSession();
-    if (!hasSession) {
-      throw new Error('登录会话已失效，请点击登录后重试');
-    }
-    const base = resolveApiBase().replace(/\/+$/, '');
-    const res = await fetch(`${base}/api/v2/comments`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ targetType: props.targetType, targetKey: props.targetKey, content }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      throw new Error(json?.message || '发表失败');
-    }
-    draft.value = '';
-    showPreview.value = false;
-    snackbar({ message: '评论已发表', placement: 'bottom' });
-    await load();
-  } catch (err) {
-    snackbar({ message: err.message || '发表失败，请稍后重试', placement: 'bottom' });
-  } finally {
-    submitting.value = false;
-  }
-}
-
-/** 打开回复模态框（回复的“回复”仍归属该顶层评论，仅一级回复） */
 function startReply(comment) {
+  if (submitting.value) return;
   replyTarget.value = comment;
   replyDraft.value = '';
-  replyPreview.value = false;
-  nextTick(() => replyInput.value?.focus());
 }
 
 function closeReply() {
-  replyTarget.value = null;
+  if (!submitting.value) replyTarget.value = null;
 }
 
-/** 发表回复 */
-async function submitReply() {
-  const content = replyDraft.value.trim();
-  if (!content || submitting.value || !replyTarget.value) return;
+async function submit(isReply = false) {
+  const value = isReply ? replyDraft.value : draft.value;
+  const content = value.trim();
+  const parentId = isReply ? replyTarget.value?.id : undefined;
+  if (!content || value.length > 2000 || submitting.value || (isReply && parentId == null)) return;
+  const userId = authState.value.user?.id;
+  const { targetType, targetKey } = props;
   submitting.value = true;
   try {
-    const hasSession = await ensureBackendSession();
-    if (!hasSession) {
-      throw new Error('登录会话已失效，请点击登录后重试');
+    if (!await ensureBackendSession() || userId == null || userId !== authState.value.user?.id) {
+      throw new Error('登录会话已变更，请重新登录后重试');
     }
     const base = resolveApiBase().replace(/\/+$/, '');
-    const res = await fetch(`${base}/api/v2/comments`, {
+    const res = await fetch(base + '/api/v2/comments', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({
-        targetType: props.targetType,
-        targetKey: props.targetKey,
-        content,
-        parentId: replyTarget.value.id,
-      }),
+      body: JSON.stringify({ targetType, targetKey, content, parentId }),
     });
     const json = await res.json();
-    if (!res.ok) {
-      throw new Error(json?.message || '发表失败');
+    if (!res.ok || json.code !== 0) throw new Error(json?.message || '发表失败');
+    if (userId !== authState.value.user?.id) return;
+    if (isReply) {
+      replyTarget.value = null;
+      replyDraft.value = '';
+    } else {
+      draft.value = '';
     }
-    closeReply();
-    snackbar({ message: '回复已发表', placement: 'bottom' });
+    snackbar({ message: isReply ? '回复已发表' : '评论已发表', placement: 'bottom' });
     await load();
   } catch (err) {
     snackbar({ message: err.message || '发表失败，请稍后重试', placement: 'bottom' });
@@ -474,70 +338,6 @@ onMounted(() => {
   margin-bottom: 1.25rem;
 }
 
-.comments-editor textarea {
-  resize: vertical;
-  min-height: 80px;
-  border-top-left-radius: 0;
-  border-top-right-radius: 0;
-}
-
-/* ===== Markdown 快捷工具栏 ===== */
-.md-toolbar {
-  border: 1px solid var(--fp-border);
-  border-bottom: none;
-  border-radius: var(--fp-control-radius) var(--fp-control-radius) 0 0;
-  background: var(--fp-surface);
-  padding: 0.25rem 0.4rem;
-}
-
-.md-tool {
-  border: none;
-  background: transparent;
-  color: var(--fp-ink);
-  border-radius: var(--fp-control-radius);
-  padding: 0.15rem 0.45rem;
-  font-size: 0.95rem;
-  line-height: 1.4;
-}
-
-.md-tool:hover {
-  background: var(--fp-tint);
-}
-
-.md-sep {
-  width: 1px;
-  height: 1rem;
-  background: var(--fp-guide);
-  margin: 0 0.2rem;
-  align-self: center;
-}
-
-.md-preview-toggle {
-  border: none;
-  background: transparent;
-  color: var(--fp-accent);
-  font-size: 0.8rem;
-  padding: 0.15rem 0.5rem;
-  border-radius: var(--fp-control-radius);
-}
-
-.md-preview-toggle:hover,
-.md-preview-toggle.active {
-  background: var(--fp-tint);
-}
-
-.md-preview {
-  border: 1px solid var(--fp-border);
-  border-radius: var(--fp-control-radius);
-  background: var(--fp-surface);
-  min-height: 80px;
-  padding: 0.6rem 0.8rem;
-}
-
-.md-empty-hint {
-  color: var(--bs-fg-2);
-}
-
 /* ===== 模态框 ===== */
 .cm-overlay {
   position: fixed;
@@ -557,6 +357,7 @@ onMounted(() => {
   border-radius: var(--fp-panel-radius);
   width: 100%;
   max-width: 640px;
+  min-width: 0;
   box-shadow: var(--fp-sheet-shadow);
   animation: cm-in 0.15s ease-out;
 }
@@ -669,7 +470,7 @@ onMounted(() => {
   font-size: 0.8rem;
 }
 
-.comment-content {
+.comments :deep(.comment-content) {
   font-size: 0.925rem;
   line-height: 1.6;
   word-break: break-word;
@@ -702,7 +503,7 @@ onMounted(() => {
 /* ===== Markdown 内容样式（v-html 渲染，需 :deep 穿透） ===== */
 
 /* 图片：限制尺寸避免撑爆版面，点击可看原图 */
-.comment-content :deep(img) {
+.comments :deep(.comment-content img) {
   max-width: 100%;
   max-height: 320px;
   width: auto;
@@ -712,7 +513,7 @@ onMounted(() => {
 }
 
 /* 行内代码 */
-.comment-content :deep(code) {
+.comments :deep(.comment-content code) {
   background: var(--fp-tint);
   border-radius: var(--fp-control-radius);
   padding: 0.1em 0.4em;
@@ -720,7 +521,7 @@ onMounted(() => {
 }
 
 /* 代码块 */
-.comment-content :deep(pre) {
+.comments :deep(.comment-content pre) {
   background: var(--fp-canvas);
   border: 1px solid var(--fp-border);
   border-radius: var(--fp-panel-radius);
@@ -731,14 +532,14 @@ onMounted(() => {
   margin: 0.5rem 0;
 }
 
-.comment-content :deep(pre code) {
+.comments :deep(.comment-content pre code) {
   background: transparent;
   padding: 0;
   font-size: inherit;
 }
 
 /* 引用 */
-.comment-content :deep(blockquote) {
+.comments :deep(.comment-content blockquote) {
   border-left: 3px solid var(--fp-accent);
   background: var(--fp-tint);
   margin: 0.5rem 0;
@@ -748,7 +549,7 @@ onMounted(() => {
 }
 
 /* 表格 */
-.comment-content :deep(table) {
+.comments :deep(.comment-content table) {
   border-collapse: collapse;
   margin: 0.5rem 0;
   font-size: 0.875rem;
@@ -756,27 +557,27 @@ onMounted(() => {
   overflow-x: auto;
 }
 
-.comment-content :deep(th),
-.comment-content :deep(td) {
+.comments :deep(.comment-content th),
+.comments :deep(.comment-content td) {
   border: 1px solid var(--fp-border);
   padding: 0.35rem 0.7rem;
 }
 
-.comment-content :deep(th) {
+.comments :deep(.comment-content th) {
   background: var(--fp-tint);
 }
 
 /* 其他块级元素间距 */
-.comment-content :deep(p) {
+.comments :deep(.comment-content p) {
   margin-bottom: 0.4rem;
 }
 
-.comment-content :deep(p:last-child) {
+.comments :deep(.comment-content p:last-child) {
   margin-bottom: 0;
 }
 
-.comment-content :deep(ul),
-.comment-content :deep(ol) {
+.comments :deep(.comment-content ul),
+.comments :deep(.comment-content ol) {
   margin: 0.4rem 0;
   padding-left: 1.4rem;
 }
