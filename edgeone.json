@@ -13,18 +13,6 @@
       "destination": "/__probe/files/:id/page"
     },
     {
-      "source": "/__probe/files/:id",
-      "destination": "/__probe/files/:id/page"
-    },
-    {
-      "source": "/__probe/s1/*",
-      "destination": "/__probe/files/:splat/page"
-    },
-    {
-      "source": "/prerender/app/:id",
-      "destination": "/__probe/files/i.j/page"
-    },
-    {
       "source": "/*",
       "destination": "/index.html"
     }
