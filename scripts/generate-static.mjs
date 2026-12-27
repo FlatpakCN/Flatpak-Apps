@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
  * 构建后静态化（在 `vite build` 之后运行）：
- *   1. 预渲染首页、应用详情页 dist/app/<appId>.html 与分类页 dist/filter/<category>/index.html
+ *   1. 预渲染首页、应用详情页 dist/app/<appId>/page/index.html 与分类页 dist/filter/<category>/index.html
  *      —— 原始 HTML 带 title / description / canonical / og / JSON-LD 与可见内容，
  *         解决纯 CSR 站点搜索引擎抓不到 /app/* 内容的问题；用户访问时 Vue 挂载会接管。
- *      —— 应用页不落成 <appId>/index.html：EdgeOne 对带点号的路径段（Flatpak ID 都带点）不做目录索引，
- *         /app/<appId> 会落到 SPA 兜底；重写到 <appId>/index.html 线上实测也仍返回首页，
- *         所以输出为同名 .html 文件，由 edgeone.json 把 /app/:appId 重写到 /app/:appId.html。
+ *      —— 应用页多套一层 page/：EdgeOne 对带点号的路径段（Flatpak ID 都带点）不做目录索引，
+ *         /app/<appId> 会落到 SPA 兜底；重写目标若是 <appId>/index.html 或 <appId>.html，
+ *         线上实测目标存在时仍返回首页。目标最后一段不带点号才能像 /filter/<category> 一样命中，
+ *         所以由 edgeone.json 把 /app/:appId 重写到 /app/:appId/page，公开地址保持 /app/:appId。
  *   2. 生成 dist/sitemap.xml（首页 + 分类页 + 全量应用页，应用页带 lastmod）
  *
  * 数据来源：公共 API /api/v2/appstream（detail=1 一次取完整对象，约 9 次请求取完 4050 个应用）。
@@ -330,7 +331,7 @@ async function main() {
         jsonLd: appJsonLd(app),
         contentHtml: appContent(app),
       });
-      writeFile(join('app', `${app.id}.html`), html);
+      writePage(join('app', app.id, 'page'), html);
     }
   }
 
