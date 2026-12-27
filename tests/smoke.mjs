@@ -84,6 +84,9 @@ try {
   const firefoxRes = await fetch(`${base}/app/org.mozilla.firefox`);
   const firefoxHtml = await firefoxRes.text();
   check('firefox 200 SSR', firefoxRes.status === 200, `status=${firefoxRes.status}`);
+  check('direct detail uses Bootstrap 6 responsive navigation',
+    /<header[^>]*app-navbar [^>]*md:d-block/.test(firefoxHtml) &&
+    /<nav[^>]*app-bottom-nav [^>]*md:d-none/.test(firefoxHtml));
   check('firefox visible h1/name/summary', /<h1[^>]*class="app-name"[^>]*>Firefox 浏览器<\/h1>/.test(firefoxHtml) && firefoxHtml.includes('快速、私密的网页浏览器'));
   check('firefox canonical unique no slash/query', firefoxHtml.includes('rel="canonical" href="https://apps.flatpak.cn/app/org.mozilla.firefox"') && (firefoxHtml.match(/rel="canonical"/g) || []).length === 1);
   const firefoxLd = extractJsonLd(firefoxHtml);

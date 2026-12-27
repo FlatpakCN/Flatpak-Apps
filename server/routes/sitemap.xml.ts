@@ -19,7 +19,8 @@ const CATEGORY_SLUGS = [
 ];
 const PAGE_SIZE = 500;
 const MAX_PAGES = 100;
-const REFRESH_BUDGET_MS = 20_000;可以
+const REFRESH_BUDGET_MS = 20_000;
+
 function positiveInt(value: string | undefined, fallback: number): number {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : fallback;

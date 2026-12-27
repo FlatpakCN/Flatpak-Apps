@@ -753,14 +753,6 @@ onUnmounted(() => {
               @click="globalSearch?.show()"
             >{{ searchShortcut }}</button>
           </div>
-          <button
-            type="button"
-            class="fp-icon-control fp-focus md:d-none"
-            aria-label="打开快速搜索"
-            aria-haspopup="dialog"
-            @click="globalSearch?.show()"
-          ><AppIcon name="search" aria-hidden="true" /></button>
-
 
           <div v-if="authState.authenticated && authState.user" ref="notifWrap" class="position-relative d-none md:d-block">
             <button
@@ -795,7 +787,7 @@ onUnmounted(() => {
             @click="openStatusDialog"
           >
             <AppIcon :name="statusIconName" :class="{ spinning: connectionStatus.checking }" />
-            <span>{{ statusLabel }}</span>
+            <span class="app-navbar__service-label">{{ statusLabel }}</span>
           </button>
         </div>
       </div>
@@ -1384,7 +1376,7 @@ onUnmounted(() => {
     padding-inline: 0;
   }
 
-  .app-navbar__service span {
+  .app-navbar__service-label {
     display: none;
   }
 }

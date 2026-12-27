@@ -90,7 +90,10 @@ export default defineNuxtConfig({
     },
   },
   routeRules: {
-    ...Object.fromEntries(publicPages.map(({ path, revalidate }) => [path, { swr: revalidate }])),
+    // 开发时每次请求渲染最新模板，避免旧 HTML 与热更新后的 CSS 混用。
+    ...(process.env.NODE_ENV === 'development' ? {} : Object.fromEntries(
+      publicPages.map(({ path, revalidate }) => [path, { swr: revalidate }]),
+    )),
     '/search': {
       headers: {
         'X-Robots-Tag': 'noindex, follow',

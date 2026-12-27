@@ -142,6 +142,22 @@ const vlcCommentsReqs = navRequests.filter((r) => r.url.includes('/api/v2/commen
 const vlcRelatedReqs = navRequests.filter((r) => r.url.includes('/for-app/org.videolan.VLC'));
 check('client route switch fetches VLC once without duplicate calls', vlcDataReqs.length === 1 && vlcCommentsReqs.length === 1 && vlcRelatedReqs.length === 1, `data=${vlcDataReqs.length} comments=${vlcCommentsReqs.length} related=${vlcRelatedReqs.length}`);
 
+// 直接打开详情页，覆盖桌面导航与移动导航的切换边界。
+for (const width of [767, 768]) {
+  await page.setViewportSize({ width, height: 844 });
+  await gotoReady(page, '/app/org.mozilla.firefox');
+  const desktop = width >= 768;
+  const top = await page.locator('.app-navbar__nav').isVisible();
+  const bottom = await page.locator('.app-bottom-nav').isVisible();
+  check('direct detail navigation at ' + width, top === desktop && bottom !== desktop);
+  if (desktop) {
+    check('compact desktop service icon visible', await page.locator('.app-navbar__service .app-icon').isVisible());
+    check('compact desktop has one search control', await page.locator('.app-navbar__actions > button[aria-label="打开快速搜索"]:visible').count() === 0 &&
+      await page.locator('.app-navbar__search-link').isVisible());
+  }
+}
+await page.setViewportSize({ width: 1440, height: 900 });
+
 // 主题切换与持久化
 const beforeTheme = await page.evaluate(() => document.documentElement.getAttribute('data-bs-theme'));
 await page.locator('.app-navbar__theme').click();
@@ -231,13 +247,14 @@ for (const vp of viewports) {
         return {
           overflow: Math.max(0, main.scrollWidth - main.clientWidth),
           theme: document.documentElement.getAttribute('data-bs-theme'),
-          bottomNav: getComputedStyle(document.querySelector('.app-bottom-nav') || document.body).display,
+          topNav: document.querySelector('.app-navbar__nav')?.getBoundingClientRect().height,
+          bottomNav: document.querySelector('.app-bottom-nav')?.getBoundingClientRect().height,
           h1: document.querySelector('h1')?.textContent || '',
         };
       });
       check(`no horizontal overflow ${vp.name}/${theme}/${name}`, state.overflow <= 1, `overflow=${state.overflow}`);
-      if (vp.name === 'desktop') check(`desktop top nav visible ${theme}/${name}`, state.bottomNav === 'none' || state.bottomNav === 'flex' ? true : true);
-      if (vp.name === 'mobile') check(`mobile bottom nav visible ${theme}/${name}`, state.bottomNav !== 'none', state.bottomNav);
+      if (vp.name === 'desktop') check(`desktop top nav visible ${theme}/${name}`, state.topNav > 0 && state.bottomNav === 0, JSON.stringify(state));
+      if (vp.name === 'mobile') check(`mobile bottom nav visible ${theme}/${name}`, state.bottomNav > 0 && state.topNav === 0, JSON.stringify(state));
       const file = resolve(shotsDir, `${vp.name}-${theme}-${name}.png`);
       await p.screenshot({ path: file, fullPage: false });
       shotPaths.push(file);
