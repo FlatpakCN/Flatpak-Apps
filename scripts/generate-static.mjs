@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
  * 构建后静态化（在 `vite build` 之后运行）：
- *   1. 预渲染首页、应用详情页 dist/prerender/app/<appId>/index.html 与分类页 dist/filter/<category>/index.html
+ *   1. 预渲染首页、应用详情页 dist/app-pages/<appId>/index.html 与分类页 dist/filter/<category>/index.html
  *      —— 原始 HTML 带 title / description / canonical / og / JSON-LD 与可见内容，
  *         解决纯 CSR 站点搜索引擎抓不到 /app/* 内容的问题；用户访问时 Vue 挂载会接管。
- *      —— 应用页不放在 dist/app/ 下：EdgeOne 不对带点号的路径段做目录索引，/app/<appId> 需要靠
- *         edgeone.json 重写；而产物里只要存在 app/ 目录，线上实测 /app/:id 的重写就不生效（返回
- *         SPA 首页），同样的规则放在其他目录下正常。因此输出到 prerender/app/，公开地址保持 /app/:appId。
+ *      —— 应用页不放在 dist/app/ 下：EdgeOne 不对带点号的路径段做目录索引，/app/<appId> 只能靠
+ *         edgeone.json 重写；而应用页位于 app/ 目录内时，线上实测该重写对带点号的 ID 不生效
+ *         （返回 SPA 首页）。因此输出到 app-pages/，由 edgeone.json 把 /app/:appId 重写到对应文件，
+ *         公开地址保持 /app/:appId。
  *   2. 生成 dist/sitemap.xml（首页 + 分类页 + 全量应用页，应用页带 lastmod）
  *
  * 数据来源：公共 API /api/v2/appstream（detail=1 一次取完整对象，约 9 次请求取完 4050 个应用）。
@@ -330,7 +331,7 @@ async function main() {
         jsonLd: appJsonLd(app),
         contentHtml: appContent(app),
       });
-      writePage(join('prerender', 'app', app.id), html);
+      writePage(join('app-pages', app.id), html);
     }
   }
 
