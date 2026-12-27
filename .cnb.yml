@@ -26,7 +26,8 @@ main:
               LATEST=$(git ls-remote --tags --refs https://cnb.cool/FlatpakCN/Flatpakcn-service |
               sed -n 's#.*refs/tags/v##p' | grep -E '^[0-9]+(\.[0-9]+)+$' | sort -V | tail -n1);
               printf 'FlatpakCN 服务最新版本: %s\n' "${LATEST:-未获取，使用默认值}";
-              VITE_LATEST_RUNTIME_VERSION="${LATEST:-}" npm run build
+              STRICT_STATIC=1 VITE_LATEST_RUNTIME_VERSION="${LATEST:-}" npm run build
+            - node scripts/check-static.mjs
             - cp edgeone.json ./dist
             - ls -l ./dist
         - name: 部署到 EdgeOne Pages

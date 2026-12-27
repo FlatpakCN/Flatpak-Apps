@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * 构建后静态化（在 `vite build` 之后运行）：
- *   1. 预渲染应用详情页 dist/app/<appId>/index.html 与分类页 dist/filter/<category>/index.html
+ *   1. 预渲染首页、应用详情页 dist/app/<appId>/index.html 与分类页 dist/filter/<category>/index.html
  *      —— 原始 HTML 带 title / description / canonical / og / JSON-LD 与可见内容，
  *         解决纯 CSR 站点搜索引擎抓不到 /app/* 内容的问题；用户访问时 Vue 挂载会接管。
  *   2. 生成 dist/sitemap.xml（首页 + 分类页 + 全量应用页，应用页带 lastmod）
@@ -59,13 +59,23 @@ async function fetchAllApps() {
     const body = await fetchJson(`/api/v2/appstream?filter=apps&sort=name&page=${page}&pageSize=${PAGE_SIZE}&detail=1&locale=zh`);
     const data = body.data || {};
     const list = Array.isArray(data.list) ? data.list : [];
-    total = Number(data.total) || apps.length + list.length;
+    if (!Number.isSafeInteger(Number(data.total)) || Number(data.total) <= 0) {
+      throw new Error('应用总数缺失或为空');
+    }
+    total = Number(data.total);
     for (const app of list) {
-      if (app && typeof app === 'object' && app.id) apps.push(app);
+      if (typeof app?.id !== 'string' || !/^[\w-]+(?:\.[\w-]+)+$/.test(app.id)) {
+        throw new Error(`无效应用 ID: ${app?.id}`);
+      }
+      apps.push(app);
     }
     if (!list.length) break;
     page += 1;
     if (page > 100) break; // 防御：异常 total 导致死循环
+  }
+  const unique = new Set(apps.map((app) => app.id)).size;
+  if (unique !== total || apps.length !== total) {
+    throw new Error(`应用列表不完整: ${apps.length} 条，去重后 ${unique}，预期 ${total}`);
   }
   return { apps, total };
 }
@@ -105,22 +115,22 @@ function buildPage(template, { title, description, canonical, image, type = 'web
   const desc = description || DEFAULT_DESCRIPTION;
   const img = image || `${SITE_ORIGIN}/favicon.svg`;
   let html = template;
-  html = html.replace(/<title>[\s\S]*?<\/title>/, `<title>${escHtml(title)}</title>`);
-  html = html.replace(/<meta name="description" content="[^"]*"/, `<meta name="description" content="${escAttr(desc)}"`);
-  html = html.replace(/<link rel="canonical" href="[^"]*"/, `<link rel="canonical" href="${escAttr(canonical)}"`);
-  html = html.replace(/<meta property="og:type" content="[^"]*"/, `<meta property="og:type" content="${escAttr(type)}"`);
-  html = html.replace(/<meta property="og:title" content="[^"]*"/, `<meta property="og:title" content="${escAttr(title)}"`);
-  html = html.replace(/<meta property="og:description" content="[^"]*"/, `<meta property="og:description" content="${escAttr(desc)}"`);
-  html = html.replace(/<meta property="og:url" content="[^"]*"/, `<meta property="og:url" content="${escAttr(canonical)}"`);
-  html = html.replace(/<meta property="og:image" content="[^"]*"/, `<meta property="og:image" content="${escAttr(img)}"`);
-  html = html.replace(/<meta name="twitter:title" content="[^"]*"/, `<meta name="twitter:title" content="${escAttr(title)}"`);
-  html = html.replace(/<meta name="twitter:description" content="[^"]*"/, `<meta name="twitter:description" content="${escAttr(desc)}"`);
-  html = html.replace(/<meta name="twitter:image" content="[^"]*"/, `<meta name="twitter:image" content="${escAttr(img)}"`);
+  html = html.replace(/<title>[\s\S]*?<\/title>/, () => `<title>${escHtml(title)}</title>`);
+  html = html.replace(/<meta name="description" content="[^"]*"/, () => `<meta name="description" content="${escAttr(desc)}"`);
+  html = html.replace(/<link rel="canonical" href="[^"]*"/, () => `<link rel="canonical" href="${escAttr(canonical)}"`);
+  html = html.replace(/<meta property="og:type" content="[^"]*"/, () => `<meta property="og:type" content="${escAttr(type)}"`);
+  html = html.replace(/<meta property="og:title" content="[^"]*"/, () => `<meta property="og:title" content="${escAttr(title)}"`);
+  html = html.replace(/<meta property="og:description" content="[^"]*"/, () => `<meta property="og:description" content="${escAttr(desc)}"`);
+  html = html.replace(/<meta property="og:url" content="[^"]*"/, () => `<meta property="og:url" content="${escAttr(canonical)}"`);
+  html = html.replace(/<meta property="og:image" content="[^"]*"/, () => `<meta property="og:image" content="${escAttr(img)}"`);
+  html = html.replace(/<meta name="twitter:title" content="[^"]*"/, () => `<meta name="twitter:title" content="${escAttr(title)}"`);
+  html = html.replace(/<meta name="twitter:description" content="[^"]*"/, () => `<meta name="twitter:description" content="${escAttr(desc)}"`);
+  html = html.replace(/<meta name="twitter:image" content="[^"]*"/, () => `<meta name="twitter:image" content="${escAttr(img)}"`);
   const ld = jsonLd ? jsonForScript(jsonLd) : '';
-  html = html.replace(/<script type="application\/ld\+json" id="page-jsonld">[\s\S]*?<\/script>/, ld ? `<script type="application/ld+json" id="page-jsonld">${ld}</script>` : '');
+  html = html.replace(/<script type="application\/ld\+json" id="page-jsonld">[\s\S]*?<\/script>/, () => ld ? `<script type="application/ld+json" id="page-jsonld">${ld}</script>` : '');
   if (contentHtml) {
     if (!html.includes('<div id="app"></div>')) throw new Error('dist/index.html 缺少 <div id="app"></div> 占位');
-    html = html.replace('<div id="app"></div>', `<div id="app">${contentHtml}</div>`);
+    html = html.replace('<div id="app"></div>', () => `<div id="app">${contentHtml}</div>`);
   }
   return html;
 }
@@ -176,12 +186,35 @@ function appContent(app) {
     dl !== null ? `<dt class="col-auto">累计下载</dt><dd class="col">${dl.toLocaleString('zh-CN')} 次</dd>` : '',
     '</dl>',
     plain ? `<h2 class="h5 mt-4">应用介绍</h2><p>${escHtml(plain)}</p>` : '',
-    `<p class="mt-4"><a href="/app/${encodeURIComponent(app.id)}">在 Flatpak Apps 中查看 ${escHtml(name)} 并安装</a> · <a href="/">返回 Flatpak Apps 首页</a></p>`,
+    app.source === 'flathub'
+      ? `<h2 class="h5 mt-4">Flatpak 安装命令</h2><pre><code>flatpak install flathub ${escHtml(app.id)}</code></pre>`
+      : '',
+    '<p><a href="/filter/all">浏览全部应用</a> · <a href="/">返回 Flatpak Apps 首页</a></p>',
     '</main>',
   ].filter(Boolean).join('');
 }
 
-function categoryPageHtml(template, slug) {
+function appLinks(apps) {
+  return apps.map((app) =>
+    `<li><a href="/app/${encodeURIComponent(app.id)}">${escHtml(app.name || app.id)}</a></li>`
+  ).join('');
+}
+
+function homePageHtml(template, apps) {
+  const categories = staticCategories.map((slug) =>
+    `<li><a href="/filter/${slug}">${escHtml(CATEGORY_NAMES[slug])}</a></li>`
+  ).join('');
+  const content = [
+    '<main class="container py-4" data-prerender>',
+    '<h1>Flatpak Apps - Linux 应用商店</h1>',
+    `<nav aria-label="应用分类"><ul>${categories}</ul></nav>`,
+    `<h2>热门应用</h2><ul>${appLinks(apps.slice(0, 24))}</ul>`,
+    '</main>',
+  ].join('');
+  return template.replace('<div id="app"></div>', () => `<div id="app">${content}</div>`);
+}
+
+function categoryPageHtml(template, slug, apps) {
   const name = CATEGORY_NAMES[slug] || slug;
   const title = `${name} - Flatpak Apps - Linux 应用商店`;
   const canonical = `${SITE_ORIGIN}/filter/${slug}`;
@@ -194,7 +227,8 @@ function categoryPageHtml(template, slug) {
     '<main class="container py-4" data-prerender>',
     `<h1>${escHtml(name)}</h1>`,
     `<p>${escHtml(desc)}</p>`,
-    `<p><a href="/filter/${slug}">在 Flatpak Apps 中查看「${escHtml(name)}」分类的全部应用</a> · <a href="/">返回首页</a></p>`,
+    `<ul>${appLinks(apps)}</ul>`,
+    '<p><a href="/">返回首页</a></p>',
     `<h2 class="h5 mt-4">其他分类</h2><ul>${otherCats}</ul>`,
     '</main>',
   ].join('');
@@ -264,10 +298,19 @@ async function main() {
     }
   }
 
-  if (DO_PRERENDER && apps.length) {
-    // 分类页（静态介绍 + 分类导航，内容不含动态列表，避免与线上接口口径不一致）
+  if (DO_PRERENDER) {
+    // 搜索页保留独立的 SPA 入口，首次请求就声明 noindex。
+    const search = buildPage(template, {
+      title: '搜索 - Flatpak Apps', description: '搜索 Flatpak 应用。', canonical: `${SITE_ORIGIN}/search`,
+    }).replace('name="robots" content="index, follow"', 'name="robots" content="noindex, follow"');
+    writePage('search', search);
+    apps.sort((a, b) => (b.download_count || 0) - (a.download_count || 0));
+    if (apps.length) writePage('.', homePageHtml(template, apps));
     for (const slug of staticCategories) {
-      writePage(join('filter', slug), categoryPageHtml(template, slug));
+      const list = slug === 'all' ? apps : apps.filter((app) =>
+        Array.isArray(app.categories) && app.categories.some((cat) => String(cat).toLowerCase() === slug)
+      );
+      writePage(join('filter', slug), categoryPageHtml(template, slug, list));
     }
     // 应用详情页
     for (const app of apps) {
@@ -281,11 +324,6 @@ async function main() {
         contentHtml: appContent(app),
       });
       writePage(join('app', app.id), html);
-    }
-  } else if (DO_PRERENDER && !apps.length) {
-    // 没拉到应用数据时仍然生成分类页（纯静态）
-    for (const slug of staticCategories) {
-      writePage(join('filter', slug), categoryPageHtml(template, slug));
     }
   }
 

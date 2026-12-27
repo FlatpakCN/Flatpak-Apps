@@ -1,11 +1,21 @@
 {
   "rewrites": [
     {
+      "source": "/app/:appId",
+      "destination": "/app/:appId/index.html"
+    },
+    {
       "source": "/*",
       "destination": "/index.html"
     }
   ],
   "headers": [
+    {
+      "source": "/search",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, follow" }
+      ]
+    },
     {
       "source": "/assets/*",
       "headers": [
