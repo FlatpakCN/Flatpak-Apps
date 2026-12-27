@@ -5,31 +5,38 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build && node scripts/generate-static.mjs",
-    "preview": "vite preview",
-    "tauri": "tauri"
+    "dev": "nuxt dev --port 5273",
+    "build": "nuxt build",
+    "preview": "nuxt preview",
+    "start": "node .output/server/index.mjs",
+    "postinstall": "nuxt prepare",
+    "test": "node tests/smoke.mjs && node tests/cache.mjs",
+    "test:browser": "node tests/browser.mjs",
+    "test:integration": "node tests/integration.mjs",
+    "test:all": "npm test && npm run test:browser && npm run test:integration"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.11.0",
     "@vicons/material": "^0.13.0",
-    "bootstrap": "^5.3.8",
+    "bootstrap": "6.0.0-alpha.2",
     "dompurify": "^3.5.1",
     "highlight.js": "^11.12.0",
     "marked": "^18.0.14",
+    "nuxt": "4.7.1",
     "qrcode": "^1.5.4",
+    "sanitize-html": "^2.19.0",
     "vue": "^3.5.34",
     "vue-router": "^4.6.4"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.11.2",
-    "@vitejs/plugin-vue": "^6.0.6",
-    "postcss": "^8.5.34",
-    "vite": "^8.0.12"
+    "playwright-core": "^1.66.1",
+    "postcss": "^8.5.34"
   },
   "overrides": {
     "nanoid": "5.1.16",
     "postcss": "^8.5.34",
     "source-map-js": "^1.2.2"
+  },
+  "engines": {
+    "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
   }
 }

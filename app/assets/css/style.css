@@ -1,0 +1,518 @@
+/* ==========================================================================
+   全局样式：Bootstrap 6 基础之上的一层应用主题
+   - 通过 --app-primary 系列变量让主色可以运行时切换（图标主色调 / 用户设置）
+   - 明暗模式交给 Bootstrap 6 的 data-bs-theme
+   ========================================================================== */
+
+:root {
+  /* 默认主色由 services/theme.js 在运行时覆盖 */
+  --app-primary: #a44935;
+  --app-primary-rgb: 164, 73, 53;
+  --app-primary-contrast: #ffffff;
+  --app-primary-hover: #903f2f;
+  --app-primary-active: #80392b;
+  --app-primary-soft: rgba(164, 73, 53, 0.14);
+
+  --app-radius: var(--fp-panel-radius);
+  --app-shadow: 0 0 0 1px var(--fp-border);
+  --app-input-addon-color: var(--fp-muted);
+  --app-page-bg: var(--fp-canvas);
+  --app-page-bg-rgb: var(--fp-canvas-rgb);
+  /* 移动端底部导航栏高度 */
+  --app-bottom-nav-height: 3.75rem;
+}
+
+html,
+body {
+  height: 100%;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+body {
+  overflow: hidden; /* 滚动条交给 .main-content */
+}
+
+#app,
+#__nuxt {
+  height: 100vh;
+  height: 100dvh;
+}
+
+/* 页面底色铺在 body 与滚动区上，卡片保持 --bs-body-bg 形成色差 */
+body,
+.main-content {
+  background-color: var(--app-page-bg);
+}
+
+.main-content {
+  min-height: 0; /* flex 子项可收缩，保证自身滚动 */
+  scrollbar-color: var(--fp-rule) transparent;
+}
+
+.main-content.is-search-open {
+  overflow: hidden !important;
+}
+
+/* --------------------------------------------------------------------------
+   主色覆盖：让 Bootstrap 组件跟随 --app-primary
+   -------------------------------------------------------------------------- */
+
+/* btn-solid theme-inverse 的底色（#212529）在深色模式下与页面底色相同，提亮一档以免看不见轮廓 */
+[data-bs-theme='dark'] .btn-solid.theme-inverse {
+  --bs-btn-bg: #343a40;
+  --bs-btn-border-color: #495057;
+  --bs-btn-hover-bg: #3f474e;
+  --bs-btn-hover-border-color: #5c636a;
+  --bs-btn-active-bg: #495057;
+  --bs-btn-active-border-color: #6c757d;
+  --bs-btn-disabled-bg: #343a40;
+  --bs-btn-disabled-border-color: #495057;
+}
+
+/* 附加组件的文字色（深色模式在 :root 的暗色覆盖里统一取值） */
+.input-group-text {
+  color: var(--app-input-addon-color);
+}
+
+.bg-primary {
+  background-color: var(--app-primary) !important;
+}
+
+.border-primary {
+  border-color: var(--app-primary) !important;
+}
+
+.bg-primary.fg-white {
+  background-color: var(--app-primary) !important;
+  color: var(--app-primary-contrast) !important;
+}
+
+.check:checked {
+  background-color: var(--app-primary);
+  border-color: var(--app-primary);
+}
+
+.form-range::-webkit-slider-thumb {
+  background-color: var(--app-primary);
+}
+
+.nav-tabs {
+  --bs-nav-tabs-link-active-color: var(--fp-accent);
+}
+
+.nav-link {
+  --bs-nav-link-color: var(--bs-fg-body);
+  --bs-nav-link-hover-color: var(--fp-accent);
+}
+
+.progress {
+  --bs-progress-bar-bg: var(--app-primary);
+}
+
+.accordion {
+  --bs-accordion-active-color: var(--app-primary);
+  --bs-accordion-active-bg: var(--app-primary-soft);
+}
+
+/* --------------------------------------------------------------------------
+   通用工具类
+   -------------------------------------------------------------------------- */
+
+/* ==========================================================================
+   动画
+   Bootstrap 自带的过渡（按钮、表单、导航、手风琴等）保持开启，
+   下面只补充应用自己的两个关键帧动画。
+   ========================================================================== */
+
+/* 旋转动画（同步/加载图标） */
+@keyframes app-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spinning {
+  display: inline-block;
+  animation: app-spin 1s linear infinite;
+}
+
+/* 图标按钮：正方形、无多余内边距 */
+.app-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+}
+
+.app-icon-btn.btn-sm {
+  width: 1.875rem;
+  height: 1.875rem;
+}
+
+/* 页面根容器：统一的纵向间距 */
+.app-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.manage-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.manage-toolbar .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  white-space: nowrap;
+}
+
+.manage-toolbar .btn-outline.theme-secondary {
+  --bs-btn-bg: var(--fp-surface);
+  --bs-btn-color: var(--fp-ink);
+}
+
+@media (max-width: 575.98px) {
+  .manage-toolbar {
+    width: 100%;
+  }
+}
+
+/* 横向滚动 + 两侧渐隐（虚化）
+   注意：必须用「盖在内容之上」的遮罩，不能用容器自身的 background 渐变
+   —— 容器的背景画在子元素之下，只会出现在标签之间的空隙里，做不出虚化。
+   用法：外层 .scroll-fade 定位参考，滚动容器与两个遮罩为兄弟节点，
+   遮罩的 .is-visible 由 useHorizontalScrollHint 控制。 */
+.scroll-fade {
+  position: relative;
+}
+
+.scroll-fade__mask {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3.5rem;
+  z-index: 2;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+/* 多段渐变让衰减更接近虚化的观感，而不是一条硬边 */
+.scroll-fade__mask--start {
+  left: 0;
+  background-image: linear-gradient(
+    to right,
+    var(--app-page-bg) 0%,
+    rgba(var(--app-page-bg-rgb), 0.85) 30%,
+    rgba(var(--app-page-bg-rgb), 0.4) 65%,
+    rgba(var(--app-page-bg-rgb), 0) 100%
+  );
+}
+
+.scroll-fade__mask--end {
+  right: 0;
+  background-image: linear-gradient(
+    to left,
+    var(--app-page-bg) 0%,
+    rgba(var(--app-page-bg-rgb), 0.85) 30%,
+    rgba(var(--app-page-bg-rgb), 0.4) 65%,
+    rgba(var(--app-page-bg-rgb), 0) 100%
+  );
+}
+
+.scroll-fade__mask.is-visible {
+  opacity: 1;
+}
+
+/* 空状态 */
+.empty-state {
+  color: var(--bs-fg-2);
+}
+
+.empty-state .empty-icon,
+.empty-icon {
+  font-size: 3rem;
+  line-height: 1;
+  opacity: 0.4;
+}
+
+/* 文本截断 */
+.line-clamp-1,
+.line-clamp-2,
+.line-clamp-3 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.line-clamp-1 {
+  -webkit-line-clamp: 1;
+}
+
+.line-clamp-2 {
+  -webkit-line-clamp: 2;
+}
+
+.line-clamp-3 {
+  -webkit-line-clamp: 3;
+}
+
+/* 等宽字体（命令、任务 ID） */
+.font-monospace {
+  font-family: 'Fira Code', 'Cascadia Code', 'JetBrains Mono', ui-monospace, monospace;
+}
+
+/* ==========================================================================
+   轮播框通用控件（首页轮播与应用详情截图轮播共用，保证两处完全一致）
+   ========================================================================== */
+/* 轮播左右切换按钮：明色用浅色实心圆，暗色改用半透明黑 + 白色箭头，
+   两种主题下都压在幻灯片之上（幻灯片在暗色模式下也是深色底） */
+.carousel-nav {
+  --carousel-nav-bg: rgba(255, 255, 255, 0.85);
+  --carousel-nav-bg-hover: #e9ecef;
+  --carousel-nav-bg-active: #dee2e6;
+  --carousel-nav-color: #212529;
+  --carousel-nav-border: rgba(0, 0, 0, 0.08);
+  --carousel-nav-shadow: rgba(0, 0, 0, 0.15);
+
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 1px solid var(--carousel-nav-border);
+  border-radius: 50%;
+  background: var(--carousel-nav-bg);
+  color: var(--carousel-nav-color);
+  box-shadow: 0 1px 4px var(--carousel-nav-shadow);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+[data-bs-theme='dark'] .carousel-nav {
+  --carousel-nav-bg: rgba(0, 0, 0, 0.5);
+  --carousel-nav-bg-hover: rgba(0, 0, 0, 0.68);
+  --carousel-nav-bg-active: rgba(0, 0, 0, 0.8);
+  --carousel-nav-color: #ffffff;
+  --carousel-nav-border: rgba(255, 255, 255, 0.25);
+  --carousel-nav-shadow: rgba(0, 0, 0, 0.45);
+}
+
+/* 悬浮/按下：背景变深（原来 btn-solid theme-secondary 的反馈，首页与详情页统一使用） */
+.carousel-nav:hover {
+  background: var(--carousel-nav-bg-hover);
+}
+
+.carousel-nav:active {
+  background: var(--carousel-nav-bg-active);
+}
+
+.carousel-nav--prev {
+  left: 0.75rem;
+}
+
+.carousel-nav--next {
+  right: 0.75rem;
+}
+
+/* 指示器：半透明深色底 + 白点。
+   首页轮播背景是浅色渐变，详情页截图是任意图片（常见深色 UI），
+   加一层深色底可以保证两种场景下都看得清。 */
+.carousel-dots {
+  position: absolute;
+  bottom: 0.625rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 50rem;
+  background: rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(2px);
+}
+
+/* 按钮本体是 24x24 的热区（触控目标最小尺寸），视觉小圆点用 ::before 画，
+   保证移动端好按的同时外观与原来一致 */
+.carousel-dot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* 热区保持 24px 触控目标，但压缩纵向占位（margin 抵消），指示器整体更矮 */
+  width: 24px;
+  height: 24px;
+  margin: -0.25rem 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.carousel-dot::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+  transition: background-color 0.15s ease-in-out, width 0.15s ease-in-out, border-radius 0.15s ease-in-out;
+}
+
+.carousel-dot:hover::before {
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.carousel-dot:focus-visible::before {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.75);
+}
+
+.carousel-dot--active::before {
+  width: 16px;
+  border-radius: 3px;
+  background: #ffffff;
+}
+
+/* 骨架屏微光 */
+@keyframes app-shimmer {
+  0% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.app-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--bs-bg-2) 25%,
+    var(--bs-bg-1) 37%,
+    var(--bs-bg-2) 63%
+  );
+  background-size: 400% 100%;
+  animation: app-shimmer 1.4s ease infinite;
+  border-radius: 0.5rem;
+}
+
+/* 页面切换加载遮罩 */
+.loading-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.3);
+  z-index: 2000;
+}
+
+/* Toast 容器：移动端底部居中（避让浮动按钮），桌面端右下角 */
+.toast-host {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--app-bottom-nav-height) + 1rem);
+  z-index: 1080;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: max-content;
+  max-width: min(92vw, 22rem);
+  pointer-events: none;
+}
+
+.toast-host .alert {
+  pointer-events: auto;
+}
+
+@media (min-width: 768px) {
+  .toast-host {
+    left: auto;
+    right: 1.5rem;
+    transform: none;
+    bottom: 1.5rem;
+  }
+}
+
+/* ===== 服务状态右侧抽屉 ===== */
+.status-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: 26rem;
+  max-width: 92vw;
+  height: 100vh;
+  height: 100dvh;
+  background: var(--bs-bg-body);
+  box-shadow: -4px 0 16px rgba(0, 0, 0, 0.18);
+  transform: translateX(100%);
+  transition: transform 0.25s ease;
+  z-index: 1045;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 手机端：抽屉全屏，头部挪到底部（关闭按钮落在拇指易达区域，便于单手操作） */
+@media (max-width: 575.98px) {
+  .status-drawer {
+    width: 100vw;
+    max-width: 100vw;
+  }
+
+  .status-drawer__header {
+    order: 2;
+    border-bottom: 0;
+    border-top: 1px solid var(--bs-border-color);
+  }
+
+  .status-drawer__body {
+    order: 1;
+  }
+}
+
+.status-drawer.open {
+  transform: translateX(0);
+}
+
+.status-drawer__header {
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--bs-border-color);
+  font-size: 1.05rem;
+  flex-shrink: 0;
+}
+
+.status-drawer__body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 1rem 1.25rem;
+}
+
+.status-drawer__backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 1040;
+}
+
+/* 抽屉遮罩淡入淡出（与 App.vue 中 Transition name="drawer-fade" 配合） */
+.drawer-fade-enter-active,
+.drawer-fade-leave-active {
+  transition: opacity 0.2s ease;
+}
+.drawer-fade-enter-from,
+.drawer-fade-leave-to {
+  opacity: 0;
+}

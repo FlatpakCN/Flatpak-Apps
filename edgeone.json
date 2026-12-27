@@ -1,23 +1,7 @@
 {
-  "rewrites": [
-    {
-      "source": "/app/:appId",
-      "destination": "/app-pages/:appId/index.html"
-    },
-    {
-      "source": "/*",
-      "destination": "/index.html"
-    }
-  ],
   "headers": [
     {
-      "source": "/search",
-      "headers": [
-        { "key": "X-Robots-Tag", "value": "noindex, follow" }
-      ]
-    },
-    {
-      "source": "/assets/*",
+      "source": "/_nuxt/*",
       "headers": [
         {
           "key": "Cache-Control",
@@ -26,12 +10,38 @@
       ]
     },
     {
-      "source": "/sitemap.xml",
+      "source": "/search",
       "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=3600"
-        }
+        { "key": "X-Robots-Tag", "value": "noindex, follow" },
+        { "key": "Cache-Control", "value": "private, no-store, max-age=0" }
+      ]
+    },
+    {
+      "source": "/me",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Cache-Control", "value": "private, no-store, max-age=0" }
+      ]
+    },
+    {
+      "source": "/manage",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Cache-Control", "value": "private, no-store, max-age=0" }
+      ]
+    },
+    {
+      "source": "/manage/*",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Cache-Control", "value": "private, no-store, max-age=0" }
+      ]
+    },
+    {
+      "source": "/collections/*",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, follow" },
+        { "key": "Cache-Control", "value": "private, no-store, max-age=0" }
       ]
     },
     {

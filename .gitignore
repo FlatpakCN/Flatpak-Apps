@@ -10,11 +10,14 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+.nuxt
+.output
+.edgeone
 *.local
 
-# Tauri (Rust build artifacts)
-src-tauri/target/
-src-tauri/gen/
+# Tests artifacts
+tests/screenshots/
+tests/screenshots-baseline/
 
 # Environment files
 .env

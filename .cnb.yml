@@ -18,25 +18,30 @@ main:
           script:
             - npm ci
 
-        - name: 构建 Vite 项目
+        - name: 构建 Nuxt 与 EdgeOne 产物
           script:
             # 从服务仓库最新的 v* 标签取「最新版本」注入前端，用于提示“服务有新版本”。
             # 获取失败时留空，前端回退到 runtimeVersion.js 中的默认版本，不阻断构建。
+            # makers build 会调用 Nuxt 适配器并执行 npm run build (nuxt build)，
+            # 生成包含服务端函数与静态资源的 .edgeone 目录；不会在构建期拉取应用目录 API。
             - >-
               LATEST=$(git ls-remote --tags --refs https://cnb.cool/FlatpakCN/Flatpakcn-service |
               sed -n 's#.*refs/tags/v##p' | grep -E '^[0-9]+(\.[0-9]+)+$' | sort -V | tail -n1);
               printf 'FlatpakCN 服务最新版本: %s\n' "${LATEST:-未获取，使用默认值}";
-              STRICT_STATIC=1 VITE_LATEST_RUNTIME_VERSION="${LATEST:-}" npm run build
-            - node scripts/check-static.mjs
-            - cp edgeone.json ./dist
-            - ls -l ./dist
-        - name: 部署到 EdgeOne Pages
+              VITE_LATEST_RUNTIME_VERSION="${LATEST:-}" npx --yes @edgeone/makers@1.0.5 build
+            - node scripts/edgeone-verify.mjs
+            - test -f .edgeone/cloud-functions/ssr-node/handler.js
+            - test -f .edgeone/cloud-functions/ssr-node/index.mjs
+            - test -d .edgeone/assets/_nuxt
+            - ls -la .edgeone .edgeone/assets .edgeone/cloud-functions/ssr-node
+
+        - name: 部署到 EdgeOne Makers
           imports:
             - https://cnb.cool/FlatpakCN/config-vault/-/blob/main/EO-Makers-API-Token.yml
-          image: tencentcom/deploy-eopages:latest
+          image: docker.cnb.cool/arsrna/dev-env/node22
           script:
             - ': "${EO_SECRET:?未导入 EO_SECRET}"'
-            - 'edgeone pages deploy ./dist -n flatpak-apps -t "$EO_SECRET"'
+            - 'npx --yes @edgeone/makers@1.0.5 deploy ./.edgeone -n flatpak-apps -t "$EO_SECRET"'
           retry: 1
           allowFailure: false
 

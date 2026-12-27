@@ -2,10 +2,9 @@
 
 面向 Linux 的 Flatpak 应用商店，支持浏览、搜索、安装与管理 Flatpak 应用。
 
-- **Web 端**：Vue 3 + Vite + Bootstrap 5，对接 FlatpakCN 公共 API 与本地 FlatpakCN 运行时
-- **桌面端**：Tauri 2（Rust）
-
-在线地址：<https://apps.flatpak.cn>
+- **Web 端**：Nuxt 4（Vue 3 + Nitro SSR）+ Bootstrap 6.0.0-alpha.2（仅 CSS）+ @vicons/material，对接 FlatpakCN 公共 API 与本地 FlatpakCN 服务
+- **桌面端**：已移除 Tauri 2 相关依赖、源码、配置与逻辑，仅保留网页端
+- **在线地址**：<https://apps.flatpak.cn>
 
 ## 功能
 
@@ -21,45 +20,92 @@
 
 | 层 | 技术 |
 |---|---|
-| 前端 | Vue 3 + Vite |
-| UI | Bootstrap 5.3（仅 CSS）+ @vicons/material |
-| 路由 | vue-router |
-| 评论渲染 | marked + highlight.js + DOMPurify |
-| 桌面端 | Tauri 2（Rust） |
+| 应用框架 | Nuxt 4.7.1（Vue 3 + Nitro，SSR / 混合渲染 / SEO） |
+| UI | Bootstrap 6.0.0-alpha.2（仅 CSS）+ @vicons/material |
+| 路由与数据 | Nuxt 文件路由、useAsyncData / useFetch、服务端公开数据层与 SWR 缓存 |
+| 评论与内容 | marked + highlight.js + DOMPurify（客户端）+ sanitize-html（SSR 同构净化） |
+| 构建 | `nuxt build`（无全量静态生成、无构建期应用数据抓取） |
+| 部署 | EdgeOne Makers（`@edgeone/makers` + `@edgeone/nuxt-pages` 适配器） |
 
 ## 目录结构
 
 ```
-├── src/
+├── app/
+│   ├── assets/css/        # 站点布局、主题和目录组件样式
 │   ├── components/        # 页面与业务组件、通用 UI（AppModal、AppCard、TermView、AppIcon 等）
-│   ├── composables/       # useApi、useTaskMonitor、useDarkMode 等
-│   ├── services/          # 公共 API、运行时 API、账号、SEO、主题、提示等
-│   ├── router/            # 路由与滚动位置记忆
-│   ├── utils/             # 评论 Markdown 渲染
-│   ├── App.vue            # 布局、导航、服务状态、任务队列、通知
-│   └── main.js
-├── src-tauri/             # Tauri 2 桌面端
-├── scripts/               # generate-static.mjs（构建后预渲染与 sitemap）、check-static.mjs（产物校验）
-├── public/edge-functions/ # /app/<appId> 的边缘函数（请求时从公共 API 取数渲染）
-├── docs/                  # 项目文档（management.md、bootstrap-ui.md）
-├── 公共API文档.md          # 公共 API（/api/v2）文档
-├── index.html             # 入口页（主题脚本、浏览器基线检测）
-├── edgeone.json           # EdgeOne Pages 路由、缓存与响应头
-└── .cnb.yml               # CNB 构建与部署流水线
+│   ├── composables/       # usePageSeo、useApi、useTaskMonitor、useDarkMode 等
+│   ├── layouts/           # 默认布局（导航、页脚、通知、任务抽屉、本地服务状态）
+│   ├── pages/             # Nuxt 文件路由（含 /app/[appId]、/filter/[category] 等）
+│   ├── plugins/           # 主题初始化、统计脚本、滚动位置记忆
+│   ├── services/          # 公共 API、运行时 API、账号、主题、提示、可配置数据读取
+│   ├── utils/             # Markdown 渲染、sanitize-html 净化、hljs 样式
+│   └── error.vue          # 404 / 503 错误页（保留原错误 UI）
+├── server/
+│   ├── api/public/        # Nitro 公共数据端点（应用、首页、目录、搜索、应用集、浏览计数）
+│   ├── middleware/        # 全局安全头与私有页面响应头
+│   ├── plugins/           # 统一错误响应头（503 Retry-After、no-store、noindex）
+│   ├── routes/sitemap.xml.ts # 按需生成 Sitemap（分页读取公开 ID、缓存、失败 503）
+│   └── utils/             # 固定上游读取、错误分类、SWR 缓存、可替换 PublicDataSource
+├── public/                # favicon.svg、robots.txt、ads.txt 等静态文件
+├── tests/                 # 模拟上游/本机服务、HTTP 烟雾、缓存、浏览器与集成测试
+├── docs/                  # bootstrap-ui.md、management.md、nuxt-rewrite.md
+├── edgeone.json           # EdgeOne 响应头（已移除旧 SPA 重写）
+├── nuxt.config.ts         # Nuxt 配置、SEO 默认 head、routeRules、运行时配置
+├── .cnb.yml               # CNB 构建与 EdgeOne Makers 部署流水线
+└── .env.example           # 环境变量示例
 ```
+
+## 路由与渲染策略
+
+| URL | 行为 |
+|---|---|
+| `/`、`/filter/:category`、`/collections` | 公开 SSR（首屏真实内容与可爬取链接），路由 SWR 300s |
+| `/app/:appId` | 公开 SSR，保留应用 ID 点号、大小写、下划线、连字符；HTML SWR 3600s，数据缓存默认 300s |
+| `/filter` | 302 跳转 `/filter/all`，保留查询参数与浏览器端 hash |
+| `/favorites` | 跳转 `/me` |
+| `/manage` | 跳转 `/manage/apps` |
+| `/collections/:id` | SSR 公开内容 + 客户端登录态刷新，noindex、`private, no-store`，不缓存私有内容 |
+| `/search` | SSR 搜索结果，noindex、`private, no-store` |
+| `/me`、`/manage/:tab` | 客户端个人功能（`ssr: false`），noindex、`private, no-store` |
+| 未匹配路由、不存在的应用、非法应用 ID | 真实 HTTP 404、noindex、保留原错误页 |
+| 上游超时 / 5xx / 响应损坏（无有效旧缓存） | 真实 HTTP 503 + `Retry-After`，不缓存、不当作 404 或首页 |
+
+服务端只访问环境变量配置的固定上游（`API_BASE_URL` / `NUXT_API_BASE`，默认 `https://api.flatpak.cn`），不读取浏览器输入的地址，不转发 Cookie。浏览器端的自定义镜像设置（localStorage `api_base`）仍保留，并在 hydration 完成后恢复，避免与公共 SSR 缓存混用；SSR 首帧始终与服务器配置一致。
+
+分类分页在服务端输出可抓取的上一页、下一页链接。第 2 页起的 canonical 保留页码，过滤和排序变体使用 `noindex, follow`。Sitemap 发布校验通过的完整公开目录，冷启动读取失败时返回 503 和 `Retry-After`。
+
+## 公开数据源与缓存
+
+- `server/utils/dataSource/types.ts` 定义 `PublicDataSource` 接口，`publicApi.ts` 为第一阶段实现（复用现有 `/api/v2` 公共 API）。
+- 预留 `edgeone-postgres.ts` 占位实现与 `PUBLIC_DATA_SOURCE=edgeone-postgres` 选择开关；接入后页面、Sitemap、SEO 无需改动，不把公共访问直连 MySQL。
+- 详情读取固定请求 `/api/v2/appstream/{encodedId}?locale=zh&countView=0`，使用 Nitro `cachedFunction` SWR 缓存（默认详情 300s、列表/集合 120s、搜索 60s），成功结果才缓存，过期先返回旧值并后台刷新，刷新失败仍有有效旧缓存时继续返回旧值。
+- 应用详情 HTML 通过 Nuxt `routeRules` 启用 1 小时 SWR（`/app/**`），首页/分类/应用集 5 分钟；避免在 HTML、HTTP 与数据层叠加多层长缓存。
+- 真实浏览统计：现有后端协议只有详情接口带 `countView` 时会自增；客户端在页面展示后单独 `POST /api/public/apps/:appId/view` 触发一次计数（上游调用不带 `countView=0`），SSR/缓存读取始终保持 `countView=0`，不会双计；无 JS 的访问不计入浏览统计（现有接口无独立计数端点的取舍）。
+- Sitemap：分页调用 `/api/v2/appstream?filter=apps&sort=name`（不传 `detail=1`），按 `total` 结束、去重、校验完整性、限制重试 3 次、XML 转义；成功结果缓存 1 小时，失败不发布空/残缺清单并返回 503；无可靠更新时间时省略 `lastmod`。
 
 ## 快速开始
 
-需要 Node.js `^20.19` 或 `>= 22.12`。
+需要 Node.js `^22.22.3` 或 `^24.15.0` 或 `>=26.0.0`（Nuxt 4.7.1 engines）。
 
 ```bash
-npm install
+npm ci
 npm run dev        # 开发服务器 http://localhost:5273
-npm run build      # 构建 + 预渲染 + sitemap
-npm run tauri dev  # 运行桌面端（需 Rust 工具链）
+npm run build      # 生产构建（nuxt build，产物 .output）
+npm run start      # 生产模式启动 node .output/server/index.mjs
+npm run preview    # Nuxt preview
 ```
 
-环境变量见 `.env.example`（`VITE_API_BASE_URL`、`VITE_JUMBOTRON_ACCOUNT_URL`）；`VITE_LATEST_RUNTIME_VERSION` 由 CI 注入。开发服务器 `/api` 代理目标可用 `DEV_API_TARGET` 覆盖。
+环境变量见 `.env.example`：`VITE_API_BASE_URL`、`VITE_JUMBOTRON_ACCOUNT_URL`、`VITE_LATEST_RUNTIME_VERSION`、`DEV_API_TARGET`；服务端变量 `API_BASE_URL`、`UPSTREAM_TIMEOUT_MS`、`PUBLIC_DATA_SOURCE`、`SITE_ORIGIN` 及缓存 TTL。开发服务器端口 5273；`/api/v2` 开发代理目标可用 `DEV_API_TARGET` 覆盖。
+
+## 测试
+
+```bash
+npm test                 # HTTP 烟雾 + 数据缓存过期测试（自动启动模拟上游与生产服务）
+npm run test:browser     # 自启动 fixture：hydration / 路由切换 / 主题 / 404 / 36 张明暗截图矩阵
+npm run test:integration # 模拟本机 FlatpakCN 服务：安装/卸载写操作、收藏、评论、应用集、搜索
+```
+
+浏览器测试使用 `playwright-core` + 本机 Edge（Windows 默认路径）；模拟上游/本机服务均在测试进程内启动，不访问真实公共 API、不调用真实 flatpak、不安装或卸载用户软件。截图输出到 `tests/screenshots/`。
 
 ## 运行时依赖
 
@@ -71,18 +117,26 @@ curl -fsSL https://cnb.cool/FlatpakCN/Flatpakcn-service/-/git/raw/master/scripts
 
 服务 0.3 起除 `/api/health`、`/api/version` 外均需 Bearer 凭证，安装后执行 `sudo cat /var/lib/flatpakcn/token` 并粘贴到「管理 → 设置 → 访问凭证」。最低兼容 0.2.0，一键安装需 ≥ 0.3.0，用户级远程仓库需 ≥ 0.4.0。
 
-## 构建与部署
+所有 `127.0.0.1` 请求只发生在客户端生命周期（`onMounted`、用户操作、轮询），SSR 阶段不访问本机服务；公开 HTML 与 Nuxt payload 不包含登录身份、收藏、令牌或本机状态。
 
-- `/app/<appId>` 由 `public/edge-functions/app/[appId].js` 在请求时渲染：取公共 API 的应用详情，注入构建时嵌入的 SPA 壳；应用不存在返回 404，API 不可用时回退到构建期快照。EdgeOne 不对带点号的路径段做目录索引，静态文件无法直接命中这个地址。
-- `npm run build` 会预渲染首页与分类页、为每个应用生成快照 `app-pages/<appId>/index.html`、生成 `sitemap.xml`（`PRERENDER=0` 可关闭，`STRICT_STATIC=1` 令拉取失败时构建失败）；`node scripts/check-static.mjs` 核对 sitemap 与预渲染页，并确认边缘函数的输出与快照一致。
-- 页面标题 / 描述 / JSON-LD 由 `src/services/meta.js` 统一维护；`/search`、`/me`、`/manage` 等页面标记 `noindex`。
-- `index.html` 内置浏览器基线检测（Chrome / Edge 138+、Firefox 147+、Safari / iOS 26+），低于基线时底部提示升级。
-- CNB 流水线（`.cnb.yml`）执行 `npm ci` → `npm run build` → `edgeone pages deploy ./dist -n flatpak-apps` 发布到 EdgeOne Pages。
+## 登录联调
+
+后台的 `JUMBOTRON_WEB_ORIGIN` 决定登录后的回跳站点，也用于校验退出登录、收藏和评论等写请求的来源。默认值为 `https://apps.flatpak.cn`。本地预览能查询匿名会话，完整登录联调需使用匹配的前端域名和后台环境。运行 `npm run test:integration` 可通过模拟账号与本机服务检查相关流程。
+
+## 构建与部署（EdgeOne Makers）
+
+- `npm run build` 仅执行 `nuxt build`，不运行 `nuxt generate`、不遍历全量应用、无构建期应用目录 API 请求；产物 `.output/` 包含 Node 服务端与静态资源，可直接 `npm run start` 验证。
+- EdgeOne Makers 使用 Nuxt 适配器（`@edgeone/nuxt-pages`，由 `@edgeone/makers` 自动注入）：`npx --yes @edgeone/makers@1.0.5 build` 会在本地执行 `nuxt build` 并生成 `.edgeone/`，其中包含 `assets/` 静态资源与 `cloud-functions/ssr-node/` 服务端函数（`handler.js`、`index.mjs`、`package.json`）。已在本地验证该产物结构；平台实际发布使用 `@edgeone/makers deploy`，未在本地执行生产部署。
+- `.cnb.yml` 流水线：安装依赖 → 注入最新 FlatpakCN 服务版本并执行 `makers build` → 校验 `.edgeone` 服务端函数与静态资源 → 使用 vault 导入的 `EO_SECRET` 执行 `makers deploy ./.edgeone -n flatpak-apps`。不再发布旧的 `./dist` 静态目录，未新增任何 CNB 定时任务。
+- `edgeone.json` 管理静态资源缓存、私有页索引策略和安全响应头。Sitemap 由 Nitro 根据生成结果设置缓存头。
+- 在 `makers build` 后运行 `node scripts/edgeone-verify.mjs`。CNB 已包含该步骤。当前适配器可能生成空 ISR 清单，脚本会从 `scripts/public-pages.mjs` 补齐四条公开路由，再调用产物中的缓存函数验证成功页、错误页、私有响应及 Cookie 隔离。验证失败会阻止发布。
+- EdgeOne 预览环境仍需核对实际 CDN 命中、分页缓存隔离和 404/503 状态透传。
 
 ## 文档
 
 - 管理页面说明：[docs/management.md](./docs/management.md)
 - UI 开发约定：[docs/bootstrap-ui.md](./docs/bootstrap-ui.md)
+- Nuxt 重构任务书：[docs/nuxt-rewrite.md](./docs/nuxt-rewrite.md)
 - 公共 API：[公共API文档.md](./公共API文档.md)
 
 ## 许可
