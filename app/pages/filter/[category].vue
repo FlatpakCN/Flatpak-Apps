@@ -38,36 +38,23 @@ const { data, error, refresh, pending } = await useAsyncData(
       pageSize: 42,
     },
   }),
+  { server: false },
 );
-
-if (error.value && !data.value) {
-  if (import.meta.server) {
-    const event = useRequestEvent();
-    event.node.res.setHeader('Retry-After', '60');
-    event.node.res.setHeader('Cache-Control', 'no-store, max-age=0');
-    event.node.res.statusCode = Number(error.value?.statusCode) === 404 ? 404 : 503;
-  }
-  throw createError({
-    statusCode: Number(error.value?.statusCode) === 404 ? 404 : 503,
-    statusMessage: 'Service Unavailable',
-    message: '应用目录暂时无法加载，请稍后重试',
-    fatal: true,
-  });
-}
 
 const catalog = computed(() => data.value?.catalog || { list: [], total: 0, page: 1, pageSize: 42 });
 const isFiltered = computed(() => Boolean(
   subcategory.value || tag.value || scope.value !== 'all' || sort.value !== 'default',
 ));
-const knownCategory = Object.hasOwn(CATEGORY_NAMES, category.value) ||
-  data.value?.categories?.some((name) => String(name).toLowerCase() === category.value);
-if (!knownCategory && data.value && (data.value.categoriesAvailable || catalog.value.total === 0)) {
-  throw createError({ statusCode: 404, statusMessage: 'Not Found', message: '分类不存在', fatal: true });
-}
-if (data.value && !isFiltered.value &&
-    page.value > Math.max(1, Math.ceil(catalog.value.total / catalog.value.pageSize))) {
-  throw createError({ statusCode: 404, statusMessage: 'Not Found', message: '分类页码超出范围', fatal: true });
-}
+watch([data, pending], ([result]) => {
+  if (!result || pending.value) return;
+  const knownCategory = Object.hasOwn(CATEGORY_NAMES, category.value) ||
+    result.categories?.some(name => String(name).toLowerCase() === category.value);
+  if (!knownCategory && (result.categoriesAvailable || catalog.value.total === 0)) {
+    showError({ statusCode: 404, statusMessage: 'Not Found', message: '分类不存在' });
+  } else if (!isFiltered.value && page.value > Math.max(1, Math.ceil(catalog.value.total / catalog.value.pageSize))) {
+    showError({ statusCode: 404, statusMessage: 'Not Found', message: '分类页码超出范围' });
+  }
+}, { immediate: true, flush: 'post' });
 await usePageCorrection(() => isFiltered.value && !pending.value && !error.value && data.value?.catalog, page);
 
 const errorMessage = computed(() => (error.value

@@ -13,19 +13,8 @@ const id = computed(() => {
 const { data, error, refresh } = await useAsyncData(
   () => `collection-detail:${id.value}`,
   () => $fetch(`/api/public/collections/${encodeURIComponent(id.value)}`),
+  { server: false },
 );
-
-const status = computed(() => Number(error.value?.statusCode || error.value?.statusCode || 503));
-if (import.meta.server && error.value) {
-  const event = useRequestEvent();
-  if (status.value === 404) {
-    event.node.res.statusCode = 404;
-  } else {
-    event.node.res.statusCode = 503;
-    event.node.res.setHeader('Retry-After', '60');
-  }
-  event.node.res.setHeader('Cache-Control', 'no-store, max-age=0');
-}
 
 const errorMessage = computed(() => (error.value
   ? (error.value.data?.message || error.value.message || '应用集不存在或已被删除')
@@ -53,6 +42,7 @@ usePageSeo(() => {
 
 <template>
   <CollectionDetailPage
+    :key="id"
     :initial-data="error ? null : data"
     :initial-error="errorMessage"
     @retry="refresh()"

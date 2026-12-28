@@ -24,10 +24,10 @@ for (const page of publicPages) {
   const sample = page.path.replace('**', page.path.startsWith('/app/') ? 'org.mozilla.firefox' : 'all');
   assert.ok(cacheHeader(sample)?.includes('s-maxage=' + page.revalidate + ','), sample);
 }
-for (const path of ['/manage/apps', '/me', '/search', '/collections/demo', '/api/public/home']) {
+for (const path of ['/', '/filter/all', '/collections', '/manage/apps', '/me', '/search', '/collections/demo', '/api/public/home']) {
   assert.equal(cacheHeader(path), null, path);
 }
 for (const status of [404, 503]) assert.equal(cacheHeader('/app/org.example.Missing', status), null);
-assert.equal(cacheHeader('/', 200, { 'cache-control': 'private, no-store' }), null);
-assert.equal(cacheHeader('/', 200, { 'set-cookie': 'test=1' }), null);
+assert.equal(cacheHeader('/app/org.mozilla.firefox', 200, { 'cache-control': 'private, no-store' }), null);
+assert.equal(cacheHeader('/app/org.mozilla.firefox', 200, { 'set-cookie': 'test=1' }), null);
 console.log('EdgeOne ISR verified:', manifest.routes.map(route => route.path).join(', '));

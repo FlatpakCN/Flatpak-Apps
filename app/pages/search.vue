@@ -20,26 +20,10 @@ const [{ data: result, error, refresh, pending }, { data: meta }] = await Promis
     () => $fetch('/api/public/search', {
       query: { keyword: keyword.value, category: category.value, page: page.value },
     }),
+    { server: false },
   ),
-  useAsyncData('search-meta', () => $fetch('/api/public/search-meta'), {}),
+  useAsyncData('search-meta', () => $fetch('/api/public/search-meta'), { server: false }),
 ]);
-
-if (error.value) {
-  if (import.meta.server) {
-    const event = useRequestEvent();
-    event.node.res.setHeader('Retry-After', '60');
-    event.node.res.setHeader('Cache-Control', 'no-store, max-age=0');
-    event.node.res.statusCode = 503;
-  }
-  if (!result.value) {
-    throw createError({
-      statusCode: 503,
-      statusMessage: 'Service Unavailable',
-      message: '搜索暂时不可用，请稍后重试',
-      fatal: true,
-    });
-  }
-}
 
 await usePageCorrection(() => !pending.value && !error.value && result.value?.content, page);
 

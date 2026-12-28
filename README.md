@@ -59,27 +59,27 @@
 
 | URL | 行为 |
 |---|---|
-| `/`、`/filter/:category`、`/collections` | 公开 SSR（首屏真实内容与可爬取链接），路由 SWR 300s |
+| `/`、`/filter/:category`、`/collections` | 服务端输出页面框架和 SEO 信息，浏览器请求 API 加载各栏目。首页直连配置的 /api/v2，分类和应用集使用 /api/public |
 | `/app/:appId` | 公开 SSR，保留应用 ID 点号、大小写、下划线、连字符；HTML SWR 3600s，数据缓存默认 300s |
 | `/filter` | 302 跳转 `/filter/all`，保留查询参数与浏览器端 hash |
 | `/favorites` | 跳转 `/me` |
 | `/manage` | 跳转 `/manage/apps` |
-| `/collections/:id` | SSR 公开内容 + 客户端登录态刷新，noindex、`private, no-store`，不缓存私有内容 |
-| `/search` | SSR 搜索结果，noindex、`private, no-store` |
+| `/collections/:id` | 客户端请求公开 API 并在登录后刷新私有状态，noindex、`private, no-store`，不缓存私有内容 |
+| `/search` | 客户端请求搜索 API，noindex、`private, no-store` |
 | `/me`、`/manage/:tab` | 客户端个人功能（`ssr: false`），noindex、`private, no-store` |
 | 未匹配路由、不存在的应用、非法应用 ID | 真实 HTTP 404、noindex、保留原错误页 |
-| 上游超时 / 5xx / 响应损坏（无有效旧缓存） | 真实 HTTP 503 + `Retry-After`，不缓存、不当作 404 或首页 |
+| 应用详情上游超时 / 5xx / 响应损坏（无有效旧缓存） | 真实 HTTP 503 + `Retry-After`，不缓存、不当作 404 或首页 |
 
 服务端只访问环境变量配置的固定上游（`API_BASE_URL` / `NUXT_API_BASE`，默认 `https://api.flatpak.cn`），不读取浏览器输入的地址，不转发 Cookie。浏览器端的自定义镜像设置（localStorage `api_base`）仍保留，并在 hydration 完成后恢复，避免与公共 SSR 缓存混用；SSR 首帧始终与服务器配置一致。
 
-分类分页在服务端输出可抓取的上一页、下一页链接。第 2 页起的 canonical 保留页码，过滤和排序变体使用 `noindex, follow`。Sitemap 发布校验通过的完整公开目录，冷启动读取失败时返回 503 和 `Retry-After`。
+分类分页链接和越界提示在浏览器收到 API 结果后显示。第 2 页起的 canonical 保留页码，过滤和排序变体使用 `noindex, follow`。Sitemap 发布校验通过的完整公开目录，冷启动读取失败时返回 503 和 `Retry-After`。
 
 ## 公开数据源与缓存
 
 - `server/utils/dataSource/types.ts` 定义 `PublicDataSource` 接口，`publicApi.ts` 为第一阶段实现（复用现有 `/api/v2` 公共 API）。
 - 预留 `edgeone-postgres.ts` 占位实现与 `PUBLIC_DATA_SOURCE=edgeone-postgres` 选择开关；接入后页面、Sitemap、SEO 无需改动，不把公共访问直连 MySQL。
 - 详情读取固定请求 `/api/v2/appstream/{encodedId}?locale=zh&countView=0`，使用 Nitro `cachedFunction` SWR 缓存（默认详情 300s、列表/集合 120s、搜索 60s），成功结果才缓存，过期先返回旧值并后台刷新，刷新失败仍有有效旧缓存时继续返回旧值。
-- 应用详情 HTML 通过 Nuxt `routeRules` 启用 1 小时 SWR（`/app/**`），首页/分类/应用集 5 分钟；避免在 HTML、HTTP 与数据层叠加多层长缓存。
+- 应用详情 HTML 通过 Nuxt `routeRules` 启用 1 小时 SWR（`/app/**`）。其他页面不使用 HTML SWR。
 - 真实浏览统计：现有后端协议只有详情接口带 `countView` 时会自增；客户端在页面展示后单独 `POST /api/public/apps/:appId/view` 触发一次计数（上游调用不带 `countView=0`），SSR/缓存读取始终保持 `countView=0`，不会双计；无 JS 的访问不计入浏览统计（现有接口无独立计数端点的取舍）。
 - Sitemap：分页调用 `/api/v2/appstream?filter=apps&sort=name`（不传 `detail=1`），按 `total` 结束、去重、校验完整性、限制重试 3 次、XML 转义；成功结果缓存 1 小时，失败不发布空/残缺清单并返回 503；无可靠更新时间时省略 `lastmod`。
 

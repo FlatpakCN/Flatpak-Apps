@@ -14,11 +14,6 @@ import AppIcon from './AppIcon.vue';
 
 defineOptions({ name: 'BrowsePage' });
 
-const props = defineProps({
-  /** 服务端首屏数据（SSR 使用；客户端路由切换后局部刷新） */
-  initial: { type: Object, default: null },
-});
-
 const route = useRoute();
 const router = useRouter();
 
@@ -38,11 +33,11 @@ const homeCollectionsLimit = 3;
 const activeTab = computed(() => tabs.find(tab => tab.value === route.query.tab) || tabs[0]);
 const catalogTabs = tabs.map(tab => ({ ...tab, to: tabTo(tab.value) }));
 
-const apps = ref(props.initial?.shelf?.apps || []);
-const currentPage = ref(props.initial?.shelf ? Number(props.initial.shelf.page) || 1 : 0);
-const loading = ref(!props.initial);
+const apps = ref([]);
+const currentPage = ref(0);
+const loading = ref(true);
 const loadError = ref('');
-let loadedTab = props.initial ? activeTab.value : '';
+let loadedTab = '';
 let request = 0;
 
 async function loadShelf() {
@@ -100,11 +95,14 @@ function tabTo(value) {
 
 watch([activeTab, () => route.query.page], loadShelf);
 
-const weekly = ref(props.initial?.weekly || []);
-const weeklyLoading = ref(!props.initial);
+const weekly = ref([]);
+const weeklyLoading = ref(true);
+const recommendations = ref([]);
+const features = computed(() => weekly.value.length ? weekly.value : recommendations.value);
+const featureLabel = computed(() => weekly.value.length ? '本周精选' : '应用推荐');
 const featureIndex = ref(0);
 const failedShots = ref(new Set());
-const feature = computed(() => weekly.value[featureIndex.value]);
+const feature = computed(() => features.value[featureIndex.value]);
 
 const featureTitleTier = computed(() => {
   const weight = [...(feature.value?.name || '')].reduce((sum, ch) => sum + (/[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/.test(ch) ? 2 : 1), 0);
@@ -124,8 +122,8 @@ let featureTimer = null;
 let isPageActive = true;
 
 function advanceFeature(step) {
-  if (weekly.value.length <= 1) return;
-  featureIndex.value = (featureIndex.value + step + weekly.value.length) % weekly.value.length;
+  if (features.value.length <= 1) return;
+  featureIndex.value = (featureIndex.value + step + features.value.length) % features.value.length;
 }
 
 function stopFeatureAutoplay() {
@@ -135,7 +133,7 @@ function stopFeatureAutoplay() {
 
 function startFeatureAutoplay() {
   stopFeatureAutoplay();
-  if (!isPageActive || weekly.value.length <= 1) return;
+  if (!isPageActive || features.value.length <= 1) return;
   featureTimer = setInterval(() => {
     if (document.visibilityState === 'visible') advanceFeature(1);
   }, FEATURE_AUTOPLAY_INTERVAL);
@@ -146,17 +144,16 @@ function changeFeature(step) {
   startFeatureAutoplay();
 }
 
-watch(() => weekly.value.length, () => {
-  if (featureIndex.value >= weekly.value.length) featureIndex.value = 0;
+watch(() => features.value.length, () => {
+  if (featureIndex.value >= features.value.length) featureIndex.value = 0;
   startFeatureAutoplay();
 });
 
-const dailyPick = ref(props.initial?.dailyPick ?? null);
-const dailyLoading = ref(!props.initial);
-const collections = ref(props.initial?.collections || []);
-const collectionsLoading = ref(!props.initial);
-const recommendations = ref(props.initial?.recommendations || []);
-const recommendedLoading = ref(!props.initial);
+const dailyPick = ref(null);
+const dailyLoading = ref(true);
+const collections = ref([]);
+const collectionsLoading = ref(true);
+const recommendedLoading = ref(true);
 const recommendedError = ref(false);
 
 async function loadRecommendations() {
@@ -192,7 +189,7 @@ function loadInitialSections() {
 onMounted(() => {
   isPageActive = true;
   startFeatureAutoplay();
-  if (!props.initial) loadInitialSections();
+  loadInitialSections();
 });
 
 onActivated(() => {
@@ -230,7 +227,7 @@ onUnmounted(() => {
 
       <div class="editor-board fp-lattice">
         <div
-          v-if="weeklyLoading"
+          v-if="weeklyLoading || (!weekly.length && recommendedLoading)"
           class="editor-lead editor-lead--weekly editor-lead--switchable editor-lead--loading"
           aria-busy="true"
         >
@@ -256,14 +253,14 @@ onUnmounted(() => {
           <span class="visually-hidden" role="status">正在加载本周精选</span>
         </div>
 
-        <div v-else-if="feature" class="editor-lead editor-lead--weekly" :class="{ 'editor-lead--switchable': weekly.length > 1 }">
+        <div v-else-if="feature" class="editor-lead editor-lead--weekly" :class="{ 'editor-lead--switchable': features.length > 1 }">
           <RouterLink
             id="weekly-feature"
             :to="{ name: 'app-detail', params: { appId: appId(feature) } }"
             class="editor-lead__link fp-focus"
           >
             <div class="editor-lead__copy">
-              <span class="editor-label">本周精选</span>
+              <span class="editor-label">{{ featureLabel }}</span>
               <span class="editor-lead__icon"><StoreAppIcon :icon="feature.icon || ''" /></span>
               <div class="editor-lead__text">
                 <h3
@@ -288,7 +285,7 @@ onUnmounted(() => {
             </div>
           </RouterLink>
 
-          <div v-if="weekly.length > 1" class="editor-controls" role="group" aria-label="本周精选切换">
+          <div v-if="features.length > 1" class="editor-controls" role="group" :aria-label="featureLabel + '切换'">
             <button
               type="button"
               class="fp-icon-control fp-focus"

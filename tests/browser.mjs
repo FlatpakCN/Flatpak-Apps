@@ -11,6 +11,7 @@ let mock = null;
 let child = null;
 if (!base) {
   mock = createMockUpstream();
+  mock.state.emptyWeekly = true;
   const mockPort = await mock.start();
   mockBase = `http://127.0.0.1:${mockPort}`;
   const port = 4110 + Math.floor(Math.random() * 100);
@@ -170,6 +171,20 @@ if (afterTheme.theme === 'dark') await page.locator('.app-navbar__theme').click(
 
 // 首页交互
 await gotoReady(page, '/');
+if (mock) {
+  const feature = page.locator('#weekly-feature');
+  await feature.waitFor({ timeout: 8000 });
+  check('empty weekly uses recommendations', await feature.locator('.editor-label').textContent() === '应用推荐');
+  const first = await feature.getAttribute('href');
+  await page.locator('.editor-controls button').last().click();
+  check('next recommendation changes app link', await feature.getAttribute('href') !== first);
+  await page.locator('.editor-controls button').first().click();
+  check('previous recommendation restores app link', await feature.getAttribute('href') === first);
+  mock.state.emptyWeekly = false;
+  await gotoReady(page, '/');
+  await page.locator('[aria-label="本周精选切换"]').waitFor({ timeout: 8000 });
+  check('weekly API takes priority over recommendations', true);
+}
 check('home SSR hydrated visible h1', await page.locator('h1').first().textContent() === '发现 Linux 应用');
 check('home no horizontal overflow desktop', await page.evaluate(() => {
   const main = document.querySelector('.main-content');
@@ -195,6 +210,19 @@ if (filterLinks > 0) {
   await page.locator('.catalog-chip').first().click();
   await page.waitForTimeout(500);
   check('filter chip updates URL client-side', page.url().includes('keyword_tag='), page.url());
+}
+
+if (mock) {
+  for (const path of ['/search?keyword=Firefox&category=network', '/filter/all?scope=recommended']) {
+    await gotoReady(page, path + '&page=999');
+    await page.waitForURL(base + path, { timeout: 8000 });
+    check('client corrects page preserving filters ' + path, true);
+  }
+  await gotoReady(page, '/collections/demo');
+  await page.getByText('示例应用集', { exact: true }).first().waitFor({ timeout: 8000 });
+  check('collection API renders content', true);
+  await gotoReady(page, '/filter/all?page=999');
+  check('invalid catalog page displays 404', (await page.locator('body').textContent()).includes('页面不存在'));
 }
 
 // 私有页面与本地服务离线提示

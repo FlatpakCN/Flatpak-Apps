@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, nextTick, onMounted } from 'vue';
+import { ref, computed, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AppCard from './AppCard.vue';
 import AppCardSkeleton from './AppCardSkeleton.vue';
@@ -92,7 +92,7 @@ async function load() {
 
 // 登录后刷新私有状态（isOwner / isFavorited）；SSR 与公开缓存不携带 Cookie
 watch(
-  () => [authState.value.ready, authState.value.authenticated],
+  () => [authState.value.ready, authState.value.authenticated, info.value],
   ([ready, authenticated]) => {
     if (!import.meta.client || !ready || !authenticated || privateReloaded) return;
     if (!info.value) return;
@@ -206,11 +206,6 @@ async function onRemoveApp(app) {
 function onLogin() {
   signIn();
 }
-
-onMounted(() => {
-  // 无服务端数据时（如纯客户端进入）补拉一次
-  if (!props.initialData && !props.initialError) load();
-});
 </script>
 
 <template>

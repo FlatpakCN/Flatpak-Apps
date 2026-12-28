@@ -73,7 +73,7 @@ try {
   const homeRes = await fetch(`${base}/`);
   const homeHtml = await homeRes.text();
   check('home 200 SSR visible h1', homeRes.status === 200 && homeHtml.includes('发现 Linux 应用'), `status=${homeRes.status}`);
-  check('home SSR contains app links', homeHtml.includes('/app/org.mozilla.firefox'));
+  check('home defers app data to browser', !homeHtml.includes('/app/org.mozilla.firefox') && homeHtml.includes('正在加载本周精选'));
   check('home canonical', homeHtml.includes('rel="canonical" href="https://apps.flatpak.cn/"'));
   check('home JSON-LD WebSite', extractJsonLd(homeHtml)?.['@type'] === 'WebSite');
   check('home SSR does not fetch individual app details', mock.state.appDetailRequests.length === 0);
@@ -151,8 +151,7 @@ try {
   check('popular pagination includes 84 distinct apps', new Set(topIds).size === 84);
   const filterRes = await fetch(`${base}/filter/all`);
   const filterHtml = await filterRes.text();
-  check('filter/all SSR 200 real content', filterRes.status === 200 && filterHtml.includes('全部应用') && filterHtml.includes('/app/org.mozilla.firefox'));
-  check('filter includes a crawlable next page link', filterHtml.includes('href="/filter/all?page=2"'));
+  check('filter shell defers results', filterRes.status === 200 && filterHtml.includes('全部应用') && !filterHtml.includes('/app/org.mozilla.firefox'));
   const pageTwoRes = await fetch(`${base}/filter/all?page=2&utm_source=test`);
   const pageTwoHtml = await pageTwoRes.text();
   check('filter page two canonical includes only page', pageTwoRes.status === 200 &&
@@ -161,29 +160,17 @@ try {
   const filteredRes = await fetch(`${base}/filter/all?keyword_tag=editor`);
   check('filter combinations return noindex in initial HTML', filteredRes.status === 200 &&
     (await filteredRes.text()).includes('name="robots" content="noindex, follow"'));
-  const outOfRange = await fetch(`${base}/filter/all?page=999`, {
-    headers: { accept: 'text/html' },
-  });
-  check('filter out of range page returns a non-indexable 404', outOfRange.status === 404 &&
-    outOfRange.headers.get('x-robots-tag')?.includes('noindex') &&
-    (await outOfRange.text()).includes('页面不存在'));
   const filterRedirect = await fetch(`${base}/filter?keyword_tag=editor&page=2`, { redirect: 'manual' });
   check('filter redirects preserving query', [301, 302, 307, 308].includes(filterRedirect.status) && (filterRedirect.headers.get('location') || '').includes('/filter/all') && (filterRedirect.headers.get('location') || '').includes('keyword_tag=editor'), `status=${filterRedirect.status} loc=${filterRedirect.headers.get('location')}`);
-  for (const path of ['/search?keyword=Firefox&category=network', '/filter/all?scope=recommended']) {
-    const corrected = await fetch(base + path + '&page=999', { redirect: 'manual' });
-    const location = new URL(corrected.headers.get('location') || '/', base);
-    check('out of range resets page preserving filters ' + path,
-      corrected.status === 302 && location.pathname + location.search === path, corrected.status + ' ' + location.href);
-  }
   const searchRes = await fetch(`${base}/search?keyword=Firefox`);
   const searchHtml = await searchRes.text();
-  check('search 200 noindex + results', searchRes.status === 200 && searchHtml.includes('noindex') && searchHtml.includes('Firefox 浏览器') && (searchRes.headers.get('x-robots-tag') || '').includes('noindex'));
+  check('search 200 noindex + deferred results', searchRes.status === 200 && searchHtml.includes('noindex') && !searchHtml.includes('Firefox 浏览器') && (searchRes.headers.get('x-robots-tag') || '').includes('noindex'));
   const setsRes = await fetch(`${base}/collections`);
   const setsHtml = await setsRes.text();
-  check('collections 200 SSR', setsRes.status === 200 && setsHtml.includes('应用集'));
+  check('collections 200 SSR', setsRes.status === 200 && setsHtml.includes('应用集') && !setsHtml.includes('示例应用集'));
   const collectionRes = await fetch(`${base}/collections/demo`);
   const collectionHtml = await collectionRes.text();
-  check('collection detail SSR noindex/no-store', collectionRes.status === 200 && collectionHtml.includes('示例应用集') && collectionHtml.includes('noindex') && (collectionRes.headers.get('cache-control') || '').includes('no-store'));
+  check('collection detail SSR noindex/no-store', collectionRes.status === 200 && !collectionHtml.includes('示例应用集') && collectionHtml.includes('noindex') && (collectionRes.headers.get('cache-control') || '').includes('no-store'));
 
   // 私有页面隔离
   const meRes = await fetch(`${base}/me`);

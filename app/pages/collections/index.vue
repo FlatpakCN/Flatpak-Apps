@@ -9,22 +9,8 @@ const sort = computed(() => (route.query.sort === 'hot' ? 'hot' : 'new'));
 const { data, error, refresh, pending } = await useAsyncData(
   () => `app-collections:${sort.value}`,
   () => $fetch('/api/public/collections', { query: { sort: sort.value } }),
+  { server: false },
 );
-
-if (error.value && !data.value) {
-  if (import.meta.server) {
-    const event = useRequestEvent();
-    event.node.res.setHeader('Retry-After', '60');
-    event.node.res.setHeader('Cache-Control', 'no-store, max-age=0');
-    event.node.res.statusCode = 503;
-  }
-  throw createError({
-    statusCode: 503,
-    statusMessage: 'Service Unavailable',
-    message: '应用集暂时无法加载，请稍后重试',
-    fatal: true,
-  });
-}
 
 const collections = computed(() => data.value?.list || []);
 const errorMessage = computed(() => (error.value
