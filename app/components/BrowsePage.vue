@@ -98,11 +98,9 @@ watch([activeTab, () => route.query.page], loadShelf);
 const weekly = ref([]);
 const weeklyLoading = ref(true);
 const recommendations = ref([]);
-const features = computed(() => weekly.value.length ? weekly.value : recommendations.value);
-const featureLabel = computed(() => weekly.value.length ? '本周精选' : '应用推荐');
 const featureIndex = ref(0);
 const failedShots = ref(new Set());
-const feature = computed(() => features.value[featureIndex.value]);
+const feature = computed(() => weekly.value[featureIndex.value]);
 
 const featureTitleTier = computed(() => {
   const weight = [...(feature.value?.name || '')].reduce((sum, ch) => sum + (/[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/.test(ch) ? 2 : 1), 0);
@@ -122,8 +120,8 @@ let featureTimer = null;
 let isPageActive = true;
 
 function advanceFeature(step) {
-  if (features.value.length <= 1) return;
-  featureIndex.value = (featureIndex.value + step + features.value.length) % features.value.length;
+  if (weekly.value.length <= 1) return;
+  featureIndex.value = (featureIndex.value + step + weekly.value.length) % weekly.value.length;
 }
 
 function stopFeatureAutoplay() {
@@ -133,7 +131,7 @@ function stopFeatureAutoplay() {
 
 function startFeatureAutoplay() {
   stopFeatureAutoplay();
-  if (!isPageActive || features.value.length <= 1) return;
+  if (!isPageActive || weekly.value.length <= 1) return;
   featureTimer = setInterval(() => {
     if (document.visibilityState === 'visible') advanceFeature(1);
   }, FEATURE_AUTOPLAY_INTERVAL);
@@ -144,8 +142,8 @@ function changeFeature(step) {
   startFeatureAutoplay();
 }
 
-watch(() => features.value.length, () => {
-  if (featureIndex.value >= features.value.length) featureIndex.value = 0;
+watch(() => weekly.value.length, () => {
+  if (featureIndex.value >= weekly.value.length) featureIndex.value = 0;
   startFeatureAutoplay();
 });
 
@@ -227,7 +225,7 @@ onUnmounted(() => {
 
       <div class="editor-board fp-lattice">
         <div
-          v-if="weeklyLoading || (!weekly.length && recommendedLoading)"
+          v-if="weeklyLoading"
           class="editor-lead editor-lead--weekly editor-lead--switchable editor-lead--loading"
           aria-busy="true"
         >
@@ -253,14 +251,14 @@ onUnmounted(() => {
           <span class="visually-hidden" role="status">正在加载本周精选</span>
         </div>
 
-        <div v-else-if="feature" class="editor-lead editor-lead--weekly" :class="{ 'editor-lead--switchable': features.length > 1 }">
+        <div v-else-if="feature" class="editor-lead editor-lead--weekly" :class="{ 'editor-lead--switchable': weekly.length > 1 }">
           <RouterLink
             id="weekly-feature"
             :to="{ name: 'app-detail', params: { appId: appId(feature) } }"
             class="editor-lead__link fp-focus"
           >
             <div class="editor-lead__copy">
-              <span class="editor-label">{{ featureLabel }}</span>
+              <span class="editor-label">本周精选</span>
               <span class="editor-lead__icon"><StoreAppIcon :icon="feature.icon || ''" /></span>
               <div class="editor-lead__text">
                 <h3
@@ -285,7 +283,7 @@ onUnmounted(() => {
             </div>
           </RouterLink>
 
-          <div v-if="features.length > 1" class="editor-controls" role="group" :aria-label="featureLabel + '切换'">
+          <div v-if="weekly.length > 1" class="editor-controls" role="group" aria-label="本周精选切换">
             <button
               type="button"
               class="fp-icon-control fp-focus"
@@ -307,18 +305,6 @@ onUnmounted(() => {
             </button>
           </div>
         </div>
-
-        <RouterLink
-          v-else
-          :to="{ name: 'filter', params: { category: 'all' }, query: { scope: 'recommended' } }"
-          class="editor-lead editor-lead--fallback fp-focus"
-        >
-          <div class="editor-lead__copy">
-            <span class="editor-label">应用推荐</span>
-            <h3>浏览推荐应用</h3>
-            <span class="editor-lead__action">查看目录 <AppIcon name="arrow-up-right" aria-hidden="true" /></span>
-          </div>
-        </RouterLink>
 
         <div class="editor-side">
           <DailyPickCard v-if="dailyLoading || dailyPick" :pick="dailyPick" :loading="dailyLoading" />
@@ -626,7 +612,6 @@ onUnmounted(() => {
   outline-offset: -3px;
 }
 
-a.editor-lead:hover,
 .editor-lead--weekly:has(.editor-lead__link:hover) {
   color: var(--fp-ink);
   background: color-mix(in srgb, var(--fp-plate) 72%, var(--fp-selection));
@@ -657,22 +642,6 @@ a.editor-lead:hover,
   margin: 0.375rem 0 0;
   color: var(--fp-muted);
   font-size: 0.875rem;
-}
-
-.editor-lead__action {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--fp-space-1);
-  margin-top: 1.125rem;
-  border-bottom: 1px solid var(--fp-rule);
-  padding-bottom: 0.1875rem;
-  color: var(--fp-ink);
-  font-size: 0.8125rem;
-}
-
-:is(a.editor-lead, .editor-lead__link):hover .editor-lead__action {
-  color: var(--fp-accent);
-  border-color: var(--fp-accent);
 }
 
 .editor-lead__art {
@@ -729,6 +698,22 @@ a.editor-lead:hover,
   display: grid;
   grid-auto-rows: 1fr;
   border-inline-start: 1px solid var(--fp-cell-line);
+}
+
+.editor-side:only-child {
+  grid-column: 1 / -1;
+  border: 0;
+}
+
+@media (min-width: 768px) {
+  .editor-side:only-child {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .editor-side:only-child .editor-topic:not(:first-child) {
+    border-top: 0;
+    border-inline-start: 1px solid var(--fp-cell-line);
+  }
 }
 
 .editor-topic {

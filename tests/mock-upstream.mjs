@@ -102,7 +102,7 @@ async function readBody(req) {
 
 export function createMockUpstream() {
   const state = {
-    emptyWeekly: false,
+    weeklyIds: LIST,
     counts: {},
     appListRequests: [],
     appDetailRequests: [],
@@ -278,7 +278,7 @@ export function createMockUpstream() {
       return;
     }
     if (path.startsWith('/api/v2/app-picks/app-of-the-week')) {
-      ok(res, { apps: state.emptyWeekly ? [] : Object.values(APPS).map(summary), title: '本周推荐' });
+      ok(res, { apps: state.weeklyIds.map(id => summary(APPS[id])), title: '本周推荐' });
       return;
     }
 

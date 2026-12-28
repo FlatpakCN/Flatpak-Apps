@@ -11,7 +11,7 @@ let mock = null;
 let child = null;
 if (!base) {
   mock = createMockUpstream();
-  mock.state.emptyWeekly = true;
+  mock.state.weeklyIds = [];
   const mockPort = await mock.start();
   mockBase = `http://127.0.0.1:${mockPort}`;
   const port = 4110 + Math.floor(Math.random() * 100);
@@ -173,17 +173,32 @@ if (afterTheme.theme === 'dark') await page.locator('.app-navbar__theme').click(
 await gotoReady(page, '/');
 if (mock) {
   const feature = page.locator('#weekly-feature');
+  const counter = page.locator('.editor-controls [aria-live]');
+  await page.locator('.editor-side:only-child').waitFor({ timeout: 8000 });
+  check('empty weekly hides entire lead even with recommendations',
+    await page.locator('.editor-lead, .editor-controls').count() === 0 &&
+    await page.locator('#recommended-title').isVisible());
+  check('remaining cards fill editor board', await page.locator('.editor-side').evaluate(el =>
+    Math.abs(el.offsetWidth - el.parentElement.clientWidth) <= 1));
+  mock.state.weeklyIds = ['org.gimp.GIMP'];
+  await gotoReady(page, '/');
   await feature.waitFor({ timeout: 8000 });
-  check('empty weekly uses recommendations', await feature.locator('.editor-label').textContent() === '应用推荐');
-  const first = await feature.getAttribute('href');
-  await page.locator('.editor-controls button').last().click();
-  check('next recommendation changes app link', await feature.getAttribute('href') !== first);
-  await page.locator('.editor-controls button').first().click();
-  check('previous recommendation restores app link', await feature.getAttribute('href') === first);
-  mock.state.emptyWeekly = false;
+  check('single custom pick displays without carousel controls',
+    await feature.getAttribute('href') === '/app/org.gimp.GIMP' &&
+    await page.locator('.editor-controls').count() === 0);
+  mock.state.weeklyIds = ['org.mozilla.firefox', 'org.videolan.VLC', 'org.gimp.GIMP'];
   await gotoReady(page, '/');
   await page.locator('[aria-label="本周精选切换"]').waitFor({ timeout: 8000 });
-  check('weekly API takes priority over recommendations', true);
+  check('weekly API supplies three picks', await counter.textContent() === '1 / 3');
+  await page.locator('.editor-controls button').first().click();
+  check('weekly wraparound matches app and count',
+    await counter.textContent() === '3 / 3' &&
+    await feature.getAttribute('href') === '/app/org.gimp.GIMP' &&
+    await feature.locator('h3').textContent() === 'GIMP');
+  await page.locator('.editor-controls button').last().click();
+  check('weekly next restores first app and count',
+    await counter.textContent() === '1 / 3' &&
+    await feature.getAttribute('href') === '/app/org.mozilla.firefox');
 }
 check('home SSR hydrated visible h1', await page.locator('h1').first().textContent() === '发现 Linux 应用');
 check('home no horizontal overflow desktop', await page.evaluate(() => {
