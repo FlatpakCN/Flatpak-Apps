@@ -73,7 +73,10 @@ try {
   const homeRes = await fetch(`${base}/`);
   const homeHtml = await homeRes.text();
   check('home 200 SSR visible h1', homeRes.status === 200 && homeHtml.includes('发现 Linux 应用'), `status=${homeRes.status}`);
-  check('home defers app data to browser', !homeHtml.includes('/app/org.mozilla.firefox') && homeHtml.includes('正在加载本周精选'));
+  check('home defers app data to browser', !homeHtml.includes('/app/org.mozilla.firefox') && homeHtml.includes('正在加载每日应用'));
+  const homeMain = homeHtml.match(/<main\b[^>]*>[\s\S]*?<\/main>/)?.[0] || '';
+  check('home skeleton reserves no weekly carousel space',
+    homeMain.includes('editor-side') && !homeMain.includes('editor-lead--weekly') && !homeMain.includes('editor-controls'));
   check('home canonical', homeHtml.includes('rel="canonical" href="https://apps.flatpak.cn/"'));
   check('home JSON-LD WebSite', extractJsonLd(homeHtml)?.['@type'] === 'WebSite');
   check('home SSR does not fetch individual app details', mock.state.appDetailRequests.length === 0);

@@ -161,20 +161,28 @@ const metaText = computed(() => [props.developer, props.category].filter(part =>
 }
 
 .app-card__placeholder-title > .app-skeleton {
-  width: min(55%, 7rem);
-  height: 0.875rem;
+  width: min(60%, 7rem);
+  height: 0.8125rem;
+}
+
+.app-card:nth-child(3n + 2) .app-card__placeholder-title > .app-skeleton {
+  width: min(45%, 5rem);
+}
+
+.app-card:nth-child(3n) .app-card__placeholder-desc > .app-skeleton {
+  width: min(70%, 9rem);
 }
 
 .app-card__placeholder-desc > .app-skeleton {
   display: inline-block;
   width: min(88%, 11rem);
-  height: 0.75rem;
+  height: 0.625rem;
   vertical-align: middle;
 }
 
 .app-card__placeholder-meta > .app-skeleton {
   width: min(45%, 5.75rem);
-  height: 0.625rem;
+  height: 0.5rem;
 }
 
 .app-card__installed {

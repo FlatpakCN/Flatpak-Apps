@@ -397,15 +397,21 @@ body,
 }
 
 .app-skeleton {
+  --skeleton-base: color-mix(in srgb, var(--fp-ink) 9%, transparent);
   background: linear-gradient(
-    90deg,
-    var(--bs-bg-2) 25%,
-    var(--bs-bg-1) 37%,
-    var(--bs-bg-2) 63%
+    105deg,
+    var(--skeleton-base) 35%,
+    color-mix(in srgb, var(--fp-ink) 5%, transparent) 50%,
+    var(--skeleton-base) 65%
   );
-  background-size: 400% 100%;
-  animation: app-shimmer 1.4s ease infinite;
-  border-radius: 0.5rem;
+  background-size: 250% 100%;
+  border-radius: 0.375rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-skeleton {
+    animation: app-shimmer 2.2s ease-in-out infinite;
+  }
 }
 
 /* 页面切换加载遮罩 */

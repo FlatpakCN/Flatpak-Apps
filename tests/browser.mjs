@@ -170,11 +170,27 @@ check('theme toggle works and persists', afterTheme.theme !== beforeTheme && ['l
 if (afterTheme.theme === 'dark') await page.locator('.app-navbar__theme').click();
 
 // 首页交互
+let releaseWeekly;
+if (mock) {
+  const gate = new Promise(resolve => { releaseWeekly = resolve; });
+  await page.route('**/app-picks/app-of-the-week/**', async route => {
+    await gate;
+    await route.continue();
+  }, { times: 1 });
+}
 await gotoReady(page, '/');
 if (mock) {
   const feature = page.locator('#weekly-feature');
   const counter = page.locator('.editor-controls [aria-live]');
+  const categoryTop = () => page.locator('.home-categories').evaluate(el => el.getBoundingClientRect().top);
+  await page.locator('a.daily-pick').waitFor({ timeout: 8000 });
+  const beforeWeekly = await categoryTop();
+  check('pending weekly does not show a carousel placeholder', await page.locator('.editor-lead').count() === 0);
+  const weeklyResponse = page.waitForResponse(r => r.url().includes('/app-picks/app-of-the-week/'));
+  releaseWeekly();
+  await (await weeklyResponse).finished();
   await page.locator('.editor-side:only-child').waitFor({ timeout: 8000 });
+  check('empty weekly keeps categories in place', Math.abs(await categoryTop() - beforeWeekly) < 1);
   check('empty weekly hides entire lead even with recommendations',
     await page.locator('.editor-lead, .editor-controls').count() === 0 &&
     await page.locator('#recommended-title').isVisible());

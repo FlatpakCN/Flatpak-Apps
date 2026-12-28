@@ -96,7 +96,6 @@ function tabTo(value) {
 watch([activeTab, () => route.query.page], loadShelf);
 
 const weekly = ref([]);
-const weeklyLoading = ref(true);
 const recommendations = ref([]);
 const featureIndex = ref(0);
 const failedShots = ref(new Set());
@@ -170,8 +169,7 @@ async function loadRecommendations() {
 function loadInitialSections() {
   fetchAppOfTheWeek()
     .then(list => { weekly.value = list.filter(appId); })
-    .catch(() => { weekly.value = []; })
-    .finally(() => { weeklyLoading.value = false; });
+    .catch(() => { weekly.value = []; });
   fetchDailyPick()
     .then(pick => { dailyPick.value = pick; })
     .catch(() => { dailyPick.value = null; })
@@ -224,34 +222,7 @@ onUnmounted(() => {
       </div>
 
       <div class="editor-board fp-lattice">
-        <div
-          v-if="weeklyLoading"
-          class="editor-lead editor-lead--weekly editor-lead--switchable editor-lead--loading"
-          aria-busy="true"
-        >
-          <div class="editor-lead__link" aria-hidden="true">
-            <div class="editor-lead__copy">
-              <span class="editor-label">本周精选</span>
-              <span class="editor-lead__icon"><StoreAppIcon loading /></span>
-              <div class="editor-lead__text">
-                <span class="app-skeleton editor-skeleton editor-skeleton--name"></span>
-                <p><span class="app-skeleton editor-skeleton editor-skeleton--summary"></span></p>
-              </div>
-            </div>
-            <div class="editor-lead__art editor-lead__art--shot">
-              <span class="app-skeleton editor-lead__shot"></span>
-              <StoreAppIcon loading />
-            </div>
-          </div>
-          <div class="editor-controls" aria-hidden="true">
-            <div class="fp-icon-control"><span class="app-skeleton editor-skeleton--key"></span></div>
-            <span><span class="app-skeleton editor-skeleton--index"></span></span>
-            <div class="fp-icon-control"><span class="app-skeleton editor-skeleton--key"></span></div>
-          </div>
-          <span class="visually-hidden" role="status">正在加载本周精选</span>
-        </div>
-
-        <div v-else-if="feature" class="editor-lead editor-lead--weekly" :class="{ 'editor-lead--switchable': weekly.length > 1 }">
+        <div v-if="feature" class="editor-lead editor-lead--weekly" :class="{ 'editor-lead--switchable': weekly.length > 1 }">
           <RouterLink
             id="weekly-feature"
             :to="{ name: 'app-detail', params: { appId: appId(feature) } }"
@@ -659,39 +630,6 @@ onUnmounted(() => {
 .editor-lead__art--shot .store-app-icon {
   position: absolute;
   inset: auto auto -0.5rem -0.25rem;
-}
-
-.editor-lead--loading {
-  --bs-bg-2: color-mix(in srgb, var(--fp-plate) 72%, var(--fp-rule));
-  --bs-bg-1: color-mix(in srgb, var(--fp-plate) 86%, var(--fp-rule));
-  pointer-events: none;
-}
-
-.editor-skeleton {
-  display: inline-block;
-  vertical-align: middle;
-}
-
-.editor-skeleton--name {
-  width: min(85%, 9rem);
-  height: 1.75rem;
-}
-
-.editor-skeleton--summary {
-  width: min(85%, 12rem);
-  height: 0.625rem;
-}
-
-.editor-skeleton--key {
-  width: 0.75rem;
-  height: 0.625rem;
-}
-
-.editor-skeleton--index {
-  display: inline-block;
-  width: 1.5rem;
-  height: 0.625rem;
-  vertical-align: middle;
 }
 
 .editor-side {
