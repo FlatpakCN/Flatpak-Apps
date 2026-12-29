@@ -128,10 +128,13 @@ async function show() {
   highlightIndex.value = 0;
   refreshInstalled();
   await nextTick();
+  if (!open.value) return;
+  panelRef.value?.showModal();
   inputRef.value?.focus();
 }
 
 function close() {
+  panelRef.value?.close();
   open.value = false;
   clearTimeout(searchTimer);
   ++searchSeq;
@@ -293,97 +296,77 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <Transition name="gs">
-      <div v-if="open" class="gs-overlay" @click.self="close">
-        <div ref="panelRef" class="gs-panel" role="dialog" aria-modal="true" aria-label="全局搜索">
-          <div class="gs-input-row">
-            <AppIcon name="search" class="gs-input-icon" aria-hidden="true" />
-            <input
-              ref="inputRef"
-              v-model="query"
-              type="text"
-              class="gs-input"
-              placeholder="搜索应用、跳转页面…"
-              aria-label="搜索应用或页面"
-              autocomplete="off"
-              spellcheck="false"
-            />
-            <button type="button" class="gs-esc" aria-label="关闭" @click="close">Esc</button>
-          </div>
-
-          <div ref="listRef" class="gs-list">
-            <template v-for="(row, i) in rows" :key="row.type + '-' + (row.app ? row.app.app_id || row.app.id : row.collection?.id || row.to || row.kw)">
-              <div v-if="row.header" class="gs-header">{{ row.header }}</div>
-              <div
-                class="gs-row"
-                :class="{ 'is-highlight': highlightIndex === i }"
-                @mousemove="highlightIndex = i"
-                @click="executeRow(row)"
-              >
-                <span class="gs-row__icon">
-                  <img v-if="rowIconUrl(row)" :src="rowIconUrl(row)" alt="" />
-                  <AppIcon v-else :name="rowIcon(row)" />
-                </span>
-                <span class="gs-row__text">
-                  <span class="gs-row__name line-clamp-1">{{ rowLabel(row) }}</span>
-                  <span v-if="rowSub(row)" class="gs-row__sub line-clamp-1">{{ rowSub(row) }}</span>
-                </span>
-                <button
-                  v-if="row.type === 'installed'"
-                  type="button"
-                  class="btn btn-sm btn-outline theme-primary gs-run"
-                  @click="onRun(row, $event)"
-                >
-                  <AppIcon name="play-fill" aria-hidden="true" />运行
-                </button>
-                <AppIcon name="arrow-right-short" class="gs-row__go" aria-hidden="true" />
-              </div>
-            </template>
-
-            <p v-if="searching" class="gs-status" role="status">正在检索应用和应用集…</p>
-            <span v-else class="visually-hidden" role="status">
-              {{ rows[highlightIndex] ? rowLabel(rows[highlightIndex]) : '' }}
-            </span>
-          </div>
-
-          <div class="gs-footer">
-            <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
-            <span><kbd>Enter</kbd> 打开</span>
-            <span><kbd>Esc</kbd> 关闭</span>
-          </div>
-        </div>
+    <dialog ref="panelRef" class="dialog dialog-scrollable fp-dialog gs-panel" aria-label="全局搜索"
+      @cancel.prevent="close" @click.self="close">
+      <div class="dialog-header form-adorn gs-input-row">
+        <AppIcon name="search" class="form-adorn-icon gs-input-icon" aria-hidden="true" />
+        <input
+          ref="inputRef"
+          v-model="query"
+          type="text"
+          class="form-ghost gs-input"
+          placeholder="搜索应用、跳转页面…"
+          aria-label="搜索应用或页面"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <button type="button" class="btn btn-sm btn-outline theme-secondary gs-esc" aria-label="关闭" @click="close">Esc</button>
       </div>
-    </Transition>
+
+      <div ref="listRef" class="dialog-body list-group list-group-flush gs-list">
+        <template v-for="(row, i) in rows" :key="row.type + '-' + (row.app ? row.app.app_id || row.app.id : row.collection?.id || row.to || row.kw)">
+          <div v-if="row.header" class="gs-header">{{ row.header }}</div>
+          <div
+            class="list-group-item list-group-item-action gs-row"
+            :class="{ 'is-highlight': highlightIndex === i }"
+            @mousemove="highlightIndex = i"
+            @click="executeRow(row)"
+          >
+            <span class="gs-row__icon">
+              <img v-if="rowIconUrl(row)" :src="rowIconUrl(row)" alt="" />
+              <AppIcon v-else :name="rowIcon(row)" />
+            </span>
+            <span class="gs-row__text">
+              <span class="gs-row__name line-clamp-1">{{ rowLabel(row) }}</span>
+              <span v-if="rowSub(row)" class="gs-row__sub line-clamp-1">{{ rowSub(row) }}</span>
+            </span>
+            <button
+              v-if="row.type === 'installed'"
+              type="button"
+              class="btn btn-sm btn-outline theme-primary gs-run"
+              @click="onRun(row, $event)"
+            >
+              <AppIcon name="play-fill" aria-hidden="true" />运行
+            </button>
+            <AppIcon name="arrow-right-short" class="gs-row__go" aria-hidden="true" />
+          </div>
+        </template>
+
+        <p v-if="searching" class="gs-status" role="status">正在检索应用和应用集…</p>
+        <span v-else class="visually-hidden" role="status">
+          {{ rows[highlightIndex] ? rowLabel(rows[highlightIndex]) : '' }}
+        </span>
+      </div>
+
+      <div class="dialog-footer gs-footer">
+        <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+        <span><kbd>Enter</kbd> 打开</span>
+        <span><kbd>Esc</kbd> 关闭</span>
+      </div>
+    </dialog>
   </Teleport>
 </template>
 
 <style scoped>
-.gs-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1080;
-  background: rgba(30, 22, 16, 0.53);
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  padding: 10vh 1rem 1rem;
-}
-
 .gs-panel {
-  width: min(640px, 100%);
-  background: var(--fp-surface);
-  border: 1px solid var(--fp-rule);
-  border-radius: var(--fp-panel-radius);
-  box-shadow: var(--fp-sheet-shadow);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
+  --bs-dialog-width: 40rem;
+  --bs-dialog-margin: 1rem;
+  margin-block-start: 10dvh;
+  max-height: 85dvh;
 }
 
 .gs-input-row {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
+  --bs-form-adorn-gap: 0.625rem;
   padding: 0.75rem 1rem;
   border-bottom: 1px solid var(--bs-border-color);
 }
@@ -394,23 +377,12 @@ onBeforeUnmount(() => {
 }
 
 .gs-input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--bs-fg-body);
   font-size: 1.05rem;
 }
 
 .gs-esc {
   flex: none;
   font-size: 0.6875rem;
-  color: var(--bs-fg-2);
-  background: var(--bs-bg-1);
-  border: 1px solid var(--bs-border-color);
-  border-radius: 0.375rem;
-  padding: 0.125rem 0.4rem;
 }
 
 .gs-list {
@@ -512,26 +484,5 @@ onBeforeUnmount(() => {
 .gs-footer kbd {
   font-size: 0.6875rem;
   padding: 0.1rem 0.3rem;
-}
-
-/* 渐入动画 */
-.gs-enter-active,
-.gs-leave-active {
-  transition: opacity var(--fp-motion);
-}
-
-.gs-enter-active .gs-panel,
-.gs-leave-active .gs-panel {
-  transition: transform var(--fp-motion);
-}
-
-.gs-enter-from,
-.gs-leave-to {
-  opacity: 0;
-}
-
-.gs-enter-from .gs-panel,
-.gs-leave-to .gs-panel {
-  transform: translateY(-4px);
 }
 </style>

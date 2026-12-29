@@ -782,19 +782,19 @@ async function doImport() {
           >运行时</button>
         </li>
       </ul>
-      <div class="input-group manage-search">
-        <span class="input-group-text"><AppIcon name="search" aria-hidden="true" /></span>
+      <div class="form-control form-adorn manage-search">
+        <span class="form-adorn-icon"><AppIcon name="search" aria-hidden="true" /></span>
         <input
           v-model="searchQuery"
           type="text"
-          class="form-control"
+          class="form-ghost"
           placeholder="搜索名称或应用 ID…"
           aria-label="搜索已安装应用"
         />
         <button
           v-if="searchQuery"
           type="button"
-          class="btn app-icon-btn"
+          class="btn-icon btn-sm theme-secondary"
           aria-label="清除搜索"
           @click="searchQuery = ''"
         >

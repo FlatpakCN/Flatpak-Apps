@@ -11,7 +11,11 @@ Bootstrap 6.0.0-alpha.2（仅 CSS）+ `@vicons/material` 图标；模态框、To
 
 ## Bootstrap 6
 
-响应式工具使用 md: 与 lg: 前缀。按钮和提示框使用 theme-* 主题类。表单使用 form-control-caret 与 check。弹窗由 Vue 控制原生 dialog，样式使用 Bootstrap 6 的 dialog 组件。
+响应式工具使用 md: 与 lg: 前缀。按钮和提示框使用 theme-* 主题类。弹窗由 Vue 控制原生 dialog，样式使用 Bootstrap 6 的 dialog 组件。
+
+- 文本框和多行输入使用 `form-control`。带图标的搜索框使用 `form-control form-adorn` 包裹 `form-adorn-icon` 与 `form-ghost`。
+- 单选下拉框使用原生 `select.form-control.form-control-caret`，紧凑版增加 `form-control-sm`。支持 `base-select` 的浏览器会同步应用选项面板主题。
+- 单选按钮使用 `radio`，复选框使用 `check`。输入错误使用 `is-invalid` 和关联的 `invalid-feedback`。
 
 ## 组件约定
 

@@ -67,53 +67,53 @@ function confirmPage() {
 </script>
 
 <template>
-  <nav v-if="loading || totalPages > 1" class="app-pagination fp-lattice" aria-label="分页" :aria-busy="loading || undefined">
+  <nav v-if="loading || totalPages > 1" class="pagination app-pagination" aria-label="分页" :aria-busy="loading || undefined">
     <template v-if="loading">
-      <span v-for="n in 3" :key="n" class="pager-link" aria-hidden="true">
+      <span v-for="n in 3" :key="n" class="page-link" aria-hidden="true">
         <span class="app-skeleton pager-skeleton"></span>
       </span>
     </template>
     <template v-else>
       <!-- 上一页：禁用态渲染 span（不可点也不再是链接），到底后显示横线 -->
-      <span v-if="page <= 1" class="pager-link is-disabled" aria-disabled="true">
+      <span v-if="page <= 1" class="page-link disabled" aria-disabled="true">
         <AppIcon name="dash-lg" aria-hidden="true" />
       </span>
       <router-link
         v-else-if="pageTo"
-        class="pager-link fp-focus"
+        class="page-link fp-focus"
         :to="pageTo(page - 1)"
         aria-label="上一页"
         aria-current-value="false"
       >
         <AppIcon name="chevron-left" aria-hidden="true" />
       </router-link>
-      <button v-else type="button" class="pager-link fp-focus" aria-label="上一页" @click="goTo(page - 1)">
+      <button v-else type="button" class="page-link fp-focus" aria-label="上一页" @click="goTo(page - 1)">
         <AppIcon name="chevron-left" aria-hidden="true" />
       </button>
 
       <!-- 当前页：点击输入页码跳转 -->
       <button
         type="button"
-        class="pager-link is-active fp-focus"
+        class="page-link active fp-focus" aria-current="page"
         aria-label="跳转到页码"
         title="跳转到页码"
         @click="openDialog"
       >{{ page }}</button>
 
       <!-- 下一页：到底后显示横线 -->
-      <span v-if="page >= totalPages" class="pager-link is-disabled" aria-disabled="true">
+      <span v-if="page >= totalPages" class="page-link disabled" aria-disabled="true">
         <AppIcon name="dash-lg" aria-hidden="true" />
       </span>
       <router-link
         v-else-if="pageTo"
-        class="pager-link fp-focus"
+        class="page-link fp-focus"
         :to="pageTo(page + 1)"
         aria-label="下一页"
         aria-current-value="false"
       >
         <AppIcon name="chevron-right" aria-hidden="true" />
       </router-link>
-      <button v-else type="button" class="pager-link fp-focus" aria-label="下一页" @click="goTo(page + 1)">
+      <button v-else type="button" class="page-link fp-focus" aria-label="下一页" @click="goTo(page + 1)">
         <AppIcon name="chevron-right" aria-hidden="true" />
       </button>
 
@@ -124,6 +124,9 @@ function confirmPage() {
         <input
           id="pagination-input"
           :value="inputPage"
+          :class="{ 'is-invalid': inputError }"
+          :aria-invalid="!!inputError"
+          :aria-describedby="inputError ? 'pagination-error' : undefined"
           class="form-control"
           type="number"
           min="1"
@@ -132,7 +135,7 @@ function confirmPage() {
           @input="onPageInput"
           @keyup.enter="confirmPage"
         />
-        <div v-if="inputError" class="invalid-feedback d-block">{{ inputError }}</div>
+        <div v-if="inputError" id="pagination-error" class="invalid-feedback" role="alert">{{ inputError }}</div>
 
         <template #footer>
           <button type="button" class="btn btn-outline theme-secondary" @click="dialogOpen = false">取消</button>
@@ -148,8 +151,13 @@ function confirmPage() {
   position: sticky;
   bottom: var(--fp-space-3);
   z-index: 2;
-  display: flex;
+  --bs-pagination-min-height: 2.625rem;
+  --bs-pagination-font-size: 0.875rem;
+  --bs-pagination-padding-x: 0.875rem;
+  --bs-pagination-padding-y: 0.4rem;
   flex-direction: column;
+  border-radius: var(--bs-pagination-border-radius);
+  overflow: hidden;
   width: max-content;
   max-width: 100%;
   margin-inline-start: auto;
@@ -166,50 +174,22 @@ function confirmPage() {
     margin-inline-start: 0;
     transform: translateX(-50%);
     /* 悬浮在内容之上：线条用更明显的描边色，并加一层柔和投影把分页条托起来 */
-    --fp-cell-line: var(--fp-rule);
+    --bs-pagination-border-color: var(--fp-rule);
     box-shadow: 0 4px 14px color-mix(in srgb, var(--fp-ink) 18%, transparent);
   }
 
-  .app-pagination .pager-link {
+  .app-pagination .page-link {
     min-width: 3rem;
   }
 
-  /* 横向排列：分隔线从顶部改到左侧 */
-  .app-pagination .pager-link + .pager-link {
-    border-top: 0;
-    border-left: 1px solid var(--fp-guide);
-  }
-
-  /* 选中态的强调线跟着改到底部（伪元素，压在外框线之上） */
-  .app-pagination .pager-link.is-active::before {
-    inset: auto 0 0;
-    width: auto;
-    height: 2px;
+  .app-pagination .page-link + .page-link {
+    margin-block-start: 0;
+    margin-inline-start: calc(-1 * var(--bs-pagination-border-width));
   }
 }
 
-/* 与侧边分类筛选同款列表项：行高、内边距、分隔线、悬停与选中态 */
-.pager-link {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--fp-space-2);
-  min-height: 2.625rem;
-  padding: 0.4rem 0.875rem;
-  border: 0;
-  background: transparent;
-  color: var(--fp-ink);
-  font-size: 0.875rem;
-  line-height: 1.35;
-  text-decoration: none;
-  white-space: nowrap;
-  transition: background-color var(--fp-motion);
-  /* 移动端点击时不保留系统高亮，避免切换后按钮看起来仍是按下态 */
-  -webkit-tap-highlight-color: transparent;
-}
-
-.pager-link + .pager-link {
-  border-top: 1px solid var(--fp-guide);
+.page-link + .page-link {
+  margin-block-start: calc(-1 * var(--bs-pagination-border-width));
 }
 
 .pager-skeleton {
@@ -217,47 +197,11 @@ function confirmPage() {
   height: 0.625rem;
 }
 
-.pager-link .app-icon {
-  color: var(--fp-accent);
+.page-link .app-icon {
   font-size: 1rem;
 }
 
-/* 触摸设备没有真正的悬停：只在支持悬停的设备上给悬停底色，
-   否则点过的按钮会一直保持高亮，看起来像切换后选中态没恢复 */
-@media (hover: hover) {
-  a.pager-link:hover,
-  button.pager-link:hover {
-    background: var(--fp-tint);
-  }
-}
-
-.pager-link.is-active {
-  position: relative;
-  font-weight: 650;
-  background: var(--fp-tint);
-}
-
-/* 选中强调线用伪元素绘制：外框的 1px 线条会盖住内阴影，导致底部边框像被遮挡 */
-.pager-link.is-active::before {
-  content: '';
-  position: absolute;
-  inset: 0 auto 0 0;
-  z-index: 2;
-  width: 2px;
-  background: var(--fp-accent);
-}
-
-.pager-link.is-disabled {
-  color: var(--fp-muted);
-  cursor: default;
-}
-
-.pager-link.is-disabled .app-icon {
-  color: var(--fp-muted);
-  opacity: 0.5;
-}
-
-.pager-link:focus-visible {
+.page-link:focus-visible {
   outline-offset: -2px;
 }
 

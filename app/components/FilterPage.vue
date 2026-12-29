@@ -143,7 +143,7 @@ onMounted(() => {
             <CatalogSegments :items="scopeItems" :selected="scope" label="应用范围" />
             <div class="catalog-sort">
               <label for="catalog-sort-order">排序</label>
-              <select id="catalog-sort-order" class="form-control form-control-caret fp-focus" :value="sort" @change="router.push(toFilter({ sort: $event.target.value }))">
+              <select id="catalog-sort-order" class="form-control form-control-caret form-control-sm" :value="sort" @change="router.push(toFilter({ sort: $event.target.value }))">
                 <option v-for="[value, label] in sorts" :key="value" :value="value">{{ label }}</option>
               </select>
             </div>
@@ -385,12 +385,7 @@ onMounted(() => {
 }
 
 .catalog-sort select {
-  height: calc(2.125rem + 2px);
   max-width: 10rem;
-  border-color: var(--fp-rule);
-  padding-top: 0.25rem;
-  padding-bottom: 0.25rem;
-  font-size: inherit;
 }
 
 .catalog-sort label {

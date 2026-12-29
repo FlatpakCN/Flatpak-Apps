@@ -88,13 +88,10 @@ body,
   color: var(--app-primary-contrast) !important;
 }
 
-.check:checked {
-  background-color: var(--app-primary);
-  border-color: var(--app-primary);
-}
-
-.form-range::-webkit-slider-thumb {
-  background-color: var(--app-primary);
+.check,
+.radio {
+  --bs-control-checked-bg: var(--app-primary);
+  --bs-control-checked-border-color: var(--app-primary);
 }
 
 .nav-tabs {

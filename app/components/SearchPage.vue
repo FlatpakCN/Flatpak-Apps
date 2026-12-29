@@ -203,7 +203,7 @@ onDeactivated(() => searchForm.value?.resetSuggestions());
           <label for="search-result-category">分类</label>
           <select
             id="search-result-category"
-            class="form-control form-control-caret fp-focus"
+            class="form-control form-control-caret form-control-sm"
             :value="category"
             @change="router.push(searchTo(submitted, $event.target.value))"
           >
@@ -375,11 +375,6 @@ onDeactivated(() => searchForm.value?.resetSuggestions());
 
 .search-results__category label {
   flex: none;
-}
-
-.search-results__category select {
-  border-color: var(--fp-rule);
-  font-size: inherit;
 }
 
 @media (max-width: 599.98px) {

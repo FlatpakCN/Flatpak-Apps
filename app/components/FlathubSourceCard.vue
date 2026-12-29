@@ -451,7 +451,7 @@ async function doSubmit(password) {
           >
             <input
               v-model="selectedUrl"
-              class="check mt-1"
+              class="radio mt-1"
               type="radio"
               name="flathub-source"
               :value="candidate.url"

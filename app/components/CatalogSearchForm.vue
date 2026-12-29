@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onDeactivated, ref, useId, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onDeactivated, ref, useId, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import StoreAppIcon from './StoreAppIcon.vue';
 import { fetchSearch } from '../services/api.js';
@@ -92,6 +92,7 @@ function onKeydown(event) {
     dismissed.value = false;
     if (event.key === 'ArrowDown') active.value = (active.value + 1) % count;
     else active.value = active.value < 0 ? count - 1 : (active.value - 1 + count) % count;
+    nextTick(() => document.getElementById(optionId(active.value))?.scrollIntoView({ block: 'nearest' }));
   }
   if (event.key === 'Enter' && expanded.value && active.value >= 0) {
     event.preventDefault();
@@ -110,14 +111,14 @@ onBeforeUnmount(resetSuggestions);
 
 <template>
   <form class="catalog-search-form" role="search" aria-label="搜索应用" @submit.prevent="submit">
-    <div class="catalog-search-form__bar">
-      <AppIcon name="search" class="catalog-search-form__icon" aria-hidden="true" />
+    <div class="form-control form-adorn catalog-search-form__bar">
+      <AppIcon name="search" class="form-adorn-icon catalog-search-form__icon" aria-hidden="true" />
       <label :for="inputId" class="visually-hidden">搜索应用名称或功能</label>
       <input
         :id="inputId"
         ref="input"
         v-model="draft"
-        class="catalog-search-form__input"
+        class="form-ghost catalog-search-form__input"
         type="text"
         role="combobox"
         :aria-controls="expanded ? listId : undefined"
@@ -137,19 +138,20 @@ onBeforeUnmount(resetSuggestions);
       <button
         v-if="draft"
         type="button"
-        class="fp-icon-control fp-focus catalog-search-form__clear"
+        class="btn-icon btn-sm theme-secondary fp-focus catalog-search-form__clear"
         aria-label="清空搜索"
         @click="clear"
       ><AppIcon name="x-lg" aria-hidden="true" /></button>
       <button type="submit" class="btn btn-solid theme-primary catalog-search-form__submit fp-focus">搜索</button>
     </div>
-    <div v-if="expanded" class="catalog-suggest">
-      <p class="catalog-suggest__heading">搜索联想</p>
+    <div v-if="expanded" class="menu show catalog-suggest">
+      <p class="menu-header catalog-suggest__heading">搜索联想</p>
       <ul :id="listId" role="listbox" aria-label="搜索联想" class="catalog-suggest__list">
         <li
           v-for="(app, index) in results"
           :id="optionId(index)"
           :key="appId(app)"
+          class="menu-item"
           role="option"
           :aria-selected="active === index"
           :class="{ 'is-active': active === index }"
@@ -177,40 +179,13 @@ onBeforeUnmount(resetSuggestions);
 }
 
 .catalog-search-form__bar {
-  display: flex;
-  align-items: center;
-  gap: var(--fp-space-2);
-  min-height: 3.625rem;
+  --bs-form-adorn-gap: var(--fp-space-2);
+  --bs-control-min-height: 3.625rem;
   padding: 0.375rem 0.375rem 0.375rem 1rem;
-  border: 1px solid var(--fp-rule);
-  border-radius: var(--fp-control-radius);
-  background: var(--fp-surface);
-  box-shadow: inset 0 1px 3px color-mix(in srgb, var(--fp-ink) 8%, transparent);
-  transition: border-color var(--fp-motion);
-}
-
-.catalog-search-form__bar:focus-within {
-  border-color: var(--fp-accent);
 }
 
 .catalog-search-form__icon {
-  color: var(--fp-muted);
   font-size: 1.125rem;
-}
-
-.catalog-search-form__input {
-  min-width: 0;
-  flex: 1;
-  color: var(--fp-ink);
-  background: transparent;
-  border: 0;
-  outline: 0;
-  padding: 0.25rem 0;
-  font-size: 1rem;
-}
-
-.catalog-search-form__input::placeholder {
-  color: var(--fp-muted);
 }
 
 .catalog-search-form__clear {
@@ -228,13 +203,14 @@ onBeforeUnmount(resetSuggestions);
 }
 
 .catalog-suggest {
-  position: absolute;
-  z-index: 5;
+  --bs-menu-padding-x: 0;
+  --bs-menu-padding-y: 0;
+  --bs-menu-item-border-radius: 0;
+  --bs-menu-box-shadow: var(--fp-sheet-shadow);
+  --bs-menu-zindex: 5;
   inset: calc(100% + 0.25rem) 0 auto;
-  background: var(--fp-surface);
-  border: 1px solid var(--fp-rule);
-  border-radius: var(--fp-control-radius);
-  box-shadow: var(--fp-sheet-shadow);
+  max-height: 50dvh;
+  overflow-y: auto;
 }
 
 .catalog-suggest__heading {

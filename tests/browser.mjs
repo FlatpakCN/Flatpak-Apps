@@ -232,6 +232,26 @@ await page.waitForFunction(() => document.querySelector('.search-results')?.text
 check('search client displays results', (await page.locator('.search-results').textContent()).includes('Firefox 浏览器'));
 check('search meta noindex', await page.evaluate(() => document.querySelector('meta[name="robots"]')?.content.includes('noindex')));
 
+const category = page.locator('#search-result-category');
+await category.selectOption('network');
+await page.waitForURL(url => url.searchParams.get('category') === 'network');
+check('category selection survives navigation', await category.inputValue() === 'network');
+
+const searchBox = page.locator('.catalog-search-form [role="combobox"]');
+await searchBox.fill('VLC');
+await page.locator('.catalog-suggest [role="option"]').first().waitFor({ timeout: 5000 });
+await searchBox.press('ArrowDown');
+check('keyboard selects a suggestion', await searchBox.evaluate(el =>
+  document.getElementById(el.getAttribute('aria-activedescendant'))?.getAttribute('aria-selected') === 'true'));
+await searchBox.press('Escape');
+check('Escape dismisses suggestions', await searchBox.getAttribute('aria-expanded') === 'false');
+
+await searchBox.press('Control+k');
+await page.locator('dialog.gs-panel[open] .gs-input').waitFor({ timeout: 5000 });
+check('quick search accepts keyboard input', await page.locator('.gs-input').evaluate(el => document.activeElement === el));
+await page.keyboard.press('Escape');
+check('quick search restores focus', await searchBox.evaluate(el => document.activeElement === el));
+
 // 分类筛选
 await gotoReady(page, '/filter/all');
 check('filter page SSR content', (await page.locator('h1').textContent()).includes('全部应用'));

@@ -673,7 +673,7 @@ async function doEdit() {
               v-model="newScope"
               type="radio"
               name="add-scope"
-              class="check"
+              class="radio"
               value=""
             />
             <label class="form-label" for="add-scope-default">默认</label>
@@ -684,7 +684,7 @@ async function doEdit() {
               v-model="newScope"
               type="radio"
               name="add-scope"
-              class="check"
+              class="radio"
               value="user"
             />
             <label class="form-label" for="add-scope-user">用户级 (--user)</label>
@@ -695,7 +695,7 @@ async function doEdit() {
               v-model="newScope"
               type="radio"
               name="add-scope"
-              class="check"
+              class="radio"
               value="system"
             />
             <label class="form-label" for="add-scope-system">系统级 (--system)</label>
@@ -802,7 +802,7 @@ async function doEdit() {
               v-model="editScope"
               type="radio"
               name="edit-scope"
-              class="check"
+              class="radio"
               value=""
             />
             <label class="form-label" for="edit-scope-default">不修改</label>
@@ -813,7 +813,7 @@ async function doEdit() {
               v-model="editScope"
               type="radio"
               name="edit-scope"
-              class="check"
+              class="radio"
               value="user"
             />
             <label class="form-label" for="edit-scope-user">用户级 (--user)</label>
@@ -824,7 +824,7 @@ async function doEdit() {
               v-model="editScope"
               type="radio"
               name="edit-scope"
-              class="check"
+              class="radio"
               value="system"
             />
             <label class="form-label" for="edit-scope-system">系统级 (--system)</label>
